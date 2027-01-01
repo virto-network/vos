@@ -54,10 +54,14 @@ list wait, and the other devices can object with a `veto`. The common ones:
 | change | waits | who can stop it |
 |---|---|---|
 | add a device, from one with a hardware-held admin key | no wait; the newcomer cannot change the list for 72 hours | any device in use, by voting no (`nack`) |
-| add a device, from any other | 72 hours | any active device |
+| add a device, from any other while it is the only one and there is a recovery kit | no wait; the newcomer cannot change the list for 72 hours | no one: no other device is there yet, and the newcomer can be removed while it is new |
+| add a device, from any other, beside another device | 72 hours | any active device |
 | remove another device | 72 hours, or none once two trusted devices sign | any active device |
 | leave, a device removing itself | no wait | no one |
 | anything the recovery kit asks for | 7 days | any active device; a restore also stops when any old device shows it is still in use |
+
+A device counts as another one from the commit that adds it until its
+removal takes effect, even if it is new or lost.
 
 A **trusted** device has a hardware-held admin key and has been active for
 seven days. A veto cancels what the recovery kit asked for. It only holds

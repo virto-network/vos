@@ -6,7 +6,7 @@
 00d07d3dee13b6b3cadfe3790a3df823b79ddddb5516a74988c2b4bd9e3c7ace  agent/system-chips/target/riscv64em-vos/release/vos-agent.elf
 f1559c07f69836da67285d169b0ab5a0c4dc048b8ee45b66eed46d6e6dfe875a  agent/system-chips/target/riscv64em-vos/release/vos-representative.elf
 54a6c0de268f180b26681daf6e2e358f7ed6b27f6adc5d072befb4e49f50c24f  agent/system-chips/target/riscv64em-vos/release/vos-credentials.elf
-14a591893c380515a679831cd049a6889b2401bb9a37a1e6f1f728c0429c27a4  agent/system-chips/target/riscv64em-vos/release/vos-personal.elf
+579ac9f50ac08dc8e9b9578e533f30562fc8bf3bece9c0a8f0f1d33504a52a22  agent/system-chips/target/riscv64em-vos/release/vos-personal.elf
 3fdf376d15727337f29c65ec03f27331e9448b58b119efeed46850205f54e9f2  agent/system-chips/target/riscv64em-vos/release/vos-payments.elf
 811f7e5af813b48f6d65c626b1655173cd9f0216441d6b0756e9511510f51f06  agent/system-chips/target/riscv64em-vos/release/vos-homes.elf
 fcdb9e144957d8430c5e9d43a06faf0a55f1f518650f7762ad06bd9a1886b4b0  agent/system-chips/target/riscv64em-vos/release/vos-credential-book.elf
@@ -35,7 +35,7 @@ faccdbc21c67268c932012913ea91466412dd36c53afcef1d4327dfd0c93092f  agent/test-chi
 d4b1c16b0c6583fa4fcba8f3b5e60fd314b6dfc278db7003fa40a6c82e0655da  agent/test-chips/target/riscv64em-vos/release/lean.elf
 92dd819959c3c86bd8212f0b49704308d34bd95ca3a62aaa1b5c36339ecc8ac4  agent/test-chips/target/riscv64em-vos/release/ledger.elf
 d7c61773614ea3446d8c4a5249f81532d9f3a0d4a550e3fab14a5bcccbf41b89  agent/test-chips/target/riscv64em-vos/release/notes.elf
-a1c595de5e96a261d91327f3359289a4047ff0e95b2333185ecfe9a1546aba4b  agent/test-chips/target/riscv64em-vos/release/personal-next.elf
+1a5090e1705b46171d651dc57ab39b36c04b9164e2d8e329bfde3813b781f74a  agent/test-chips/target/riscv64em-vos/release/personal-next.elf
 309bd2bec9051e595a94a9f1df4dc6268a62fddea2f10b88bc1cebe96d4cf443  agent/test-chips/target/riscv64em-vos/release/poll.elf
 930eb07605c9bdfe695291d2270897511fb055a9eecfe418c28beb7f09653670  agent/test-chips/target/riscv64em-vos/release/reader.elf
 b4234705bb70d125d5e797996052b9c7f94e01aa9f12246a3ca6622f27e44018  agent/test-chips/target/riscv64em-vos/release/roomy.elf

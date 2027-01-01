@@ -5,9 +5,9 @@
 use vos_chip::prelude::*;
 
 use crate::wire::{
-    ANSWER_BYTES, Author, Body, DAY_MS, Device, DeviceId, Entry, Holder, Item, Kit, NewDevice,
-    PersonalError, Policy, Recipient, Recorded, Scope, Standing, Status, Verdict, Void, Vote,
-    Voted, chain,
+    ANSWER_BYTES, AdminClass, Author, Body, DAY_MS, Device, DeviceId, Entry, Holder, Item, Kit,
+    NewDevice, PersonalError, Policy, Recipient, Recorded, Scope, Standing, Status, Verdict, Void,
+    Vote, Voted, chain,
 };
 use vos_chip::context::Method;
 
@@ -618,6 +618,17 @@ impl Personal {
     /// due.
     pub(crate) fn live_devices(&self) -> usize {
         self.devices.live.iter().count()
+    }
+
+    /// Whether an active admin of `class` adds a device at once, its commit
+    /// the add: a strong one always; a delayed one while its device is the
+    /// set's only live one, no other there to object to the add, and the
+    /// set holds a kit, which settles a later contest between the two. A
+    /// device on probation, one the pending candidate adds and one whose
+    /// removal has not matured are each live.
+    pub(crate) fn adds_at_once(&self, class: AdminClass) -> bool {
+        class == AdminClass::Strong
+            || self.live_devices() == 1 && self.kit.entries.iter().next().is_some()
     }
 
     /// Delete a few expired inbox items, their bytes released.

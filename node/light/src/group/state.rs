@@ -54,6 +54,11 @@ impl Known {
         }
     }
 
+    /// On its probation at `at`, one frozen under a removal among them.
+    pub(crate) fn on_probation(&self, at: u64) -> bool {
+        at < self.active_from
+    }
+
     /// Its leaf's credential.
     pub(crate) fn credential(&self) -> Vec<u8> {
         [&self.keys.sync[..], &self.leaf[..]].concat()
@@ -491,6 +496,21 @@ impl State {
             .is_some_and(|known| known.matured.is_none() && !known.out)
     }
 
+    /// A device with a voice besides `device`, on its probation too: the
+    /// first by its number.
+    pub(crate) fn other(&self, device: DeviceId) -> Option<DeviceId> {
+        let others = self.devices.iter().map(|(id, _)| *id);
+        others.filter(|id| *id != device && self.voiced(*id)).min()
+    }
+
+    /// Whether `device`'s admin adds a device at once, as the agent rules:
+    /// a strong one always; a delayed one while no other device has a voice
+    /// and the set holds a kit.
+    pub(crate) fn adds_at_once(&self, device: DeviceId) -> bool {
+        self.known(device).is_some_and(|known| known.strong)
+            || self.other(device).is_none() && !self.set.kit.is_empty()
+    }
+
     /// A device with a voice active for the policy's seasoning at `at`.
     pub(crate) fn seasoned(&self, device: DeviceId, at: u64) -> bool {
         self.may_sign(device, at)
@@ -511,7 +531,7 @@ impl State {
         self.voiced(device)
             && self
                 .known(device)
-                .is_some_and(|known| at >= known.active_from)
+                .is_some_and(|known| !known.on_probation(at))
     }
 
     /// The matured removals no confirmed commit carried yet: what the next
