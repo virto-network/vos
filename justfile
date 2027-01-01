@@ -577,6 +577,16 @@ test-gateway-ssh: build-test-chips build-programs
     cargo clippy -p vos-gateway --features ssh --all-targets --quiet -- -D warnings
     cargo test -p vos-gateway --features ssh
 
+# A test home on this machine for an app in development, until Ctrl-C: a
+# node, its gateway's onion service and a home founded there, its code
+# printed for the app (`tools/keeper/test-home.nu`, which takes the options:
+# a directory to keep it in, `--pool`, `--port`, `--arti`). It needs Tor. In
+# no tier.
+test-home *options: build-programs
+    cargo build --release --quiet -p vos-cli -p vos-keeper
+    cargo build --release --quiet -p vos-gateway --features tor
+    nu tools/keeper/test-home.nu {{options}}
+
 # The agent kernel as a service on a local PolkaJam testnet, which it
 # starts and stops: a workflow suspended in one work package and resumed in
 # later ones, every read witnessed. In no tier: it needs the PolkaJam

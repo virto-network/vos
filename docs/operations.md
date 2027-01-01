@@ -304,7 +304,8 @@ onion-only space; set it alike on every node of the space).
   key = "/var/lib/vos-gateway/onion.key"   # made if missing
   ```
 
-  The gateway prints `onion <address>` and `onion key <hex>` at start.
+  The gateway prints `onion <address>`, `onion key <hex>` and `ssh host
+  key <hex>` at start: the last two are what the onion set lists.
   Full vanguards are always on. `pow = true` needs a gateway built with
   `tor-pow`; no arti release has declared its service-side PoW ready, so
   it is off by default. An optional `arti = "…/arti.toml"` names an arti
@@ -347,6 +348,12 @@ onion-only space; set it alike on every node of the space).
 - **Every node an upstream:** with `space = "<the space file>"`, a
   gateway starts only if each node of the space is among its `nodes`. A
   home's gateways must list every node.
+
+## A home for people's devices
+
+A space whose agents keep people's devices in step is founded, and kept,
+with `vos-keeper`: [`founding-a-home.md`](founding-a-home.md) goes from
+nothing to a home devices claim at.
 
 ## An ended space
 

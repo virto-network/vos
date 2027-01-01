@@ -417,7 +417,8 @@ registrar learns only that someone joined.
   quotas), `stock(agents)` (at most 256 a call, idempotent),
   `release(agent)` (a claim never answered).
 - **The keeper** (`tools/keeper`, `vos-keeper`, under an operator key):
-  `top-up --to N` creates agents, installs `Personal` with its role
+  `found` makes the home from a file, doing only what is missing, and prints
+  its code (`docs/founding-a-home.md`); `top-up --to N` creates agents, installs `Personal` with its role
   `homes`, grants that role to the home's agent and stocks them;
   `upgrade --elf` installs `Personal` over every listed agent a batch at a
   time, stopping after a batch with a refusal; `tally`.
@@ -1979,7 +1980,7 @@ builds nothing of VOS.
   handles name (`commitRemovals`). The admin key lives in the UI's Keystore
   (`IVosPrompts.signKey`).
 - **Codes:** a home is entered as its operator's published code
-  (`VOSHOME1:`); a restore takes it too, its handle checked against the
+  (`VOSHOME1:`, `vos_light::space::KnownHome`'s text); a restore takes it too, its handle checked against the
   card. A security-key kit is a discoverable credential with a random user
   handle, so a restore finds it with no id.
 - **The screens:** one activity of plain views, each operation off the main
