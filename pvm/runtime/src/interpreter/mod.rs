@@ -72,19 +72,18 @@ pub struct DecodedInst {
     pub imm2: u64,
     /// Byte offset of this instruction in the code.
     pub pc: u32,
-    /// Byte offset of the next sequential instruction.
-    pub next_pc: u32,
     /// What entering the basic block that holds this instruction charges,
     /// wherever in it the entry is; `u32::MAX` where none holds it.
     pub block_cost: u32,
     /// Pre-resolved instruction index for the branch/jump target (u32::MAX =
     /// invalid), and for a fallthrough's successor. A conditional branch's is
     /// invalid too where its sequential successor starts no block: it panics
-    /// whichever leg it takes.
+    /// whichever leg it takes. Of a host call, which jumps nowhere, the
+    /// program counter it resumes at.
     pub target_idx: u32,
 }
 
-const _: () = assert!(core::mem::size_of::<DecodedInst>() == 40);
+const _: () = assert!(core::mem::size_of::<DecodedInst>() == 32);
 
 /// The cost of no basic block: entering where none is panics, uncharged. A
 /// block of the longest code costs less.
@@ -1814,7 +1813,7 @@ impl Interpreter {
                         self.pending_host_call = Some(crate::PendingHostCall {
                             id: host_id,
                             cause_pc: inst.pc,
-                            resume_pc: inst.next_pc,
+                            resume_pc: inst.target_idx,
                         });
                         return (ExitReason::HostCall(host_id), initial_gas - self.gas);
                     }
@@ -2762,7 +2761,6 @@ fn predecode_instructions(
                     imm1: 0,
                     imm2: 0,
                     pc: pc as u32,
-                    next_pc: pc as u32 + 1,
                     block_cost: NO_BLOCK,
                     target_idx: u32::MAX,
                 });
@@ -2788,9 +2786,8 @@ fn predecode_instructions(
                     imm1,
                     imm2,
                     pc: pc as u32,
-                    next_pc,
                     block_cost: NO_BLOCK, // resolved in second pass
-                    target_idx: u32::MAX, // resolved in second pass
+                    target_idx: next_pc,  // resolved in second pass
                 });
 
                 // When the skip caps at 24 without reaching an instruction
@@ -2811,7 +2808,6 @@ fn predecode_instructions(
                         imm1: 0,
                         imm2: 0,
                         pc: next_pc,
-                        next_pc: next_pc + 1,
                         block_cost: NO_BLOCK,
                         target_idx: u32::MAX,
                     });
@@ -2839,7 +2835,6 @@ fn predecode_instructions(
         imm1: 0,
         imm2: 0,
         pc: len as u32,
-        next_pc: len as u32 + 1,
         block_cost: NO_BLOCK,
         target_idx: u32::MAX,
     });
@@ -2851,7 +2846,9 @@ fn predecode_instructions(
         // Resolve branch/jump target index.
         // For Jump/BranchEq/Ne/LtU/LtS/GeU/GeS: target PC is in imm1.
         // For BranchEqImm/NeImm/.../GtSImm and LoadImmJump: target PC is in imm2.
-        let target_idx = {
+        let target_idx = if inst.opcode == Opcode::Ecalli {
+            inst.target_idx
+        } else {
             let op = inst.opcode;
             let target_from_imm1 = matches!(
                 op,
@@ -2878,7 +2875,7 @@ fn predecode_instructions(
                     | Opcode::BranchGtSImm
             );
             let starts_block = |pc: usize| basic_block_starts.get(pc).copied().unwrap_or(false);
-            let next_pc = inst.next_pc as usize;
+            let next_pc = inst.target_idx as usize;
             let conditional = (target_from_imm1 || target_from_imm2)
                 && !matches!(op, Opcode::Jump | Opcode::LoadImmJump);
             let target_pc_opt = if conditional && !starts_block(next_pc) {
