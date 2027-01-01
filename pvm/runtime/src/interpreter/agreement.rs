@@ -39,8 +39,8 @@ struct Drawn {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Flaw {
     None,
-    /// The instruction's byte is no opcode's. Only where a block runs into it:
-    /// entered there, a run charges its block and a step does not.
+    /// The instruction's byte is no opcode's: drawn only where a block runs
+    /// into it, as program validation refuses such code.
     Undefined,
     /// The next instruction starts further than a skip reaches.
     Gap,
@@ -77,10 +77,20 @@ fn opcode() -> impl Strategy<Value = Opcode> {
     ]
 }
 
+/// A register of `usual`, or now and then a nibble past the last register,
+/// which names the last.
+fn register(usual: core::ops::Range<u8>) -> impl Strategy<Value = u8> {
+    prop_oneof![30 => usual, 1 => 13u8..16]
+}
+
 fn drawn() -> impl Strategy<Value = Drawn> {
     (
         opcode(),
-        [0..BASES.start, BASES, 0..BASES.start],
+        [
+            register(0..BASES.start),
+            register(BASES),
+            register(0..BASES.start),
+        ],
         -9i8..9,
         address(),
         any::<prop::sample::Index>(),
@@ -197,36 +207,51 @@ fn assembled(program: &[Drawn], closed: bool) -> (Vec<u8>, Vec<u8>, Vec<u32>, Ve
     (code, bitmask, table, starts)
 }
 
-/// Memory of each representation, its pages permitted as `permissions` say:
-/// the low pages', then the last of the address space's, where there are
-/// any.
-fn memories(permissions: [u8; LOW + HIGH]) -> Vec<Memory> {
+/// The bytes of a memory that ends in the last of the low pages.
+const SPAN: usize = ((ZONE / PAGE) as usize + LOW) * PAGE as usize;
+
+/// Memory of each representation, zero.
+const MEMORIES: &[fn() -> Memory] = &[
+    || Memory::flat(vec![0; SPAN]),
+    || Memory::sparse(SPAN as u64),
+    || Memory::sparse(1 << 32),
+    // The recompiler's, over which a slice native code cannot run is
+    // interpreted.
+    #[cfg(all(feature = "std", target_os = "linux", target_arch = "x86_64"))]
+    || Memory::native(SPAN as u64).expect("a native window"),
+];
+
+/// `memory`, its pages permitted as `permissions` say: the low pages', then
+/// the last of the address space's, where there are any.
+fn permitted(mut memory: Memory, permissions: [u8; LOW + HIGH]) -> Memory {
     let first = (ZONE / PAGE) as usize;
-    let span = (first + LOW) * PAGE as usize;
     let filled: Vec<u8> = (0..LOW * PAGE as usize)
         .map(|at| (at * 7 + 1) as u8)
         .collect();
-    let mut memories = vec![
-        Memory::flat(vec![0; span]),
-        Memory::sparse(span as u64),
-        Memory::sparse(1 << 32),
-    ];
-    for memory in &mut memories {
-        let pages = memory.pages();
-        // The last of the low pages is left untouched.
-        memory.init_copy(ZONE, &filled[..(LOW - 1) * PAGE as usize]);
-        memory.set_page_range(0, pages, PERM_NONE);
-        for (page, permission) in permissions[..LOW].iter().enumerate() {
-            memory.set_page_range(first + page, 1, *permission);
-        }
-        if pages > first + LOW {
-            for (page, permission) in permissions[LOW..].iter().enumerate() {
-                memory.set_page_range(pages - HIGH + page, 1, *permission);
-            }
-        }
-        memory.take_dirty_pages();
+    let pages = memory.pages();
+    // The last of the low pages is left untouched.
+    memory.init_copy(ZONE, &filled[..(LOW - 1) * PAGE as usize]);
+    memory.set_page_range(0, pages, PERM_NONE);
+    for (page, permission) in permissions[..LOW].iter().enumerate() {
+        memory.set_page_range(first + page, 1, *permission);
     }
-    memories
+    if pages > first + LOW {
+        for (page, permission) in permissions[LOW..].iter().enumerate() {
+            memory.set_page_range(pages - HIGH + page, 1, *permission);
+        }
+    }
+    memory.take_dirty_pages();
+    memory
+}
+
+/// What the backend does before a slice: a native window takes the
+/// permissions the host set.
+fn ready(vm: &mut Interpreter) {
+    #[cfg(all(feature = "std", target_os = "linux", target_arch = "x86_64"))]
+    vm.memory_mut()
+        .native_window()
+        .expect("the window's permissions");
+    let _ = vm;
 }
 
 /// All a host sees of a machine, its dirty pages taken.
@@ -285,10 +310,11 @@ proptest! {
         // Mostly from the start; also mid-block, funded or not.
         let entry = starts[entry.index(4 * starts.len()).saturating_sub(3 * starts.len())];
         prop_assume!(code[entry as usize] != 255);
-        for memory in memories(permissions) {
+        for memory in MEMORIES {
             let machine = |stepping| {
                 let mut vm = Interpreter::with_memory(
-                    code.clone(), bitmask.clone(), table.clone(), registers, memory.clone(), gas,
+                    code.clone(), bitmask.clone(), table.clone(), registers,
+                    permitted(memory(), permissions), gas,
                 );
                 vm.set_pc(entry);
                 vm.restore_boundary_state(funded, None);
@@ -297,6 +323,8 @@ proptest! {
             };
             let (mut running, mut stepping) = (machine(false), machine(true));
             for &(more, page, permission) in core::iter::once(&(0, 0, PERM_RW)).chain(&turns) {
+                ready(&mut running);
+                ready(&mut stepping);
                 let exits = [running.run(), stepping.run()];
                 prop_assert_eq!(&exits[0], &exits[1]);
                 prop_assert_eq!(seen(&mut running), seen(&mut stepping));
