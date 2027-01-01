@@ -16,7 +16,7 @@ use vos_wire::ingress::Install;
 
 use crate::config::{Span, policy_differences};
 use crate::nodes::Agent;
-use crate::{Keeper, KeeperError, Nodes, OPERATOR_ROLE, Outcome, decoded, unprivileged};
+use crate::{Keeper, KeeperError, Nodes, OPERATOR_ROLE, decoded, unprivileged};
 
 /// Agents made at once as the pool is filled.
 const AT_ONCE: usize = 16;
@@ -569,7 +569,7 @@ impl<N: Nodes> Run<'_, N> {
 
     /// The claims opened, last. The chip answers claims that were closed as
     /// it does those never opened, so on a home that was whole they are
-    /// opened only as asked.
+    /// opened only as asked; and terms it holds are changed only as asked.
     fn opening(&mut self) -> Result<(), KeeperError> {
         let wanted = self.founding.opening;
         let holds = match self.held.opening {
@@ -580,7 +580,8 @@ impl<N: Nodes> Run<'_, N> {
             self.report(Step::Found(format!("the claims: {wanted}")));
             return Ok(());
         }
-        if self.packages.is_none() || (self.whole && !self.asked()) {
+        let kept = self.whole || self.held.opening.is_some();
+        if self.packages.is_none() || (kept && !self.asked()) {
             self.report(Step::Differs(format!(
                 "the claims: {holds} at the home, {wanted} in the file"
             )));
@@ -611,10 +612,16 @@ impl<N: Nodes> Run<'_, N> {
             // The other chip asked: an agent grants a key one byte, and
             // another than the one it takes would cost the key its role
             // there.
-            if !self.taken && at != home.homes {
-                let none = Vec::<u32>::new().encode();
-                let asked = nodes.call(home.agent, home.homes, "stock", &none)?;
-                self.taken = matches!(asked, Outcome::Done(_));
+            if !self.taken {
+                // Calls of the same role that write nothing: no agents
+                // stocked, and a handle of zeros, always refused.
+                let (other, name, nothing) = if at == home.homes {
+                    (self.founding.credentials, "found", [0u8; 32].encode())
+                } else {
+                    (home.homes, "stock", Vec::<u32>::new().encode())
+                };
+                let asked = nodes.call(home.agent, other, name, &nothing)?;
+                self.taken = !unprivileged(&asked);
             }
             if self.taken {
                 return Err(KeeperError::Home(format!(

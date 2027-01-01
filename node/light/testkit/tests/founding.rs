@@ -303,6 +303,43 @@ fn a_founding_grants_the_operator_its_role_and_no_chip_another() {
     assert_eq!(count(&steps, granted), 1, "{steps:?}");
 }
 
+/// A space founded and opened by hand, `Homes` installed there since, is
+/// made a home: its claims stay on the terms they were opened on, and its
+/// registrar's role stays the operator key's.
+#[test]
+fn an_open_space_made_a_home_keeps_its_claims_and_its_registrar() {
+    let world = world();
+    let founding = world.founding(HOME, 2, 1);
+    for role in [1, 2] {
+        let home = Operated::new(&world);
+        home.installed(role, 1);
+        let nodes = &*world;
+        nodes.grant(home.agent, nodes.principal(), role).unwrap();
+        let registrar = |name: &str, arguments: Vec<u8>| {
+            let ran = nodes.call(home.agent, CREDENTIALS, name, &arguments);
+            assert!(matches!(ran, Ok(Outcome::Done(_))), "{name}: {ran:?}");
+        };
+        registrar("found", HOME.encode());
+        registrar("set_onions", founding.onions.encode());
+        registrar("open", (4u8, 7u32, 1_000u64).encode());
+
+        let (made, steps) = home.found(&founding, Change::Nothing);
+        assert_eq!(count(&steps, granted), 0, "{steps:?}");
+        if role == 1 {
+            made.unwrap();
+            let differs: Vec<_> = steps.iter().filter(|step| step.is_open()).collect();
+            assert!(
+                matches!(&differs[..], [Step::Differs(what)] if what.contains("7 claims")),
+                "{steps:?}"
+            );
+        } else {
+            let why = made.unwrap_err().to_string();
+            assert!(why.contains("Nothing was granted"), "{why}");
+        }
+        registrar("open", (4u8, 7u32, 1_000u64).encode());
+    }
+}
+
 /// A pool whose `Personal` is where no device looks is not added to.
 #[test]
 fn a_pool_with_personal_elsewhere_is_refused() {
