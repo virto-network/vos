@@ -145,6 +145,16 @@ What they keep, and whose word they take:
 - **A leaked naming secret** unmasks no scope made after the restore: a
   restored store names new scopes by its own. A store that named a scope
   joins no other group.
+- **A device's label is sealed** under a key derived from the naming secret
+  (`label`), to the device's sync key and at one size whatever its text. Of
+  a device the home sees its public keys, admin class, attestation, "home"
+  nullifier, standing and times, and 104 bytes for its label. The naming
+  secret changes with a restore alone: a removed device keeps it, and opens
+  the labels it read and any other, of a device added later too, whose bytes
+  it is given before a restore. The agent answers a removed device the log
+  through its removal and the confirm window after it, and no list of
+  devices. Bytes that do not open (another key's, damaged,
+  text in the clear) are shown as no label. The kit alone opens no label.
 - **A replaced admin key** signs from its replacement's verified maturity;
   a call it signs before that evidence comes waits for it, and falls if it
   never verifies.
@@ -373,7 +383,7 @@ explained where `light-node.md` §8 places its label; the home's side is
   72 h probation the new device changes nothing and cannot veto its
   removal; after it, the kit settles a contest between two devices. Every
   device says another joined until its user acknowledges it. A new device's
-  label is its own text.
+  label is its own text, which its opener seals and nobody vouches for.
 - **The kit** with the operators, or with a phone and its biometric, reads
   everything (D3). It holds keys, not data: with every device lost and the
   home gone or withholding, the restore has nothing to read (D1). With every

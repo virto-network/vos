@@ -617,6 +617,17 @@ devices show they hold the same keys.
   archive", "", 32)`, XChaCha20-Poly1305), pushed at each confirmed epoch,
   handed to a new device over the pairing channel; disagreeing archives
   keep every candidate key and the AEAD decides (C9).
+- **A device's label** is sealed under `BLAKE2b-256("vos/personal/label" ‖
+  naming)` (XChaCha20-Poly1305, a nonce of its own, the device's sync key
+  as associated data), its text cut to 64 bytes at a character and
+  zero-padded, so each is 104 bytes at the agent (`node/light/src/label.rs`).
+  **Why this key:** a claim's and a restore's device is named before its
+  group exists, and every device, one added later too, holds `naming`. It
+  changes with a restore alone, which keeps the earlier ones to read the
+  labels under them. *Known limits:* a removal does not change it, so a
+  removed device opens any label sealed before the next restore whose bytes
+  it is given; a kit alone opens none, so its list of devices on a fresh
+  install shows no label. A label that does not open is shown as absent.
 - **No forward secrecy for history, by design;** post-compromise security
   for new data (F3: the exporter is not forward-secure, moot for history).
 
@@ -757,7 +768,7 @@ unwrapped the sync key with the phone locked.
   (A15, B7).
 
 **The device set** (a table in `Personal`): each device's sync key, admin
-key and attestation, admin class, "home" nullifier, sealed label and
+key and attestation, admin class, "home" nullifier, sealed label (§3.4) and
 state: **probation** (72 h from its add: it syncs and votes, signs
 nothing), **active**, or **removed** (with its frontier). A device is
 **seasoned** after 7 days active.
@@ -916,7 +927,7 @@ others to commit.
 **What the control log shows the operators:** the device count and
 changes, public keys and admin classes, the times of device changes,
 commits and confirmations, contests, liveness, and the recovery entries;
-not labels or data.
+a label as 104 sealed bytes, and no data.
 
 ### 3.6 Sealed scopes: storage and sync
 
@@ -1120,13 +1131,14 @@ last 10 minutes and are single-use (C7).
    channel; a refused slot read (`NotAdmitted`, unsigned) does not end B's
    pairing [E42].
 4. **Over the channel:** A's offer (the home, the memberships to enrol),
-   B's hello (its keys, attestation, "home" nullifier, KeyPackage, its
-   handle in each offered space); A's admin key signs the add (step 5) at
-   its prompt; then A's handover (the archive with the naming secret and
-   `R`), and B's acknowledgement, which sending the add waits for. **Why:**
-   nothing is handed over for an add the admin key did not approve, and no
-   device is added that did not receive the handover. Declined, A closes
-   the slot, and B waits out its expiry.
+   B's hello (its keys, attestation, "home" nullifier, label, KeyPackage,
+   its handle in each offered space), the label padded so the hello's size
+   does not follow it; A seals the label (§3.4), and its admin key signs the
+   add (step 5) at its prompt; then A's handover (the archive with the
+   naming secret and `R`), and B's acknowledgement, which sending the add
+   waits for. **Why:** nothing is handed over for an add the admin key did
+   not approve, and no device is added that did not receive the handover.
+   Declined, A closes the slot, and B waits out its expiry.
 5. **A adds B in one admin call on one prompt:** `commit(place, epoch,
    add(B's keys, B's nullifier), handshake, welcome_hash)`, the Welcome in
    the evidence; A is prompted again only if another admin call was logged
