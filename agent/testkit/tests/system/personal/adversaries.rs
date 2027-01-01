@@ -8,6 +8,9 @@
 //!   within the delay, and it never removes an owner device the owner
 //!   contests; a removal it signs may name its own device, a leave, which
 //!   matures at once and only lowers its power;
+//! - one who used a lone delayed admin's key once, to pair a device: the
+//!   owner removes it with the first device alone while it is on its
+//!   probation, and with the kit after;
 //! - one holding only a sync key: the kit alone removes its device after
 //!   the kit's delay unvetoed, and the kit's restore matures the kit's
 //!   delay later, the removed device's `alive` ignored;
@@ -54,19 +57,24 @@ fn confirm(home: &mut Home, epoch: u64, set: &[DeviceId]) {
 // ===== The thief with a device and its biometric =====
 
 /// What the owner holds against the thief.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Owner {
     /// Device 0 and the kit; the thief holds device 1.
     DeviceAndKit,
     /// Devices 0 and 1, both seasoned; the thief holds device 2. `hasty`,
     /// the owner removes at once; else it lets its removal wait.
     TwoSeasoned { hasty: bool },
+    /// Device 0, a delayed admin and the set's one device when the thief,
+    /// with one signature of its admin key, paired device 1. The owner
+    /// moves on device 1's probation, with device 0 alone; or `late`, once
+    /// it is seasoned, with the kit too.
+    Lone { late: bool },
 }
 
 impl Owner {
     fn devices(self) -> &'static [DeviceId] {
         match self {
-            Owner::DeviceAndKit => &[0],
+            Owner::DeviceAndKit | Owner::Lone { .. } => &[0],
             Owner::TwoSeasoned { .. } => &[0, 1],
         }
     }
@@ -153,12 +161,19 @@ struct Game {
 
 impl Game {
     fn new(owner: Owner) -> Self {
-        let mut home = Home::with(minutes());
+        let first = match owner {
+            Owner::Lone { .. } => delayed(0),
+            _ => device(0),
+        };
+        let mut home = Home::installed();
+        home.claim(first, kit(), minutes()).unwrap();
         let thief = owner.devices().len() as DeviceId;
         for n in 1..=thief {
             home.pair(0, n as u8);
         }
-        home.pass(10 * MINUTE);
+        if owner != (Owner::Lone { late: false }) {
+            home.pass(10 * MINUTE);
+        }
         for n in 0..=thief {
             home.call::<Recorded>(sync(n as u8), "alive", ()).unwrap();
         }
@@ -352,7 +367,11 @@ impl Game {
             };
             let owners_own = matches!(operation.by, Signer::Device(by) if owners.contains(&by));
             match self.owner {
-                Owner::DeviceAndKit => {
+                Owner::Lone { late: false } => {
+                    assert!(owners_own, "the thief's device signs its leave alone");
+                    assert_eq!(operation.state, OpState::Pending, "no veto of it");
+                }
+                Owner::DeviceAndKit | Owner::Lone { late: true } => {
                     if !owners_own && operation.state == OpState::Pending {
                         self.home
                             .operate(admin(acting as u8), "veto", index)
@@ -534,6 +553,27 @@ proptest! {
         hasty in any::<bool>(),
     ) {
         play(Owner::TwoSeasoned { hasty }, thefts, notice);
+    }
+
+    /// A4, A19: a thief who used a lone delayed admin's key once to pair a
+    /// device of its own. An owner who moves on that device's probation
+    /// removes it with the first device alone.
+    #[test]
+    fn a_lone_delayed_owner_removes_a_thiefs_device_on_its_probation(
+        thefts in prop::collection::vec(theft(), 1..24),
+        notice in 0usize..6,
+    ) {
+        play(Owner::Lone { late: false }, thefts, notice);
+    }
+
+    /// The same once that device is seasoned: the owner, with the first
+    /// device and the kit, removes it and every device it paired.
+    #[test]
+    fn a_lone_delayed_owner_and_the_kit_remove_a_thiefs_seasoned_device(
+        thefts in prop::collection::vec(theft(), 1..24),
+        notice in 0usize..6,
+    ) {
+        play(Owner::Lone { late: true }, thefts, notice);
     }
 }
 

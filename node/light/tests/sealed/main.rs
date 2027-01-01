@@ -195,6 +195,14 @@ fn household(count: u8) -> (Home, Vec<Phone>) {
         install(&phone.light, NOTES);
         let scope = scope_of(phone, NOTES);
         phone.group().key(scope).unwrap();
+        // Its user saw each phone that joined.
+        let joined = phone.group().alarms().unwrap();
+        assert!(
+            joined
+                .iter()
+                .all(|a| matches!(a, vos_light::group::Alarm::Joined { .. }))
+        );
+        phone.group().acknowledge(&joined).unwrap();
     }
     (home, phones)
 }

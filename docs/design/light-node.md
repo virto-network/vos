@@ -692,16 +692,20 @@ at the agent is about 15 ms for three devices on a quiet host, before Tor
   The member secret keeps its PIN fallback; the admin key is held where
   malware in the app's process cannot reach it. A shoulder-surfed PIN
   signs in and pays from P1 (`rekey` is the remedy) but signs no
-  device-set operation unless the device is a delayed admin (A19).
+  device-set operation unless the device is a delayed admin, whose
+  operations wait, its add while it is alone in the set aside (A19).
 - **Ed25519 only:** an admin key is an ingress client key, and those are
   ed25519. KeyMint's TEE supports curve 25519 for signing, StrongBox does
   not, so the key lives in the TEE; a phone whose TEE lacks it is a delayed
   admin rather than a reason for a P-256 ingress path.
 - **Delayed admins:** a device without a hardware Ed25519 key or a Class 3
   biometric administers under a delay, its key a software Ed25519 key
-  wrapped under a per-use-authenticated AES keystore key: every operation
-  it signs waits 72 h and can be contested (A18); it opens no pairing
+  wrapped under a per-use-authenticated AES keystore key: the operations
+  it signs wait 72 h and can be contested (A18). One exception: while its
+  device is the set's only one and a kit exists, it adds a device at once
+  (rule 1); beside another device it opens no pairing
   (`Error::DelayedAdmin`).
+  `Status::adds` says which holds, and why not.
 - **The class as built** is the device's own report of `KeyInfo`'s
   security level; every device records `verified_boot: false`.
 - **After first unlock** a powered phone uses the sync key and MLS state
@@ -755,9 +759,16 @@ nothing), **active**, or **removed** (with its frontier). A device is
 **seasoned** after 7 days active.
 
 **The rules** (`agent/system-chips/personal/src/devices.rs`; each device
-checks the same in `node/light/src/group/set.rs`):
+checks the same in `node/light/src/group/{set,state,follow}.rs`):
 1. **Add** (pairing, §3.8): by an active strong admin, immediate, the new
-   device on probation; by a delayed admin, after 72 h.
+   device on probation; by a delayed admin, the same while its device is
+   the set's only live one and the kit has an entry, else after 72 h. A
+   device on probation, one undecided and a lost one whose removal has not
+   matured are each another live device. **Why:** the wait is for another
+   device to object, and alone there is none; the newcomer's probation
+   gives the owner the same 72 h to remove it, and it cannot veto that.
+   Nothing is stored for it: the agent and each device (`adds_at_once`)
+   derive both conditions from the log up to the commit.
 2. **Remove `d`:** by an active device, pending 72 h, then matures unless
    contested; by `d` itself, a leave (rule 10).
 3. **Being targeted suspends no right,** the target's veto included.
@@ -813,7 +824,13 @@ restore matures 7 days later (A3; `Personal::remove_by_kit`,
 `resolve_by_kit`, the set read under the kit, `kit_view`). Property-tested
 (`agent/testkit/tests/system/personal/adversaries.rs`): an owner reacting
 before a paired device's probation ends removes every thief device within
-the delay of its first move.
+the delay of its first move. The same is conceded of one approval on a lone
+delayed device (A19): it adds a device at once, which the first device
+alone removes while it is on its probation, and the kit after. So each
+device says another joined until its user acknowledges it, whichever flow
+read the add and however late (`Alarm::Joined`), shows when the newcomer's
+probation ends (`Status::newcomers`), and the first shows the kit's card
+before the pairing.
 
 **The removal frontier:** at maturity the agent records, per scope, the
 removed device's last accepted envelope; later ones are invalid. It is the
@@ -1035,7 +1052,7 @@ next (H4). After 7 days without the agent the chrome offers to move home
   clock; push and read each scope; keep the archive and recovery
   envelopes; audit. It leaves (`Pass::notices`) the verified open
   operations, a pending restore, the device's removal, and every alarm not
-  yet acknowledged.
+  yet acknowledged, a device that joined (`Alarm::Joined`) among them.
 - **Removed on the log, never on a refusal** [E41]: an agent's answer is
   signed by nobody, so a gateway could make up `NotAdmitted`; a refusal
   only stops a pass. The agent serves a removed device's key the log
@@ -1075,10 +1092,12 @@ last 10 minutes and are single-use (C7).
 `node/host/tests/served/personal.rs`):
 1. **The existing device** (A, active) opens a slot under its sync key (a
    slot grants nothing; only the add does): a slot id and a slot key the
-   agent admits for that slot alone, 10 minutes. A shows a QR code
-   (`VOSPAIR1:`): the home's handle and onions with their SSH host keys,
-   the agent, its identity and `Personal`'s instance, the slot and its
-   key's seed, the expiry, A's first Noise message and a 128-bit code.
+   agent admits for that slot alone, 10 minutes. A delayed admin opens one
+   only where its add is at once (§3.5, rule 1), its user shown the kit's
+   card first; it checks the rule again before the handover. A shows a QR
+   code (`VOSPAIR1:`): the home's handle and onions with their SSH host
+   keys, the agent, its identity and `Personal`'s instance, the slot and
+   its key's seed, the expiry, A's first Noise message and a 128-bit code.
 2. **The new device** (B) scans it, makes its admin key in its keystore,
    draws its sync key and a KeyPackage, and runs
    `Noise_XXpsk3_25519_ChaChaPoly_BLAKE2b` with A through the slot's inbox
@@ -1097,11 +1116,17 @@ last 10 minutes and are single-use (C7).
    pairing [E42].
 4. **Over the channel:** A's offer (the home, the memberships to enrol),
    B's hello (its keys, attestation, "home" nullifier, KeyPackage, its
-   handle in each offered space), A's handover (the archive with the naming
-   secret and `R`), B's acknowledgement, which the commit waits for.
+   handle in each offered space); A's admin key signs the add (step 5) at
+   its prompt; then A's handover (the archive with the naming secret and
+   `R`), and B's acknowledgement, which sending the add waits for. **Why:**
+   nothing is handed over for an add the admin key did not approve, and no
+   device is added that did not receive the handover. Declined, A closes
+   the slot, and B waits out its expiry.
 5. **A adds B in one admin call on one prompt:** `commit(place, epoch,
    add(B's keys, B's nullifier), handshake, welcome_hash)`, the Welcome in
-   the evidence. B is on probation and reads and writes at once. A pairing
+   the evidence; A is prompted again only if another admin call was logged
+   between its signature and its sending. The signed call is in memory until
+   it is sent. B is on probation and reads and writes at once. A pairing
    cut short starts again from a new slot (`DeviceGroup::abandon`).
 6. **B joins,** reading each scope from its start.
 

@@ -330,9 +330,9 @@ impl DeviceGroup {
             None => (Check::Invalid, Effect::default(), Vec::new(), None),
         };
         // The committer has a voice past its probation and its admin key
-        // signed the call, an add is a strong admin's or a matured add
-        // operation's and names a new device by a new number, and a matured
-        // regroup's new group comes first.
+        // signed the call, an add is one its admin makes at once or a
+        // matured add operation's and names a new device by a new number,
+        // and a matured regroup's new group comes first.
         let awaits = match self.holds(Signer::Device(by), &call.origin, at) {
             super::set::Holds::Yes => None,
             super::set::Holds::Awaiting(replacement) => Some(replacement),
@@ -348,7 +348,7 @@ impl DeviceGroup {
             None => effect.remove.is_empty(),
         };
         let state = &self.state;
-        let strong = state.known(by).is_some_and(|known| known.strong);
+        let at_once = state.adds_at_once(by);
         let matured = effect
             .add
             .as_ref()
@@ -357,7 +357,7 @@ impl DeviceGroup {
         if !rekey_holds
             || added.is_some() != effect.add.is_some()
             || !new
-            || (effect.add.is_some() && !strong && !matured)
+            || (effect.add.is_some() && !at_once && !matured)
             || fresh.is_some_and(|fresh| fresh != by)
         {
             evidence = Check::Invalid;
@@ -781,9 +781,9 @@ impl DeviceGroup {
     }
 
     /// The logged effect another device's commit must be, if its operations
-    /// hold: its committer a voice, an add by a strong admin of a device
-    /// not in the group, and its removals exactly the matured operations
-    /// whose evidence verified.
+    /// hold: its committer a voice, an add its admin makes at once or a
+    /// matured add operation's, of a device not in the group, and its
+    /// removals exactly the matured operations whose evidence verified.
     fn expected(&self, pending: &Pending) -> Option<Expected> {
         let state = &self.state;
         let committer = state
@@ -796,7 +796,9 @@ impl DeviceGroup {
                     || known.keys.admin == add.admin
                     || known.admin == add.admin
             });
-            let delayed = !committer.strong && !state.set.adds.contains(add);
+            // The agent's rule whole, though this device is itself another
+            // live device: here only a strong admin's add is at once.
+            let delayed = !state.adds_at_once(pending.by) && !state.set.adds.contains(add);
             if delayed || known || add.sync == add.admin {
                 return None;
             }
@@ -925,6 +927,10 @@ impl DeviceGroup {
                 .devices
                 .push((id, Known::new(keys.clone(), active_from)));
             self.state.set.adds.retain(|add| add != keys);
+            // Kept by the batch that confirms the add.
+            if self.state.id.is_some_and(|me| me != id) {
+                self.raised.push(Alarm::Joined { device: id });
+            }
         }
         self.carried(pending.epoch, &pending.effect.remove);
     }

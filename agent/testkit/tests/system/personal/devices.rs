@@ -2,7 +2,8 @@
 //! minute: standing and seasoning, operations and their delays, vetoes,
 //! contests and resolutions, immediate removal, a probation frozen under
 //! a removal, the kit's operations, a restore and its `R2`, kit rotation,
-//! admin-key replacement, a delayed admin's add, a regroup and a leave.
+//! admin-key replacement, a delayed admin's add, alone in the set and
+//! not, a regroup and a leave.
 
 use vos_personal::wire::{
     AdminClass, Attestation, Body, Cancel, DeviceView, Entry, NewAdmin, OpState, RECOVERY,
@@ -629,8 +630,110 @@ fn a_resolved_replacement_keeps_its_probation() {
     assert_eq!(view(&home, sync(0), 1).device.keys.admin, new_admin(1).key);
 }
 
-/// Rule 1, A18: a delayed admin's add is an operation that waits and can
-/// be contested, then a commit carries it; it never adds inline.
+/// A test home claimed by device 0, a delayed admin, with `kit`.
+fn lone(kit: Kit) -> Home {
+    let mut home = Home::installed();
+    home.claim(delayed(0), kit, minutes()).unwrap();
+    home
+}
+
+/// Device 0's commit for the next epoch adding device `n` and carrying
+/// `remove`, its evidence and votes left to come.
+fn adding(home: &mut Home, n: u8, remove: Vec<DeviceId>) -> Result<Candidacy, PersonalError> {
+    let rekey = (!remove.is_empty()).then(|| home.rekey(sync(0), 0x3e).0);
+    let effect = Effect {
+        add: Some(device(n)),
+        remove,
+        rekey,
+    };
+    let epoch = home.overview().confirmed + 1;
+    home.call(admin(0), "commit", commit(epoch, effect, vec![n; 600]))
+}
+
+/// Rule 1: a delayed admin whose device is the set's only live one adds a
+/// device at once, the newcomer on its probation. While another device is
+/// live its add waits: one undecided, one on its probation, one active, one
+/// whose removal is pending. Once that removal matured the first device is
+/// alone again, and one commit carries the removal and adds the next.
+#[test]
+fn a_lone_delayed_admins_add_is_taken_at_once() {
+    let mut home = lone(kit());
+    let candidacy = adding(&mut home, 1, Vec::new()).unwrap();
+    assert_eq!(
+        adding(&mut home, 2, Vec::new()),
+        Err(PersonalError::EpochTaken),
+        "one undecided"
+    );
+    home.confirm_all(1, &candidacy.set);
+    assert_eq!(standing(&home, sync(0), 1), Standing::Probation);
+    assert_eq!(
+        home.operate(admin(1), "remove", 0u32),
+        Err(PersonalError::Probation),
+        "the newcomer changes no device"
+    );
+    assert_eq!(
+        adding(&mut home, 2, Vec::new()),
+        Err(PersonalError::Delayed),
+        "one on its probation"
+    );
+    home.pass(3 * MINUTE);
+    home.wake(sync(0)).unwrap();
+    assert_eq!(standing(&home, sync(0), 1), Standing::Active);
+    assert_eq!(
+        adding(&mut home, 2, Vec::new()),
+        Err(PersonalError::Delayed),
+        "one active"
+    );
+    home.operate(admin(0), "remove", 1u32).unwrap();
+    home.pass(MINUTE);
+    assert_eq!(
+        adding(&mut home, 2, Vec::new()),
+        Err(PersonalError::Delayed),
+        "one lost, its removal pending"
+    );
+    home.pass(2 * MINUTE);
+    let candidacy = adding(&mut home, 2, vec![1]).unwrap();
+    home.confirm_all(2, &candidacy.set);
+    assert_eq!(standing(&home, sync(0), 1), Standing::Removed);
+    assert_eq!(standing(&home, sync(0), 2), Standing::Probation);
+}
+
+/// A device whose candidate was void is out of the set: the lone delayed
+/// admin adds again at once.
+#[test]
+fn a_lone_delayed_admin_adds_again_after_a_void_candidate() {
+    let mut home = lone(kit());
+    adding(&mut home, 1, Vec::new()).unwrap();
+    let voted: Voted = home.call(sync(0), "nack", (1u64, [0u8; 64])).unwrap();
+    assert!(matches!(voted.verdict, Some(Verdict::Void(_))));
+    assert_eq!(standing(&home, sync(0), 1), Standing::Dropped);
+    let candidacy = adding(&mut home, 2, Vec::new()).unwrap();
+    home.confirm_all(1, &candidacy.set);
+    assert_eq!(standing(&home, sync(0), 2), Standing::Probation);
+}
+
+/// With no kit nothing settles a later contest between two devices: a
+/// lone delayed admin's add waits.
+#[test]
+fn a_lone_delayed_admins_add_waits_with_no_kit() {
+    let mut home = lone(Kit {
+        entries: Vec::new(),
+        ..kit()
+    });
+    assert_eq!(
+        adding(&mut home, 1, Vec::new()),
+        Err(PersonalError::Delayed)
+    );
+    home.operate(admin(0), "add", device(1)).unwrap();
+    home.pass(3 * MINUTE);
+    let candidacy = adding(&mut home, 1, Vec::new()).unwrap();
+    home.confirm_all(1, &candidacy.set);
+    assert_eq!(standing(&home, sync(0), 1), Standing::Probation);
+}
+
+/// Rule 1, A18: with another device in the set, a delayed admin's add is an
+/// operation that waits and can be contested, then a commit carries it; it
+/// never adds inline.
 #[test]
 fn a_delayed_admins_add_waits_then_a_commit_carries_it() {
     let mut home = Home::with(minutes());

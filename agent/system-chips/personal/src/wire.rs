@@ -186,7 +186,7 @@ pub enum AdminClass {
     /// A TEE key behind a strong biometric: its adds are immediate.
     #[codec(index = 0)]
     Strong = 0,
-    /// Any other: every operation it signs waits.
+    /// Any other: what it signs waits, but an add to a set of it alone.
     #[codec(index = 1)]
     Delayed = 1,
 }
@@ -381,8 +381,8 @@ pub enum Signer {
 /// signer's delay, then matured unless vetoed or contested.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub enum Op {
-    /// An add as an operation, a delayed admin's: a commit carries it once
-    /// matured.
+    /// An add as an operation, a delayed admin's while another device is
+    /// live: a commit carries it once matured.
     #[codec(index = 0)]
     Add(NewDevice),
     #[codec(index = 1)]
@@ -889,7 +889,7 @@ pub enum PersonalError {
     /// The device's removal matured: it has no voice.
     #[codec(index = 5)]
     Removed,
-    /// A delayed admin's add waits as an operation first.
+    /// A delayed admin's add waits first: another device is live, or no kit.
     #[codec(index = 6)]
     Delayed,
     /// A candidate is pending.

@@ -5,7 +5,7 @@
 use vos_personal::wire::KitKind;
 
 use super::{Host, KnownHome, Locked, Personal, failed, store_failed};
-use crate::group::Course;
+use crate::group::{Adds, Course, Newcomer};
 use crate::memberships;
 
 /// Where the device's personal space is.
@@ -43,9 +43,12 @@ pub struct Status {
     /// The kind of the kit the device set holds, as this device verified
     /// it: what a kit's call from this install enters.
     pub kit: Option<KitKind>,
-    /// This device's admin key, once made, is a delayed admin's (not kept
-    /// in hardware): it opens no pairing.
-    pub delayed: bool,
+    /// Whether this device can add a device now, and why not: `None` while
+    /// it is not in a set it follows.
+    pub adds: Option<Adds>,
+    /// The other devices still on their probation, each new to the set: none
+    /// of them changes a device before it ends, nor vetoes its own removal.
+    pub newcomers: Vec<Newcomer>,
 }
 
 impl<H: Host> Personal<H> {
@@ -65,13 +68,14 @@ impl<H: Host> Personal<H> {
                 }
             }
         };
-        let status = read(&held)?;
+        let status = read(&held, self.host.now())?;
         *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(status.clone());
         Ok(status)
     }
 }
 
-pub(super) fn read(held: &Locked) -> Result<Status, super::Error> {
+/// The state `held` shows at the device's time `now`.
+pub(super) fn read(held: &Locked, now: u64) -> Result<Status, super::Error> {
     let phase = phase(held)?;
     let store = held.light.store();
     let owed = memberships::enrollments(store).map_err(store_failed)?.len()
@@ -89,10 +93,11 @@ pub(super) fn read(held: &Locked) -> Result<Status, super::Error> {
             .as_ref()
             .and_then(|group| group.kit().first())
             .map(|key| key.kind),
-        delayed: held
-            .state
-            .admin
-            .is_some_and(|admin| admin.class() != vos_personal::wire::AdminClass::Strong),
+        adds: held.group.as_ref().and_then(|group| group.adds(now)),
+        newcomers: held
+            .group
+            .as_ref()
+            .map_or_else(Vec::new, |group| group.newcomers(now)),
     })
 }
 

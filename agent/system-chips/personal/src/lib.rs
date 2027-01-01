@@ -48,11 +48,11 @@ mod tests;
 pub mod wire;
 
 use crate::wire::{
-    Acknowledged, AdminCall, AdminClass, Attached, Author, Body, Candidacy, Device, DeviceId,
-    DeviceView, Effect, Entry, Envelope, Header, Holder, InboxItem, Item, Kit, KitEntry,
-    MAX_ENVELOPE, NewAdmin, NewDevice, NewKit, Op, Operation, Overview, PersonalError, Place,
-    Policy, Pushed, RECOVERY, Recipient, Recorded, RecoveryView, Removal, Scope, Signer, Status,
-    Vote, Voted, Woken, commit_id, envelope_id, r2_hash, welcome_hash,
+    Acknowledged, AdminCall, Attached, Author, Body, Candidacy, Device, DeviceId, DeviceView,
+    Effect, Entry, Envelope, Header, Holder, InboxItem, Item, Kit, KitEntry, MAX_ENVELOPE,
+    NewAdmin, NewDevice, NewKit, Op, Operation, Overview, PersonalError, Place, Policy, Pushed,
+    RECOVERY, Recipient, Recorded, RecoveryView, Removal, Scope, Signer, Status, Vote, Voted,
+    Woken, commit_id, envelope_id, r2_hash, welcome_hash,
 };
 use vos_chip::context::Message;
 use vos_chip::prelude::*;
@@ -328,8 +328,8 @@ impl Personal {
         self.open_operation(now, call, by, Op::Remove(target))
     }
 
-    /// Add `device` as an operation, a delayed admin's add: once matured,
-    /// a commit carries it.
+    /// Add `device` as an operation, a delayed admin's add while the set
+    /// holds another device: once matured, a commit carries it.
     #[msg(gas = 40_000_000)]
     pub async fn add(
         &mut self,
@@ -490,9 +490,10 @@ impl Personal {
     /// as every admin call is ([`Personal::placed`]), taken as the
     /// candidate when `epoch` is the confirmed epoch plus one and none is
     /// pending, its effect carrying every matured removal, and with any
-    /// removal the kit re-sealed under a new `R`, and adding inline for a
-    /// strong admin or a matured add operation's device. A commit already
-    /// taken answers as it did, or `Decided` once decided.
+    /// removal the kit re-sealed under a new `R`, and adding inline for an
+    /// admin whose add is taken at once ([`Personal::adds_at_once`]) or a
+    /// matured add operation's device. A commit already taken answers as it
+    /// did, or `Decided` once decided.
     #[msg(gas = 40_000_000)]
     pub async fn commit(
         &mut self,
@@ -549,7 +550,7 @@ impl Personal {
                     .by_id
                     .get(&by)
                     .ok_or(PersonalError::UnknownDevice)?;
-                if carries.is_none() && committer.keys.class != AdminClass::Strong {
+                if carries.is_none() && !self.adds_at_once(committer.keys.class) {
                     return Err(PersonalError::Delayed);
                 }
                 let taken = |key: &[u8; 32]| {

@@ -32,13 +32,15 @@
 //! back what it had found ([`Stopped`]), its alarms with it.
 //!
 //! **What the chrome raises** ([`Pass::notices`]): the device set's open
-//! operations, each a local notification while it can be vetoed; a
-//! pending restore; this device's removal, and that it cannot follow, for
-//! as long as either holds; a commit owed, for the matured removals it
-//! carries or the kit it re-seals, until one is taken; and every alarm kept,
-//! from the batch that consumed its evidence until the chrome, its user
-//! having seen it, acknowledges it ([`DeviceGroup::acknowledge`]): a pass
-//! killed or stopped after an alarm loses none.
+//! operations, each a local notification while it can be vetoed; a pending
+//! restore; this device's removal, and that it cannot follow, for as long
+//! as either holds; a commit owed, for the matured removals it
+//! carries or the kit it re-seals, until one is taken; and every alarm kept
+//! (a device that joined is one, [`Alarm::Joined`]), from the batch that
+//! consumed its evidence until the chrome, its user having seen it,
+//! acknowledges it ([`DeviceGroup::acknowledge`]): a pass killed or stopped
+//! after an alarm loses none.
+//!
 //! No push-notification token is given to any space (§3.10, L3).
 
 use ed25519_dalek::Signer as _;
@@ -444,6 +446,7 @@ impl<L: Control> Running<'_, L> {
         for alarm in self.group.head(overview.next, overview.chain)? {
             self.pass.raise(alarm);
         }
+        self.group.leased(overview.lease_until)?;
         Ok(())
     }
 
