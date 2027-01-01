@@ -705,6 +705,73 @@ fn state_read_serves_the_nodes_state_and_falls_back_to_what() {
     assert_eq!(jam.registers[7], result::WHAT);
 }
 
+/// Reads the value under "abc" from `offset` into 0x2_0010, `capacity` bytes
+/// at most, over memory that holds 0xaa, then halts.
+fn state_reading_into_filled(offset: u8, capacity: u8) -> Vec<u8> {
+    let [lo, hi] = (crate::inner::host_call::STATE_READ as u16).to_le_bytes();
+    let (code, starts) = crate::test_support::code(&[
+        &[51, 7, 0x00, 0x00, 0x02], // load_imm φ7, 0x2_0000 (key)
+        &[51, 8, 3],                // load_imm φ8, 3
+        &[51, 9, 0x10, 0x00, 0x02], // load_imm φ9, 0x2_0010 (output)
+        &[51, 10, offset],          // load_imm φ10, offset
+        &[51, 11, capacity],        // load_imm φ11, capacity
+        &[10, lo, hi],              // ecalli state_read
+        &[50, 0],                   // jump_ind φ0 (halt)
+    ]);
+    let mut rw = b"abc".to_vec();
+    rw.resize(0x60, 0xaa);
+    standard_program_with_rw(&code, &starts, &rw)
+}
+
+/// What `state_read` reports is there: of a value shorter than the buffer, as
+/// long, or longer, every byte up to the length it answers or the buffer's
+/// end is written and none past it; and a refine whose gas does not pay for
+/// them all is stopped with no length answered.
+#[test]
+fn state_read_answers_a_length_only_with_its_bytes_written() {
+    const CAPACITY: usize = 64;
+    for len in [0, 1, CAPACITY - 1, CAPACITY, CAPACITY + 1, 1000] {
+        let value: Vec<u8> = (0..len).map(|at| (at % 101) as u8).collect();
+        let state = alloc::collections::BTreeMap::from([(b"abc".to_vec(), value.clone())]);
+        let state: alloc::sync::Arc<dyn StateReader> = alloc::sync::Arc::new(state);
+        for offset in [0, 1, CAPACITY - 1] {
+            let program = state_reading_into_filled(offset as u8, CAPACITY as u8);
+            let read = |gas| {
+                RefineContext::load(&program, &[], gas)
+                    .unwrap()
+                    .with_state(alloc::sync::Arc::clone(&state))
+                    .try_run()
+                    .unwrap()
+            };
+            let served = read(1_000_000);
+            assert_eq!(served.exit, ExitReason::Halt);
+            assert_eq!(served.registers[7], len as u64, "{len} from {offset}");
+            let window = &value[offset.min(len)..len.min(offset + CAPACITY)];
+            let mut out = [0; CAPACITY + 8];
+            served.memory().read_bytes(0x2_0010, &mut out);
+            assert_eq!(&out[..window.len()], window, "{len} from {offset}");
+            assert!(
+                out[window.len()..].iter().all(|&byte| byte == 0xaa),
+                "{len} from {offset}: written past the value"
+            );
+            // With less gas, no length, or as good a one.
+            let mut unanswered = 0;
+            for gas in served.gas_used - window.len() as u64..served.gas_used {
+                let short = read(gas);
+                assert_eq!(short.exit, ExitReason::OutOfGas);
+                if short.registers[7] == len as u64 {
+                    short.memory().read_bytes(0x2_0010, &mut out);
+                    assert_eq!(&out[..window.len()], window, "{len} from {offset}");
+                } else {
+                    assert_eq!(short.registers[7], 0x2_0000, "no answer");
+                    unanswered += 1;
+                }
+            }
+            assert!(window.is_empty() || unanswered > 0);
+        }
+    }
+}
+
 #[test]
 fn gas_reports_what_is_left() {
     #[rustfmt::skip]

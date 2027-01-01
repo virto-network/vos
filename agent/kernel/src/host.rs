@@ -2,6 +2,7 @@
 //! extensions, each of which answers `WHAT` on a JAM node.
 
 use alloc::vec::Vec;
+use core::mem::MaybeUninit;
 
 use vos_agent_abi::Decode;
 use vos_agent_abi::abi::{cap, code};
@@ -57,29 +58,25 @@ pub fn ptr_mut(bytes: &mut [u8]) -> u64 {
 /// returns the whole length, or `NONE`: a first read into a small buffer
 /// learns the length, and a longer value is read once more into a single
 /// allocation of its size. Under the pipeline gas model, zero-filling a
-/// buffer costs as much as copying into it, so nothing is filled.
+/// buffer costs as much as copying into it, so nothing is filled: `read`
+/// answers a length only once it has written every byte of the value from its
+/// offset to that length or to its capacity, as the host calls it wraps do.
 fn whole(mut read: impl FnMut(*mut u8, u64, u64) -> u64) -> Option<Vec<u8>> {
     const HEAD: usize = 256;
-    let mut head = [0u8; HEAD];
-    let len = read(head.as_mut_ptr(), 0, HEAD as u64);
+    let mut head = MaybeUninit::<[u8; HEAD]>::uninit();
+    let len = read(head.as_mut_ptr().cast(), 0, HEAD as u64);
     if len == code::NONE || len == code::WHAT {
         return None;
     }
     let len = len as usize;
-    let mut value = Vec::with_capacity(len);
-    value.extend_from_slice(&head[..len.min(HEAD)]);
-    if len > HEAD {
-        // SAFETY: the capacity holds `len` bytes; the host writes the
-        // `len - HEAD` after the head.
-        unsafe {
-            read(
-                value.as_mut_ptr().add(HEAD),
-                HEAD as u64,
-                (len - HEAD) as u64,
-            );
-            value.set_len(len);
-        }
+    if len <= HEAD {
+        // SAFETY: the host wrote the value's `len` bytes.
+        return Some(unsafe { core::slice::from_raw_parts(head.as_ptr().cast(), len) }.to_vec());
     }
+    let mut value = Vec::with_capacity(len);
+    read(value.as_mut_ptr(), 0, len as u64);
+    // SAFETY: the capacity holds `len` bytes, which the host wrote.
+    unsafe { value.set_len(len) };
     Some(value)
 }
 
@@ -107,7 +104,10 @@ pub fn lost(what: &str) -> ! {
 
 /// One `state_read` of `key`: up to `capacity` bytes of its value from
 /// `offset`, copied to `out`. Returns the value's whole length, or `NONE`
-/// when absent; traps when the host serves no applied state.
+/// when absent; traps when the host serves no applied state. A node answers
+/// a length only once it has written all of those bytes that the value has:
+/// one that cannot, or whose gas left does not pay for them, stops the
+/// refine at the call.
 fn state_read_at(key: &[u8], out: *mut u8, offset: u64, capacity: u64) -> u64 {
     let (len, _) = ecalli!(
         STATE_READ,

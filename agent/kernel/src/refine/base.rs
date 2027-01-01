@@ -9,13 +9,14 @@ use core::ops::Range;
 
 use vos_agent_abi::abi::{Failure, cap};
 use vos_agent_abi::ids::{AgentId, InstanceId, Principal, WorkflowId};
-use vos_agent_abi::records::{Installed, unstored, unversioned};
-use vos_agent_abi::result::{PAGE, PageSection};
+use vos_agent_abi::records::{unstored, unversioned};
+use vos_agent_abi::result::{CommittedWrite, PAGE, PageSection, Write};
 use vos_agent_abi::{Decode, keys};
 use vos_wire::credentials::Ring;
 use vos_wire::reserves;
 
 use super::Overlay;
+use super::installed::Installed;
 use super::jam::Witnessed;
 use super::snapshots::Format;
 use crate::host::{SCAN_PAGE, StateRows, state_read, state_read_into, state_scan};
@@ -129,6 +130,16 @@ fn stored_value<'a>(key: &[u8], bytes: &'a [u8]) -> Result<&'a [u8], Corrupt> {
     }
 }
 
+/// The value of the row `key` stored as `bytes` ([`stored_value`]), moved to
+/// their front.
+fn into_value(key: &[u8], mut bytes: Vec<u8>) -> Result<Vec<u8>, Corrupt> {
+    let len = stored_value(key, &bytes)?.len();
+    let from = bytes.len() - len;
+    bytes.copy_within(from.., 0);
+    bytes.truncate(len);
+    Ok(bytes)
+}
+
 /// Where a refine reads applied state.
 pub(crate) enum Source {
     /// The node, through `state_read` and `state_scan`.
@@ -146,8 +157,12 @@ pub(crate) struct Base {
     /// The batch's whole budget, which the meter takes from.
     pub(crate) budget: u64,
     pub(crate) meter: Meter,
-    /// Writes of the steps already committed in this refine, in order.
+    /// Writes of the steps already committed in this refine, in order, but
+    /// for the last one's until [`Self::settle`].
     pub(crate) earlier: Overlay,
+    /// The writes of the last step committed, which most often no other
+    /// follows to read.
+    pub(crate) last: (Vec<Write>, Vec<CommittedWrite>),
     /// Installed records read in this refine. Only admin steps change
     /// them, and they clear it.
     pub(crate) installed: RefCell<BTreeMap<InstanceId, Option<Rc<Installed>>>>,
@@ -178,10 +193,24 @@ impl Base {
             budget,
             meter: Meter::new(budget),
             earlier: BTreeMap::new(),
+            last: (Vec::new(), Vec::new()),
             installed: RefCell::new(BTreeMap::new()),
             ring: RefCell::new(None),
             section: RefCell::new(PageSection::new()),
             pages: BTreeMap::new(),
+        }
+    }
+
+    /// Take the last step's writes among the earlier ones': before another
+    /// step reads.
+    pub(crate) fn settle(&mut self) {
+        let (writes, committed) = core::mem::take(&mut self.last);
+        for write in writes {
+            self.earlier.insert(write.key, write.value);
+        }
+        for write in committed {
+            let key = keys::committed(&write.map, &write.key);
+            self.earlier.insert(key, write.value);
         }
     }
 
@@ -214,7 +243,7 @@ impl Base {
     /// A value of applied state, by agent-relative key.
     fn applied(&self, key: &[u8]) -> Result<Option<Vec<u8>>, Corrupt> {
         self.stored(key)
-            .map(|bytes| stored_value(key, &bytes).map(<[u8]>::to_vec))
+            .map(|bytes| into_value(key, bytes))
             .transpose()
     }
 
@@ -245,7 +274,7 @@ impl Base {
         self.scan_page(prefix, after)
             .into_iter()
             .map(|(key, value)| {
-                let value = stored_value(&key, &value)?.to_vec();
+                let value = into_value(&key, value)?;
                 Ok((key, value))
             })
             .collect()
@@ -295,10 +324,19 @@ impl Base {
         if !self.meter.take(reserves::RECORD_BYTE * len as u64) {
             return Err(Failure::OutOfGas);
         }
-        let installed = match self.read(&key)? {
-            Some(bytes) => Some(Rc::new(Installed::decode_exact(&bytes).ok_or(Corrupt)?)),
-            None => None,
+        let record = match self.earlier.get(&key) {
+            Some(None) => None,
+            Some(Some(record)) => Some(Installed::decode(record.clone(), 0)),
+            // Past its format byte.
+            None => self.stored(&key).map(|bytes| {
+                unstored(&bytes)
+                    .is_some()
+                    .then(|| Installed::decode(bytes, 1))?
+            }),
         };
+        let installed = record
+            .map(|record| record.map(Rc::new).ok_or(Corrupt))
+            .transpose()?;
         self.installed
             .borrow_mut()
             .insert(instance, installed.clone());

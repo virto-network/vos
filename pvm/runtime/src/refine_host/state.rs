@@ -71,6 +71,11 @@ impl RefineContext {
     /// per byte of the key, charged before it is read, and per byte copied,
     /// so a refine's gas also bounds the node's copying: the reader copies
     /// no byte past what the gas left pays for.
+    ///
+    /// A length is answered only once every byte of the value from φ10 to
+    /// that length, or to φ11 bytes, is written: the agent reads them from
+    /// memory it has not set. A call that cannot write them all, for want of
+    /// gas or of writable memory, stops the refine and answers nothing.
     pub(super) fn state_read(&mut self) -> Result<(), Stop> {
         self.charge(BASE_CALL_GAS)?;
         let registers = *self.outer.registers();
