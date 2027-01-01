@@ -269,16 +269,94 @@ mod tests {
         assert_eq!(installed.method_id("none"), None);
     }
 
+    /// Records unlike each other: one of each thing a record holds, one that
+    /// holds nothing, one of methods alike in id and name, and one of many
+    /// methods, each of other fields and another length.
+    fn records() -> [records::Installed; 4] {
+        let full = record();
+        let bare = records::Installed {
+            derivation: Derivation {
+                kernels: Vec::new(),
+                references: Vec::new(),
+                ..full.derivation.clone()
+            },
+            roles: Vec::new(),
+            schema: Schema {
+                methods: Vec::new(),
+                credentials: false,
+                admission: Admission::default(),
+            },
+            target: Target::Vos,
+            previous: Vec::new(),
+        };
+        let mut alike = full.clone();
+        let twice = alike.schema.methods.clone();
+        alike.schema.methods.extend(twice);
+        alike.schema.methods[3].id = MethodId(1);
+        alike.schema.methods[4].name = b"add".to_vec();
+        let mut many = bare.clone();
+        many.schema.methods = (0..40u32)
+            .map(|at| {
+                let like = &full.schema.methods[at as usize % full.schema.methods.len()];
+                MethodSchema {
+                    id: MethodId(at.wrapping_mul(0x0101_0101)),
+                    name: vec![b'a' + (at % 26) as u8; at as usize * 3],
+                    gas: (at % 3 == 0).then_some(u64::MAX - u64::from(at)),
+                    linearizable: at % 2 == 0,
+                    ..like.clone()
+                }
+            })
+            .collect();
+        [full, bare, alike, many]
+    }
+
     /// Every record is read as it decodes whole, and every other string of
-    /// bytes is refused as it is: a record cut short or run on, and one with
-    /// any byte changed.
+    /// bytes is refused as it is: a record cut short or run on, one with any
+    /// byte changed, and one with a length, or what lies where one could,
+    /// that ends at the record's end, one past it, far past it or one off.
     #[test]
     fn a_record_is_read_as_it_decodes() {
-        let mut bytes = record().encode();
-        agree(&bytes);
-        for len in 0..bytes.len() {
-            agree(&bytes[..len]);
+        for record in records() {
+            let mut bytes = record.encode();
+            agree(&bytes);
+            assert!(Installed::decode(bytes.clone(), 0).is_some());
+            for len in 0..bytes.len() {
+                agree(&bytes[..len]);
+            }
+            for at in 0..bytes.len() {
+                let byte = bytes[at];
+                for other in [0, 1, 2, 3, 0x7F, 0x80, 0xFF, byte ^ 1, byte.wrapping_add(1)] {
+                    bytes[at] = other;
+                    agree(&bytes);
+                }
+                bytes[at] = byte;
+            }
+            for at in 0..bytes.len() - 3 {
+                let held: [u8; 4] = bytes[at..at + 4].try_into().expect("four bytes");
+                let len = u32::from_le_bytes(held);
+                let rest = (bytes.len() - at - 4) as u32;
+                for other in [
+                    rest,
+                    rest + 1,
+                    u32::MAX,
+                    len.wrapping_add(1),
+                    len.wrapping_sub(1),
+                ] {
+                    bytes[at..at + 4].copy_from_slice(&other.to_le_bytes());
+                    agree(&bytes);
+                }
+                bytes[at..at + 4].copy_from_slice(&held);
+            }
+            bytes.push(0);
+            agree(&bytes);
         }
+    }
+
+    /// The record that holds one of each thing, with every byte set to every
+    /// value.
+    #[test]
+    fn a_record_with_a_byte_changed_is_read_as_it_decodes() {
+        let mut bytes = record().encode();
         for at in 0..bytes.len() {
             let byte = bytes[at];
             for other in 0..=u8::MAX {
@@ -287,7 +365,5 @@ mod tests {
             }
             bytes[at] = byte;
         }
-        bytes.push(0);
-        agree(&bytes);
     }
 }
