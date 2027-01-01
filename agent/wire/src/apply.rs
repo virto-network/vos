@@ -39,7 +39,7 @@ use crate::{defaults, expiry};
 use vos_agent_abi::abi::cap::Target;
 use vos_agent_abi::ids::{AgentId, Session, SessionId, SessionRef};
 use vos_agent_abi::keys::Due;
-use vos_agent_abi::records::{SessionMark, stored, stored_versioned, unstored};
+use vos_agent_abi::records::{STORED, SessionMark, stored, stored_versioned, unstored};
 use vos_agent_abi::result::{InputRef, Page, Run, Step, WorkResult};
 use vos_agent_abi::{Decode, Encode, keys};
 use vos_agent_abi::{SpaceId, WindowClock};
@@ -222,6 +222,15 @@ impl Apply<'_> {
         self.state.write(key, Some(&stored(value)));
     }
 
+    /// Set the row under `key` to a record, encoded where its row is made.
+    fn put_record(&mut self, key: &[u8], record: &impl Encode) {
+        // Most of what a step writes is a count or a mark.
+        let mut bytes = Vec::with_capacity(32);
+        bytes.push(STORED);
+        record.encode_to(&mut bytes);
+        self.state.write(key, Some(&bytes));
+    }
+
     fn delete(&mut self, key: &[u8]) {
         self.state.write(key, None);
     }
@@ -246,7 +255,7 @@ impl Apply<'_> {
             reading: self.get::<u64>(&keys::reading()),
         };
         if result.time > latest {
-            self.put(&keys::batch_time(), &result.time.encode());
+            self.put_record(&keys::batch_time(), &result.time);
         }
         let next = version + 1;
         let mut committed = false;
@@ -275,11 +284,11 @@ impl Apply<'_> {
             && let Some((first, last)) = waits.cuts(&clock, latest, result.time)
         {
             for window in first..=last {
-                self.put(&keys::cut(window), &version.encode());
+                self.put_record(&keys::cut(window), &version);
             }
             self.prune(first, last);
         }
-        self.put(&keys::version(), &next.encode());
+        self.put_record(&keys::version(), &next);
         true
     }
 
@@ -289,7 +298,7 @@ impl Apply<'_> {
     /// window, and no further on than its last.
     fn prune(&mut self, first: u64, last: u64) {
         let earlier = self.get::<(u64, u64)>(&keys::cut_mark());
-        self.put(&keys::cut_mark(), &(first, last).encode());
+        self.put_record(&keys::cut_mark(), &(first, last));
         let Some((from, to)) = earlier else {
             return;
         };
@@ -311,10 +320,9 @@ impl Apply<'_> {
         match rows {
             [None, None, None] => Some(None),
             [Some(target), Some(space), Some(clock)] => {
-                let value = |bytes: &[u8]| unstored(bytes).map(<[u8]>::to_vec);
-                Target::decode_exact(&value(&target)?)?;
-                let space = SpaceId::decode_exact(&value(&space)?)?;
-                let clock = WindowClock::decode_exact(&value(&clock)?)?;
+                Target::decode_exact(unstored(&target)?)?;
+                let space = SpaceId::decode_exact(unstored(&space)?)?;
+                let clock = WindowClock::decode_exact(unstored(&clock)?)?;
                 Some((space != SpaceId::NONE).then_some(clock))
             }
             _ => None,
@@ -332,15 +340,15 @@ impl Apply<'_> {
             return id;
         }
         let id = SessionId(self.get::<u64>(&keys::next_session()).unwrap_or(0));
-        self.put(&keys::next_session(), &(id.0 + 1).encode());
-        self.put(&keys::session_index(session), &id.encode());
-        self.put(&keys::session_of(id), &session.encode());
+        self.put_record(&keys::next_session(), &(id.0 + 1));
+        self.put_record(&keys::session_index(session), &id);
+        self.put_record(&keys::session_of(id), session);
         self.put(&keys::due(expiry::at(time), Due::Session(id)), &[]);
         let live = self.get::<u64>(&keys::live_sessions()).unwrap_or(0);
-        self.put(&keys::live_sessions(), &(live + 1).encode());
+        self.put_record(&keys::live_sessions(), &(live + 1));
         let held = keys::key_sessions(&session.key);
         let count = self.get::<u64>(&held).unwrap_or(0);
-        self.put(&held, &(count + 1).encode());
+        self.put_record(&held, &(count + 1));
         id
     }
 
@@ -399,7 +407,7 @@ impl Apply<'_> {
             }
         }
         if live != before {
-            self.put(&keys::live_sessions(), &live.encode());
+            self.put_record(&keys::live_sessions(), &live);
         }
     }
 
@@ -423,7 +431,7 @@ impl Apply<'_> {
             match self.get::<u64>(&held).unwrap_or(0) {
                 0 => {}
                 1 => self.delete(&held),
-                count => self.put(&held, &(count - 1).encode()),
+                count => self.put_record(&held, &(count - 1)),
             }
         }
         self.delete(&keys::session(id));
@@ -477,14 +485,14 @@ impl Apply<'_> {
             InputRef::Request { sequence, .. } => {
                 let id = session.expect("a request's session");
                 let mark = SessionMark { sequence, time };
-                self.put(&keys::session(id), &mark.encode());
-                self.put(&keys::reply(id, sequence), &run.outcome.encode());
+                self.put_record(&keys::session(id), &mark);
+                self.put_record(&keys::reply(id, sequence), &run.outcome);
                 if let Some(old) = sequence.checked_sub(defaults::REPLY_WINDOW) {
                     self.delete(&keys::reply(id, old));
                 }
             }
             InputRef::Message { from, sequence } => {
-                self.put(&keys::pair_in(from), &sequence.encode());
+                self.put_record(&keys::pair_in(from), &sequence);
             }
             InputRef::Admin
             | InputRef::Due { .. }
@@ -503,7 +511,7 @@ impl Apply<'_> {
                 let acked = self.last_acked(to, sent);
                 for (key, mark) in [(keys::pair_out(to), sent), (keys::acked(to), acked)] {
                     if let Mark::Rebuilt(sequence) = mark {
-                        self.put(&key, &sequence.encode());
+                        self.put_record(&key, &sequence);
                     }
                 }
                 if let (Some(sent), Some(acked)) = (sent.sequence(), acked.sequence()) {
@@ -514,7 +522,7 @@ impl Apply<'_> {
                         self.delete(&keys::outbox(to, cleared));
                     }
                     if through > acked {
-                        self.put(&keys::acked(to), &through.encode());
+                        self.put_record(&keys::acked(to), &through);
                     }
                 }
             }
@@ -524,8 +532,8 @@ impl Apply<'_> {
                 continue;
             };
             let next = last + 1;
-            self.put(&keys::outbox(message.to, next), &message.encode());
-            self.put(&keys::pair_out(message.to), &next.encode());
+            self.put_record(&keys::outbox(message.to, next), message);
+            self.put_record(&keys::pair_out(message.to), &next);
         }
     }
 
