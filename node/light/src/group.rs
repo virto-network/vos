@@ -1308,6 +1308,12 @@ impl DeviceGroup {
             .collect()
     }
 
+    /// The label of `device` as the log this device read holds it, opened.
+    pub(crate) fn label(&self, device: DeviceId) -> Option<String> {
+        let keys = &self.state.known(device)?.keys;
+        crate::label::open(&self.archive, &keys.sync, &keys.label)
+    }
+
     fn ready(&self) -> Result<DeviceId, GroupError> {
         match self.state.course {
             Course::Following => {}

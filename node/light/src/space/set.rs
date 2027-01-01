@@ -525,7 +525,10 @@ impl<H: Host> Personal<H> {
             if !offer.verifies(&identity, &view.device.keys.admin, &sync) {
                 return Err(Error::StaleOffer);
             }
-            label::open(&held.archive()?, &sync, &view.device.keys.label)
+            // The label as the log this device verified holds it, not as
+            // the agent answers it.
+            let group = held.group.as_ref().ok_or(Error::NoSpace)?;
+            group.label(offer.device)
         };
         let approval = Approval {
             device: offer.device,
