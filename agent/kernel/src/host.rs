@@ -2,6 +2,7 @@
 //! extensions, each of which answers `WHAT` on a JAM node.
 
 use alloc::vec::Vec;
+use core::mem::MaybeUninit;
 
 use vos_agent_abi::Decode;
 use vos_agent_abi::abi::{cap, code};
@@ -60,26 +61,20 @@ pub fn ptr_mut(bytes: &mut [u8]) -> u64 {
 /// buffer costs as much as copying into it, so nothing is filled.
 fn whole(mut read: impl FnMut(*mut u8, u64, u64) -> u64) -> Option<Vec<u8>> {
     const HEAD: usize = 256;
-    let mut head = [0u8; HEAD];
-    let len = read(head.as_mut_ptr(), 0, HEAD as u64);
+    let mut head = MaybeUninit::<[u8; HEAD]>::uninit();
+    let len = read(head.as_mut_ptr().cast(), 0, HEAD as u64);
     if len == code::NONE || len == code::WHAT {
         return None;
     }
     let len = len as usize;
-    let mut value = Vec::with_capacity(len);
-    value.extend_from_slice(&head[..len.min(HEAD)]);
-    if len > HEAD {
-        // SAFETY: the capacity holds `len` bytes; the host writes the
-        // `len - HEAD` after the head.
-        unsafe {
-            read(
-                value.as_mut_ptr().add(HEAD),
-                HEAD as u64,
-                (len - HEAD) as u64,
-            );
-            value.set_len(len);
-        }
+    if len <= HEAD {
+        // SAFETY: the host wrote the value's `len` bytes.
+        return Some(unsafe { core::slice::from_raw_parts(head.as_ptr().cast(), len) }.to_vec());
     }
+    let mut value = Vec::with_capacity(len);
+    read(value.as_mut_ptr(), 0, len as u64);
+    // SAFETY: the capacity holds `len` bytes, which the host wrote.
+    unsafe { value.set_len(len) };
     Some(value)
 }
 

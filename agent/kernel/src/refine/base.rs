@@ -214,9 +214,14 @@ impl Base {
 
     /// A value of applied state, by agent-relative key.
     fn applied(&self, key: &[u8]) -> Result<Option<Vec<u8>>, Corrupt> {
-        self.stored(key)
-            .map(|bytes| stored_value(key, &bytes).map(<[u8]>::to_vec))
-            .transpose()
+        let Some(mut bytes) = self.stored(key) else {
+            return Ok(None);
+        };
+        let len = stored_value(key, &bytes)?.len();
+        let from = bytes.len() - len;
+        bytes.copy_within(from.., 0);
+        bytes.truncate(len);
+        Ok(Some(bytes))
     }
 
     /// An agent record of applied state. A small one, as marks and ids
@@ -300,9 +305,11 @@ impl Base {
             Some(None) => None,
             Some(Some(record)) => Some(Installed::decode(record.clone(), 0)),
             // Past its format byte.
-            None => self
-                .stored(&key)
-                .map(|bytes| unstored(&bytes).is_some().then(|| Installed::decode(bytes, 1))?),
+            None => self.stored(&key).map(|bytes| {
+                unstored(&bytes)
+                    .is_some()
+                    .then(|| Installed::decode(bytes, 1))?
+            }),
         };
         let installed = record
             .map(|record| record.map(Rc::new).ok_or(Corrupt))
