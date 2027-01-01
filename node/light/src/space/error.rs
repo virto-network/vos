@@ -67,7 +67,7 @@ pub enum Error {
     /// The home admits no open claim.
     NoOpenClaim,
     /// The home asks more work of an open claim than this device does
-    /// ([`MAX_WORK`](super::MAX_WORK)): none was done.
+    /// ([`Settings::max_work`](super::Settings::max_work)): none was done.
     TooMuchWork { difficulty: u8 },
     /// The home's registrar refused the open claim.
     OpenClaimRefused(String),

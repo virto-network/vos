@@ -121,6 +121,22 @@ pub struct Artifacts {
     pub books: Vec<(InstanceId, Vec<u8>)>,
 }
 
+/// What an app sets of its personal space as it opens it
+/// ([`Personal::open_with`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Settings {
+    /// The most work an open claim does on this device, in bits:
+    /// [`MAX_WORK`] at most, and that unless set. Refused at the open when
+    /// it is more.
+    pub max_work: u8,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { max_work: MAX_WORK }
+    }
+}
+
 /// A home as kept: where it is, and its onions.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct KnownHome {
@@ -320,6 +336,8 @@ pub struct Personal<H: Host> {
     /// installs (`Personal::forget`).
     directory: PathBuf,
     artifacts: Artifacts,
+    /// The most work an open claim does, in bits.
+    max_work: u8,
 }
 
 /// What one pass found: the device set's notices, the group's alarms
@@ -344,6 +362,23 @@ impl<H: Host> Personal<H> {
     /// the host. A store this build does not read, or a row of it, is
     /// refused as in need of repair, and left as it is.
     pub fn open(directory: &Path, artifacts: &Artifacts, host: H) -> Result<Self, Error> {
+        Self::open_with(directory, artifacts, host, Settings::default())
+    }
+
+    /// [`Personal::open`] under the app's own `settings`; one past its bound
+    /// is refused before anything is opened.
+    pub fn open_with(
+        directory: &Path,
+        artifacts: &Artifacts,
+        host: H,
+        settings: Settings,
+    ) -> Result<Self, Error> {
+        let Settings { max_work } = settings;
+        if max_work > MAX_WORK {
+            return Err(failed(format!(
+                "{max_work} bits of work are more than the {MAX_WORK} a claim does at most"
+            )));
+        }
         let (generation, light) = stores::open(directory, artifacts)?;
         stores::drop_others(directory, generation);
         let mut state = State::read(light.store())?;
@@ -391,6 +426,7 @@ impl<H: Host> Personal<H> {
             onions_tried: AtomicU64::new(0),
             directory: directory.to_path_buf(),
             artifacts: artifacts.clone(),
+            max_work,
         };
         let held = space.held()?;
         if expired {

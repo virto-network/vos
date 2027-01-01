@@ -393,8 +393,8 @@ other spaces. The registrar's invitations (`identity-and-authority.md` §6)
 gain an **open claim**, `claim_open(member, work)` from any caller,
 admitted when `work` is a proof of work over `(space, member, the current
 salt)` at the space's difficulty (about a minute of a phone's cores; a
-device does no more than `MAX_WORK` bits, and refuses a home that asks it),
-within a cap of open enrollments a period (`Cap`). Over the onion the
+device does no more than `MAX_WORK` bits, or the fewer its app sets, and
+refuses a home that asks more), within a cap of open enrollments a period (`Cap`). Over the onion the
 registrar learns only that someone joined.
 - **The cap bounds abuse, not the work** (a phone-minute is seconds on a
   desktop): it is sized to the home's disk (a claim can grow to 192 MiB on
@@ -1204,9 +1204,9 @@ but the agent. As built (the facility's `move_home`; tested in its
   first claim does: its open claim, a new kit split at the new agent, its
   own group. Each other device leaves and pairs again by QR, keeping its
   handles in other spaces, and writes its book rows again. It leaves
-  through the old home: one whose old home no longer answers, or the last
-  one in the set there, has no way to the new space yet, since a device in
-  a set joins no other (§7.3).
+  through the old home: one whose old home no longer answers, and the last
+  one in the set there, stay in the old space, since a device in a set
+  joins no other (§7.3).
 - **Valid only while** the personal space holds the two books, which
   every device writes again; the scopes' history stays at the old home.
 - An interrupted move is called again: killed before its leave, it leaves

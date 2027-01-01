@@ -20,7 +20,7 @@ use vos_light::group::Alarm;
 use vos_light::job::Notice;
 use vos_light::space::{
     Adds, ClaimRequest, Enrolled, Error, Host, MAX_WORK, Other, Owed, Paired, Personal, Phase,
-    Posted, Prompts, Stage, Status,
+    Posted, Prompts, Settings, Stage, Status,
 };
 use vos_light_testkit::spaces::CREDENTIALS;
 use vos_light_testkit::{
@@ -2285,6 +2285,30 @@ fn a_wait_for_a_change_ends_with_the_space() {
     assert_ne!(status.version, version);
     assert_eq!(wait(first.space.changed(version)), Some(status.version));
     assert_eq!(wait(first.space.changed(0)), Some(status.version));
+}
+
+/// An app that bears less work than a claim does at most refuses a home that
+/// asks more than that; one that would bear more is refused at the open.
+#[test]
+fn an_app_bears_less_work_and_never_more() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let opened = |max_work| {
+        let directory = tempfile::tempdir().unwrap();
+        let settings = Settings { max_work };
+        let host = Reach::new(&world, 0x1e);
+        let space = Personal::open_with(directory.path(), artifacts(), host, settings);
+        space.map(|space| (space, directory))
+    };
+    assert!(matches!(opened(MAX_WORK + 1), Err(Error::Failed(_))));
+    let (space, _directory) = opened(5).unwrap();
+    let phone = Phone::new(0x1e);
+    asks(&world, home, 6);
+    let refused = Error::TooMuchWork { difficulty: 6 };
+    let claim = || space.claim(&phone, request(&world, home, KitKind::Phrase));
+    assert_eq!(claim(), Err(refused));
+    asks(&world, home, 5);
+    claim().unwrap();
 }
 
 /// A flow run with the prompts given, whatever it answers.

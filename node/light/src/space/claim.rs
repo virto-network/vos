@@ -26,12 +26,13 @@ use vos_wire::defaults::ROOT_GRACE_MS;
 /// The open claim's work, on this many threads.
 const WORK_THREADS: usize = 2;
 /// The most work a claim does for a home's open claim, in bits: `2^28`
-/// hashes on average, 27 s at the ten million a second measured on two
-/// cores of a desktop. On a phone it was not measured: minutes, by the
-/// order of other work's. One claim in twenty takes three times the
-/// average. A home that asks more is refused ([`Error::TooMuchWork`])
-/// with nothing done: the difficulty is its word, and the battery this
-/// device's.
+/// hashes on average, and three times that for one claim in twenty. The
+/// difficulty is the home's word and the battery this device's, so the
+/// bound is against a home that asks without measure, not what a home
+/// should ask. One that asks more is refused ([`Error::TooMuchWork`]) with
+/// nothing done. An app may bear less ([`Settings::max_work`]), never more.
+///
+/// [`Settings::max_work`]: super::Settings::max_work
 pub const MAX_WORK: u8 = 28;
 /// The kits a claim shows before it gives up on a home that keeps
 /// refusing it after each was shown.
@@ -160,14 +161,16 @@ impl<H: Host> Personal<H> {
     }
 
     /// The terms of the open claim the registrar at `home` serves, its work
-    /// no more than [`MAX_WORK`]: asked before a kit is shown or a space
+    /// no more than this opening bears ([`Settings::max_work`]): asked before a kit is shown or a space
     /// left, so a home that asks more costs neither.
+    ///
+    /// [`Settings::max_work`]: super::Settings::max_work
     fn opening(&self, stop: &Stop, home: &Home) -> Result<Open, Error> {
         let opening = vos_credentials::msg::Opening {};
         self.home_query(stop, home, Purpose::Member, home.credentials.0, &opening)?
             .ok_or(Error::NoOpenClaim)
             .and_then(|terms| match terms.difficulty {
-                difficulty if difficulty > MAX_WORK => Err(Error::TooMuchWork { difficulty }),
+                difficulty if difficulty > self.max_work => Err(Error::TooMuchWork { difficulty }),
                 _ => Ok(terms),
             })
     }
