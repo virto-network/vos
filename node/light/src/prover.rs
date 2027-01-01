@@ -12,9 +12,10 @@ use vos_wire::credentials::{AuthClaim, OwnerClaim, claim_binding};
 use zeroize::Zeroize;
 
 use crate::kernel::{DeviceProgram, DeviceProof, claim_io};
+use crate::release::Release;
 use crate::secret::{self, DeviceSecret};
 use crate::threads::{Joined, Threads};
-use crate::{AuthWitness, Call, DeviceError, scope};
+use crate::{AuthWitness, Call, DeviceError, ProgramError, scope};
 
 use vos_pvm_device::MaskRng;
 
@@ -54,6 +55,13 @@ impl Prover {
             masks: MaskRng::Seeded(seed),
             ..self
         }
+    }
+
+    /// The program of the release artifact `release`, its tree committed on
+    /// this prover's pool: made elsewhere, it starts the process's own
+    /// pool, which stands until the process ends.
+    pub fn program(&self, release: &Release) -> Result<DeviceProgram, ProgramError> {
+        self.pool.install(|| DeviceProgram::from_release(release))
     }
 
     /// The pool's threads.
