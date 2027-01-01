@@ -3,6 +3,8 @@
 //! of the home lists, whose client key holds the role `operator` at the
 //! home's agent.
 //!
+//! - **Found** ([`Keeper::found`]): the home made from its file
+//!   ([`config::HomeFile`]), what is there already left as it is.
 //! - **Make:** each agent created on the home's replicas, `Personal`
 //!   installed with its role `homes`, and that role granted to the home's
 //!   agent (`Principal::Agent`), under which `Personal` takes `claim`,
@@ -19,27 +21,27 @@
 //!   its layout is append-only, so an install that refuses is the
 //!   upgrade's to fix, never the next batch's to repeat.
 
+pub mod config;
+mod found;
+mod nodes;
+
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
 
 use vos_agent_abi::abi::Failure;
-use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, derive_id};
+use vos_agent_abi::ids::{AgentId, InstanceId, Principal};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
+use vos_credentials::wire::CredentialError;
 use vos_homes::wire::{AgentsPage, Counts, HomesError, PAGE};
 use vos_node::client::{Client, Operator};
-use vos_wire::ingress::{Install, Response};
+use vos_wire::ingress::Install;
+
+pub use found::{Founding, Opening, Packages, Step};
+pub use nodes::{Agent, Live, Nodes};
 
 /// The role byte `Personal`'s install names `homes` by.
 pub const HOMES_ROLE: u8 = 1;
-
-/// How long a new agent's command may wait for its group to elect a
-/// leader.
-const SETTLE: Duration = Duration::from_secs(30);
-
-/// How long a query's answer is good for.
-const QUERY_MS: u64 = 60_000;
 
 /// The home: its agent, and the instances `Homes` and `Personal` are at.
 #[derive(Clone, Copy, Debug)]
@@ -54,9 +56,14 @@ pub struct Home {
 pub enum KeeperError {
     /// A node's answer that is not the command's success.
     Answer { what: String, answer: String },
+    /// The home is not one the keeper can found or keep, and why.
+    Home(String),
     /// `Homes` refused a call.
     Homes(HomesError),
-    /// An upgrade a pool agent refused: the upgrade stopped at its batch.
+    /// The credential chip refused a call.
+    Credentials(CredentialError),
+    /// A command an agent refused, an upgrade's install say: the upgrade
+    /// stopped at its batch.
     Refused { agent: AgentId, answer: String },
     /// Agents created whose install or grant failed, by `cause` (the
     /// first): live on their replicas, stocked by none, until `finish`.
@@ -70,9 +77,11 @@ impl std::fmt::Display for KeeperError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             KeeperError::Answer { what, answer } => write!(f, "{what}: {answer}"),
+            KeeperError::Home(why) => f.write_str(why),
             KeeperError::Homes(error) => write!(f, "Homes refused: {error:?}"),
+            KeeperError::Credentials(error) => write!(f, "Credentials refused: {error:?}"),
             KeeperError::Refused { agent, answer } => {
-                write!(f, "agent {} refused the upgrade: {answer}", agent.0)
+                write!(f, "agent {} refused: {answer}", agent.0)
             }
             KeeperError::Unfinished { agents, cause } => {
                 let ids: Vec<String> = agents.iter().map(|agent| agent.0.to_string()).collect();
@@ -84,6 +93,18 @@ impl std::fmt::Display for KeeperError {
 
 impl std::error::Error for KeeperError {}
 
+impl From<HomesError> for KeeperError {
+    fn from(error: HomesError) -> Self {
+        KeeperError::Homes(error)
+    }
+}
+
+impl From<CredentialError> for KeeperError {
+    fn from(error: CredentialError) -> Self {
+        KeeperError::Credentials(error)
+    }
+}
+
 fn answer(what: impl Into<String>, answer: impl std::fmt::Debug) -> KeeperError {
     KeeperError::Answer {
         what: what.into(),
@@ -91,28 +112,29 @@ fn answer(what: impl Into<String>, answer: impl std::fmt::Debug) -> KeeperError 
     }
 }
 
-/// The keeper of `home`'s pool: `operators` holds the operator of each node
-/// by its number, from 1, and `caller` calls `Homes`. Each agent it makes
-/// is replicated on `replicas`.
-pub struct Keeper {
-    operators: Vec<Operator>,
-    caller: Mutex<Client>,
+/// The keeper of `home`'s pool, over its `nodes`. Each agent it makes is
+/// replicated on `replicas`.
+pub struct Keeper<N = Live> {
+    nodes: N,
     home: Home,
     replicas: Vec<u8>,
 }
 
 impl Keeper {
+    /// The keeper over the nodes' APIs: `operators` holds the operator of
+    /// each node by its number, from 1, and `caller` calls `Homes`.
     pub fn new(operators: Vec<Operator>, caller: Client, home: Home, replicas: Vec<u8>) -> Self {
+        Self::over(Live::new(operators, caller), home, replicas)
+    }
+}
+
+impl<N: Nodes> Keeper<N> {
+    pub fn over(nodes: N, home: Home, replicas: Vec<u8>) -> Self {
         Self {
-            operators,
-            caller: Mutex::new(caller),
+            nodes,
             home,
             replicas,
         }
-    }
-
-    fn operator(&self, number: u8) -> &Operator {
-        &self.operators[usize::from(number) - 1]
     }
 
     /// `count` agents made with `Personal` from `elf`, `at_once` at a time:
@@ -170,11 +192,10 @@ impl Keeper {
     /// An agent created, then finished: on a failure, the agent if it was
     /// created.
     fn make_one(&self, elf: &[u8]) -> Result<AgentId, (Option<AgentId>, KeeperError)> {
-        let creator = self.operator(self.replicas[0]);
-        let agent = match creator.create_agent(self.replicas.clone()) {
-            Ok(Response::Created(agent) | Response::Unconfirmed(agent)) => agent,
-            other => return Err((None, answer("create", other))),
-        };
+        let agent = self
+            .nodes
+            .create(&self.replicas)
+            .map_err(|error| (None, error))?;
         self.finish_one(agent, elf)
             .map_err(|error| (Some(agent), error))?;
         Ok(agent)
@@ -193,14 +214,9 @@ impl Keeper {
     /// `Personal` installed in `agent`, and its role `homes` granted to the
     /// home's agent.
     fn finish_one(&self, agent: AgentId, elf: &[u8]) -> Result<(), KeeperError> {
-        let install = self.install(elf);
-        self.at_leader(agent, "install", |operator| {
-            operator.install(agent, &install)
-        })?;
+        self.nodes.install(agent, &self.install(elf))?;
         let home = Principal::Agent(self.home.agent);
-        self.at_leader(agent, "grant", |operator| {
-            operator.grant(agent, home, Some(HOMES_ROLE))
-        })
+        self.nodes.grant(agent, home, HOMES_ROLE)
     }
 
     /// `Personal` from `elf` at the home's instance, its role `homes`.
@@ -209,41 +225,6 @@ impl Keeper {
             instance: self.home.personal,
             elf: elf.to_vec(),
             roles: vec![(b"homes".to_vec(), HOMES_ROLE)],
-        }
-    }
-
-    /// `command` sent to `agent`'s replicas in turn until its leader runs
-    /// it, while its group settles: an outcome other than `Done` is its
-    /// refusal.
-    fn at_leader(
-        &self,
-        agent: AgentId,
-        what: &str,
-        command: impl Fn(&Operator) -> Result<Response, vos_node::client::ClientError>,
-    ) -> Result<(), KeeperError> {
-        let until = Instant::now() + SETTLE;
-        let mut last = String::new();
-        loop {
-            for replica in &self.replicas {
-                match command(self.operator(*replica)) {
-                    Ok(Response::Ran {
-                        outcome: Outcome::Done(_),
-                        ..
-                    }) => return Ok(()),
-                    Ok(Response::Ran { outcome, .. }) => {
-                        return Err(KeeperError::Refused {
-                            agent,
-                            answer: format!("{what}: {outcome:?}"),
-                        });
-                    }
-                    Ok(other) => last = format!("{other:?}"),
-                    Err(error) => last = error.to_string(),
-                }
-            }
-            if Instant::now() > until {
-                return Err(answer(format!("agent {}'s {what}", agent.0), last));
-            }
-            std::thread::sleep(Duration::from_millis(100));
         }
     }
 
@@ -287,11 +268,7 @@ impl Keeper {
                     .iter()
                     .map(|agent| {
                         let install = &install;
-                        scope.spawn(move || {
-                            self.at_leader(*agent, "install", |operator| {
-                                operator.install(*agent, install)
-                            })
-                        })
+                        scope.spawn(move || self.nodes.install(*agent, install))
                     })
                     .collect();
                 installs
@@ -326,60 +303,45 @@ impl Keeper {
         self.query("tally", ())
     }
 
-    fn method(name: &str) -> MethodId {
-        MethodId(derive_id("vos/method/", name))
-    }
-
-    /// `Homes`' `name`, as the keeper's client calls it.
+    /// `Homes`' `name`, as the operator key calls it.
     fn call<T: Decode>(&self, name: &str, arguments: impl Encode) -> Result<T, KeeperError> {
-        let response = self
-            .caller
-            .lock()
-            .unwrap()
-            .call(
-                self.home.agent,
-                self.home.homes,
-                Self::method(name),
-                &arguments.encode(),
-            )
-            .map_err(|error| answer(name, error))?;
-        decoded(name, response)
+        let (agent, homes) = (self.home.agent, self.home.homes);
+        let outcome = self.nodes.call(agent, homes, name, &arguments.encode())?;
+        decoded::<T, HomesError>(name, outcome)
     }
 
     fn query<T: Decode>(&self, name: &str, arguments: impl Encode) -> Result<T, KeeperError> {
-        let not_after = vos_node::wall_clock() + QUERY_MS;
-        let response = self
-            .caller
-            .lock()
-            .unwrap()
-            .query(
-                self.home.agent,
-                self.home.homes,
-                Self::method(name),
-                &arguments.encode(),
-                not_after,
-            )
-            .map_err(|error| answer(name, error))?;
-        decoded(name, response)
+        let (agent, homes) = (self.home.agent, self.home.homes);
+        let outcome = self.nodes.query(agent, homes, name, &arguments.encode())?;
+        decoded::<T, HomesError>(name, outcome)
     }
 }
 
-/// A call's reply, or `Homes`' error.
-fn decoded<T: Decode>(name: &str, response: Response) -> Result<T, KeeperError> {
-    match response {
-        Response::Ran {
-            outcome: Outcome::Done(bytes),
+/// A call refused because its caller lacks the method's role.
+fn unprivileged(outcome: &Outcome) -> bool {
+    matches!(
+        outcome,
+        Outcome::Failed {
+            code: Failure::Forbidden,
             ..
-        } => T::decode_exact(&bytes).ok_or_else(|| answer(name, "an undecodable reply")),
-        Response::Ran {
-            outcome:
-                Outcome::Failed {
-                    code: Failure::Handler,
-                    detail,
-                },
-            ..
-        } => match HomesError::decode_exact(&detail) {
-            Some(error) => Err(KeeperError::Homes(error)),
+        }
+    )
+}
+
+/// A call's reply, or its chip's error.
+fn decoded<T: Decode, E: Decode + Into<KeeperError>>(
+    name: &str,
+    outcome: Outcome,
+) -> Result<T, KeeperError> {
+    match outcome {
+        Outcome::Done(bytes) => {
+            T::decode_exact(&bytes).ok_or_else(|| answer(name, "an undecodable reply"))
+        }
+        Outcome::Failed {
+            code: Failure::Handler,
+            detail,
+        } => match E::decode_exact(&detail) {
+            Some(error) => Err(error.into()),
             None => Err(answer(name, detail)),
         },
         other => Err(answer(name, other)),

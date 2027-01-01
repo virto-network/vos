@@ -7,7 +7,8 @@
 //! work found by the device library, and claiming the agent the keeper tops the
 //! pool up with; a double claim refused at `Homes`; the scope "home" proving
 //! nothing but a claim; and the keeper's upgrade across the pool in batches,
-//! stopping at the batch an install refuses.
+//! stopping at the batch an install refuses; and a home founded from
+//! nothing by the keeper.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -18,15 +19,15 @@ use vos_agent_abi::credentials::Digest;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
-use vos_credentials::wire::{CredentialError, Open, Path};
+use vos_credentials::wire::{CredentialError, Onion, Open, Path};
 use vos_homes::wire::{AgentsPage, Counts, HomesError, Standing, Terms};
-use vos_keeper::{Home, Keeper, KeeperError};
+use vos_keeper::{Founding, Home, Keeper, KeeperError, Live, Nodes as _, Opening, Packages, Step};
 use vos_light::{Call, DeviceError, DeviceProgram, Prover, Threads, method_id};
 use vos_node::client::{self, Client, Operator};
 use vos_node_testkit::exactly_once::Nodes;
 use vos_personal::wire::{AdminClass, Attestation, Kit, KitEntry, KitKind, NewDevice, Policy};
 use vos_testkit::programs::{chip_elf, program_elf};
-use vos_wire::ingress::{Credentialed, NodeId, Response};
+use vos_wire::ingress::{Credentialed, Install, NodeId, Response};
 
 use crate::harness::{Cluster, NODES, OPERATOR_SEED, done, witness};
 
@@ -429,4 +430,79 @@ fn a_pool_of_200_is_made_by_the_keeper_and_claimed() {
         home.read::<Option<Standing>>(HOMES, "standing_of", unfinished[0].0),
         Some(Standing::Pooled)
     );
+}
+
+/// A home founded over the nodes' APIs: an agent of the space and a file's
+/// values make a home whose claims are open, its pool stocked; the same
+/// founding again finds it whole and logs nothing; and one cut short, its
+/// chips installed but the operator granted nothing, is finished.
+#[test]
+fn a_home_is_founded_once_over_the_nodes() {
+    let cluster = Cluster::founded(SEED + 1, Some(WindowClock::DEFAULT));
+    let key = SigningKey::from_bytes(&OPERATOR_SEED);
+    let targets: Vec<_> = (1..=NODES)
+        .map(|number| cluster.target(number).clone())
+        .collect();
+    let live = || Live::connect(&targets, key.clone()).unwrap();
+    let nodes: Vec<u8> = (1..=NODES).collect();
+    let elf = |name| std::fs::read(program_elf(name)).unwrap();
+    let packages = Packages {
+        credentials: elf("vos-credentials"),
+        homes: elf("vos-homes"),
+        personal: elf("vos-personal"),
+    };
+    let founding = Founding {
+        credentials: CREDENTIALS,
+        handle: None,
+        onions: vec![Onion {
+            key: [4; 32],
+            ssh_host_key: [5; 32],
+        }],
+        opening: Opening {
+            difficulty: 8,
+            cap: 4,
+            period_ms: 86_400_000,
+        },
+        policy: Policy::DEFAULT,
+        pool: 2,
+    };
+    for cut_short in [false, true] {
+        let agent = live().create(&nodes).unwrap();
+        if cut_short {
+            for (instance, elf, role) in [
+                (CREDENTIALS, &packages.credentials, "registrar"),
+                (HOMES, &packages.homes, "operator"),
+            ] {
+                let install = Install {
+                    instance,
+                    elf: elf.clone(),
+                    roles: vec![(role.as_bytes().to_vec(), ROLE)],
+                };
+                live().install(agent, &install).unwrap();
+            }
+        }
+        let home = Home {
+            agent,
+            homes: HOMES,
+            personal: PERSONAL,
+        };
+        let keeper = Keeper::over(live(), home, nodes.clone());
+        let found = || {
+            let mut steps = Vec::new();
+            let home = keeper
+                .found(&founding, &packages, false, &mut |step| steps.push(step))
+                .unwrap();
+            let done = steps.iter().filter(|step| matches!(step, Step::Done(_)));
+            (home, done.count(), steps.len())
+        };
+        let (known, done, steps) = found();
+        assert_eq!(done, if cut_short { steps - 2 } else { steps });
+        assert_eq!(known.home.space, cluster.space.id().0);
+        assert_eq!(known.home.identity, cluster.identity(1, agent));
+        assert_eq!(known.onions, founding.onions);
+        let (again, done, _) = found();
+        assert_eq!((again, done), (known, 0));
+        let counts = keeper.tally().unwrap();
+        assert_eq!((counts.pooled, counts.assigned), (2, 0));
+    }
 }
