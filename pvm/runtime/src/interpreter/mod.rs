@@ -1641,7 +1641,9 @@ impl Interpreter {
     /// an unfunded block.
     /// Returns (exit_reason, gas_used).
     pub fn run(&mut self) -> (ExitReason, Gas) {
-        let result = self.run_inner();
+        let mut allowed = memory::Allowed::none();
+        let result = self.run_inner(&mut allowed);
+        self.mem.stored(&allowed);
         if matches!(result.0, ExitReason::Halt | ExitReason::Panic) {
             self.pc = 0;
             self.pending_host_call = None;
@@ -1649,7 +1651,7 @@ impl Interpreter {
         result
     }
 
-    fn run_inner(&mut self) -> (ExitReason, Gas) {
+    fn run_inner(&mut self, allowed: &mut memory::Allowed) -> (ExitReason, Gas) {
         let initial_gas = self.gas;
 
         if let Some(call) = self.pending_host_call {
@@ -1733,32 +1735,27 @@ impl Interpreter {
                     }};
                 }
                 macro_rules! do_store {
-                    ($addr:expr, $write_fn:ident, $val:expr) => {{
-                        let addr = $addr;
-                        if let Some(reason) =
-                            self.mem
-                                .standard_exception(addr, memory_access_width!($write_fn), true)
+                    ($addr:expr, $value:expr) => {{
+                        let (addr, value) = ($addr, $value.to_le_bytes());
+                        if !self.mem.store(allowed, addr, value)
+                            && let Err(reason) = self.mem.store_first(allowed, addr, value)
                         {
                             stop!(reason);
-                        }
-                        if let Err(page) = self.mem.$write_fn(addr, $val) {
-                            stop!(ExitReason::PageFault(page));
                         }
                     }};
                 }
                 macro_rules! do_load {
-                    ($dst:expr, $addr:expr, $read_fn:ident, |$v:ident| $conv:expr) => {{
+                    ($dst:expr, $addr:expr, $type:ty, |$v:ident| $conv:expr) => {{
                         let addr = $addr;
-                        if let Some(reason) =
-                            self.mem
-                                .standard_exception(addr, memory_access_width!($read_fn), false)
-                        {
-                            stop!(reason);
-                        }
-                        match self.mem.$read_fn(addr) {
-                            Ok($v) => self.registers[$dst] = $conv,
-                            Err(page) => stop!(ExitReason::PageFault(page)),
-                        }
+                        let bytes = match self.mem.load(allowed, addr) {
+                            Some(bytes) => bytes,
+                            None => match self.mem.load_first(allowed, addr) {
+                                Ok(bytes) => bytes,
+                                Err(reason) => stop!(reason),
+                            },
+                        };
+                        let $v = <$type>::from_le_bytes(bytes);
+                        self.registers[$dst] = $conv;
                     }};
                 }
 
@@ -2130,68 +2127,55 @@ impl Interpreter {
                     }
 
                     // === Indirect loads (two reg + imm) ===
-                    Opcode::LoadIndU8 => do_load!(
-                        ra,
-                        self.registers[rb].wrapping_add(imm1) as u32,
-                        read_u8,
-                        |v| v as u64
-                    ),
+                    Opcode::LoadIndU8 => {
+                        do_load!(ra, self.registers[rb].wrapping_add(imm1) as u32, u8, |v| v
+                            as u64)
+                    }
                     Opcode::LoadIndI8 => do_load!(
                         ra,
                         self.registers[rb].wrapping_add(imm1) as u32,
-                        read_u8,
+                        u8,
                         |v| v as i8 as i64 as u64
                     ),
-                    Opcode::LoadIndU16 => do_load!(
-                        ra,
-                        self.registers[rb].wrapping_add(imm1) as u32,
-                        read_u16_le,
-                        |v| v as u64
-                    ),
+                    Opcode::LoadIndU16 => {
+                        do_load!(ra, self.registers[rb].wrapping_add(imm1) as u32, u16, |v| v
+                            as u64)
+                    }
                     Opcode::LoadIndI16 => do_load!(
                         ra,
                         self.registers[rb].wrapping_add(imm1) as u32,
-                        read_u16_le,
+                        u16,
                         |v| v as i16 as i64 as u64
                     ),
-                    Opcode::LoadIndU32 => do_load!(
-                        ra,
-                        self.registers[rb].wrapping_add(imm1) as u32,
-                        read_u32_le,
-                        |v| v as u64
-                    ),
+                    Opcode::LoadIndU32 => {
+                        do_load!(ra, self.registers[rb].wrapping_add(imm1) as u32, u32, |v| v
+                            as u64)
+                    }
                     Opcode::LoadIndI32 => do_load!(
                         ra,
                         self.registers[rb].wrapping_add(imm1) as u32,
-                        read_u32_le,
+                        u32,
                         |v| v as i32 as i64 as u64
                     ),
-                    Opcode::LoadIndU64 => do_load!(
-                        ra,
-                        self.registers[rb].wrapping_add(imm1) as u32,
-                        read_u64_le,
-                        |v| v
-                    ),
+                    Opcode::LoadIndU64 => {
+                        do_load!(ra, self.registers[rb].wrapping_add(imm1) as u32, u64, |v| v)
+                    }
 
                     // === Indirect stores (two reg + imm) ===
                     Opcode::StoreIndU8 => do_store!(
                         self.registers[rb].wrapping_add(imm1) as u32,
-                        write_u8,
                         self.registers[ra] as u8
                     ),
                     Opcode::StoreIndU16 => do_store!(
                         self.registers[rb].wrapping_add(imm1) as u32,
-                        write_u16_le,
                         self.registers[ra] as u16
                     ),
                     Opcode::StoreIndU32 => do_store!(
                         self.registers[rb].wrapping_add(imm1) as u32,
-                        write_u32_le,
                         self.registers[ra] as u32
                     ),
                     Opcode::StoreIndU64 => do_store!(
                         self.registers[rb].wrapping_add(imm1) as u32,
-                        write_u64_le,
                         self.registers[ra]
                     ),
 
@@ -2234,65 +2218,60 @@ impl Interpreter {
                     }
 
                     // === Two immediates (store_imm: addr = imm1, value = imm2) ===
-                    Opcode::StoreImmU8 => do_store!(imm1 as u32, write_u8, inst.imm2 as u8),
+                    Opcode::StoreImmU8 => do_store!(imm1 as u32, inst.imm2 as u8),
                     Opcode::StoreImmU16 => {
-                        do_store!(imm1 as u32, write_u16_le, inst.imm2 as u16)
+                        do_store!(imm1 as u32, inst.imm2 as u16)
                     }
                     Opcode::StoreImmU32 => {
-                        do_store!(imm1 as u32, write_u32_le, inst.imm2 as u32)
+                        do_store!(imm1 as u32, inst.imm2 as u32)
                     }
-                    Opcode::StoreImmU64 => do_store!(imm1 as u32, write_u64_le, inst.imm2),
+                    Opcode::StoreImmU64 => do_store!(imm1 as u32, inst.imm2),
 
                     // === Absolute address loads (addr = imm1) ===
-                    Opcode::LoadU8 => do_load!(ra, imm1 as u32, read_u8, |v| v as u64),
+                    Opcode::LoadU8 => do_load!(ra, imm1 as u32, u8, |v| v as u64),
                     Opcode::LoadI8 => {
-                        do_load!(ra, imm1 as u32, read_u8, |v| v as i8 as i64 as u64)
+                        do_load!(ra, imm1 as u32, u8, |v| v as i8 as i64 as u64)
                     }
-                    Opcode::LoadU16 => do_load!(ra, imm1 as u32, read_u16_le, |v| v as u64),
+                    Opcode::LoadU16 => do_load!(ra, imm1 as u32, u16, |v| v as u64),
                     Opcode::LoadI16 => {
-                        do_load!(ra, imm1 as u32, read_u16_le, |v| v as i16 as i64 as u64)
+                        do_load!(ra, imm1 as u32, u16, |v| v as i16 as i64 as u64)
                     }
-                    Opcode::LoadU32 => do_load!(ra, imm1 as u32, read_u32_le, |v| v as u64),
+                    Opcode::LoadU32 => do_load!(ra, imm1 as u32, u32, |v| v as u64),
                     Opcode::LoadI32 => {
-                        do_load!(ra, imm1 as u32, read_u32_le, |v| v as i32 as i64 as u64)
+                        do_load!(ra, imm1 as u32, u32, |v| v as i32 as i64 as u64)
                     }
-                    Opcode::LoadU64 => do_load!(ra, imm1 as u32, read_u64_le, |v| v),
+                    Opcode::LoadU64 => do_load!(ra, imm1 as u32, u64, |v| v),
 
                     // === Absolute address stores (addr = imm1, value = reg[ra]) ===
                     Opcode::StoreU8 => {
-                        do_store!(imm1 as u32, write_u8, self.registers[ra] as u8)
+                        do_store!(imm1 as u32, self.registers[ra] as u8)
                     }
                     Opcode::StoreU16 => {
-                        do_store!(imm1 as u32, write_u16_le, self.registers[ra] as u16)
+                        do_store!(imm1 as u32, self.registers[ra] as u16)
                     }
                     Opcode::StoreU32 => {
-                        do_store!(imm1 as u32, write_u32_le, self.registers[ra] as u32)
+                        do_store!(imm1 as u32, self.registers[ra] as u32)
                     }
                     Opcode::StoreU64 => {
-                        do_store!(imm1 as u32, write_u64_le, self.registers[ra])
+                        do_store!(imm1 as u32, self.registers[ra])
                     }
 
                     // === Store imm indirect (addr = reg[ra] + imm1, value = imm2) ===
                     Opcode::StoreImmIndU8 => do_store!(
                         self.registers[ra].wrapping_add(imm1) as u32,
-                        write_u8,
                         inst.imm2 as u8
                     ),
                     Opcode::StoreImmIndU16 => do_store!(
                         self.registers[ra].wrapping_add(imm1) as u32,
-                        write_u16_le,
                         inst.imm2 as u16
                     ),
                     Opcode::StoreImmIndU32 => do_store!(
                         self.registers[ra].wrapping_add(imm1) as u32,
-                        write_u32_le,
                         inst.imm2 as u32
                     ),
-                    Opcode::StoreImmIndU64 => do_store!(
-                        self.registers[ra].wrapping_add(imm1) as u32,
-                        write_u64_le,
-                        inst.imm2
-                    ),
+                    Opcode::StoreImmIndU64 => {
+                        do_store!(self.registers[ra].wrapping_add(imm1) as u32, inst.imm2)
+                    }
 
                     // === LoadImmJump (reg[ra] = imm1, branch to target) ===
                     Opcode::LoadImmJump => {

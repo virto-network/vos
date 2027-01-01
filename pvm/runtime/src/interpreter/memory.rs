@@ -1158,6 +1158,64 @@ pub enum Memory {
     Sparse(SparseMem),
 }
 
+/// The pages a run's accesses were last allowed on, and where their bytes
+/// lie in their memory, so that an access to one of them asks neither the
+/// permission map nor the page table.
+///
+/// It belongs to one run ([`super::Interpreter::run`]), over one memory: in
+/// it no page's permission changes, no page moves in its memory, and no
+/// capture clears the mark of a page written, so what held at a page's first
+/// access holds at the next.
+pub(super) struct Allowed {
+    read: [Place; PLACES],
+    written: [Place; PLACES],
+    /// Stores made on the pages of `written`, which [`Memory::stored`] adds
+    /// to the memory's value revision when the run ends.
+    stores: u64,
+}
+
+/// Pages held for loads, and as many for stores, by a page's low bits.
+const PLACES: usize = 4;
+
+/// A page of guest memory: its first address, and the offset of its bytes in
+/// its memory's.
+#[derive(Clone, Copy)]
+struct Place {
+    /// Past the address space where no page is held.
+    start: u64,
+    base: usize,
+}
+
+impl Place {
+    const NONE: Self = Self {
+        start: u64::MAX / 2,
+        base: 0,
+    };
+
+    /// The offset of the `len` bytes at `addr`, if all are this page's.
+    #[inline(always)]
+    fn holds(self, addr: u32, len: usize) -> Option<usize> {
+        let offset = u64::from(addr).wrapping_sub(self.start);
+        (offset <= (PAGE - len) as u64).then(|| self.base + offset as usize)
+    }
+}
+
+/// The place of `addr`'s page among those held.
+#[inline(always)]
+fn place(addr: u32) -> usize {
+    addr as usize / PAGE % PLACES
+}
+
+impl Allowed {
+    pub(super) fn none() -> Self {
+        Self {
+            read: [Place::NONE; PLACES],
+            written: [Place::NONE; PLACES],
+            stores: 0,
+        }
+    }
+}
+
 /// Dispatch a `&self` accessor to the active representation.
 macro_rules! dispatch {
     ($self:expr, $m:ident => $body:expr) => {
@@ -1605,6 +1663,112 @@ impl Memory {
             }
         }
         None
+    }
+
+    /// A guest's load of the `N` bytes at `addr`, if it is on a page
+    /// `allowed` holds.
+    #[inline(always)]
+    pub(super) fn load<const N: usize>(&self, allowed: &Allowed, addr: u32) -> Option<[u8; N]> {
+        let at = allowed.read[place(addr)].holds(addr, N)?;
+        let bytes = match self {
+            Memory::Flat(m) => m.bytes.as_ptr(),
+            Memory::Sparse(m) => m.frames.as_ptr(),
+        };
+        // SAFETY: `N` bytes of a whole page of this memory's bytes, where
+        // `held` found it.
+        Some(unsafe { bytes.add(at).cast::<[u8; N]>().read_unaligned() })
+    }
+
+    /// A guest's store of `value` at `addr`, if it is on a page `allowed`
+    /// holds: whether it was.
+    #[inline(always)]
+    pub(super) fn store<const N: usize>(
+        &mut self,
+        allowed: &mut Allowed,
+        addr: u32,
+        value: [u8; N],
+    ) -> bool {
+        let Some(at) = allowed.written[place(addr)].holds(addr, N) else {
+            return false;
+        };
+        let bytes = match self {
+            Memory::Flat(m) => m.bytes.as_mut_ptr(),
+            Memory::Sparse(m) => m.frames.as_mut_ptr(),
+        };
+        // SAFETY: as `load`'s; the page is marked written.
+        unsafe { bytes.add(at).cast::<[u8; N]>().write_unaligned(value) };
+        allowed.stores += 1;
+        true
+    }
+
+    /// A guest's load of the `N` bytes at `addr`, on no page held: checked
+    /// whole, and its page then held. Or the exit it takes.
+    #[inline(never)]
+    pub(super) fn load_first<const N: usize>(
+        &self,
+        allowed: &mut Allowed,
+        addr: u32,
+    ) -> Result<[u8; N], ExitReason> {
+        if let Some(reason) = self.standard_exception(addr, N, false) {
+            return Err(reason);
+        }
+        let value = dispatch!(self, m => m.read(addr)).map_err(ExitReason::PageFault)?;
+        if let Some(held) = self.held(addr, N) {
+            allowed.read[place(addr)] = held;
+        }
+        Ok(value)
+    }
+
+    /// A guest's store of `value` at `addr`, on no page held, as
+    /// [`Self::load_first`]: its page is then marked written too.
+    #[inline(never)]
+    pub(super) fn store_first<const N: usize>(
+        &mut self,
+        allowed: &mut Allowed,
+        addr: u32,
+        value: [u8; N],
+    ) -> Result<(), ExitReason> {
+        if let Some(reason) = self.standard_exception(addr, N, true) {
+            return Err(reason);
+        }
+        dispatch!(self, m => m.write(addr, value)).map_err(ExitReason::PageFault)?;
+        if let Some(held) = self.held(addr, N) {
+            allowed.read[place(addr)] = held;
+            allowed.written[place(addr)] = held;
+        }
+        Ok(())
+    }
+
+    /// The page an allowed access of the `len` bytes at `addr` is on, if it
+    /// is on one page, and that page has bytes: one of sparse memory never
+    /// written has none.
+    fn held(&self, addr: u32, len: usize) -> Option<Place> {
+        let start = addr & !(PVM_PAGE_SIZE - 1);
+        if (addr - start) as usize + len > PAGE {
+            return None;
+        }
+        let base = match self {
+            Memory::Flat(_) => start as usize,
+            Memory::Sparse(m) => match m.table.get(start as usize / PAGE) {
+                NO_FRAME => return None,
+                frame => frame as usize * PAGE,
+            },
+        };
+        Some(Place {
+            start: start.into(),
+            base,
+        })
+    }
+
+    /// Count the stores a run made on the pages it held, as each would have
+    /// been.
+    pub(super) fn stored(&mut self, allowed: &Allowed) {
+        dispatch!(self, m => {
+            m.value_revision = m
+                .value_revision
+                .checked_add(allowed.stores)
+                .expect("memory revision cannot wrap in one invocation");
+        });
     }
 
     /// Copy a readable range into host memory.
