@@ -83,7 +83,7 @@ impl DeviceGroup {
             .iter()
             .filter(|handed| Some(handed.sync) != adding)
             .map(|handed| Handover {
-                label: String::from_utf8_lossy(&handed.label).into_owned(),
+                label: label::text(&handed.label),
                 at: handed.at,
             })
             .collect()

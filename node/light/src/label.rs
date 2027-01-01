@@ -13,6 +13,11 @@
 //! own, and opens as its own device's alone. The naming secret changes only
 //! with a restore, whose archive keeps the earlier groups': a label sealed
 //! under any of them opens. Bytes that do not open are no label (`None`).
+//!
+//! A label is its device's own word, which nothing vouches for: not the
+//! device that sealed it, nor the home. Read, it holds no control character
+//! and none that sets the direction of text, so it stays on one line and
+//! moves nothing beside it.
 
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
@@ -48,10 +53,27 @@ pub(crate) fn padded(label: &str) -> [u8; LABEL_BYTES] {
     block
 }
 
-/// The label a device sent in `bytes`, padded or not: text, cut.
+/// Whether a label is read with `c` in it: no control character (the
+/// padding's zeros among them), and no mark, embedding, override or isolate
+/// of the text's direction.
+fn shown(c: char) -> bool {
+    let directs = matches!(
+        c,
+        '\u{061C}'
+            | '\u{200E}'
+            | '\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2066}'..='\u{2069}'
+    );
+    !c.is_control() && !directs
+}
+
+/// The label a device sent in `bytes`, padded or not: text, what is not
+/// shown left out, then cut.
 pub(crate) fn text(bytes: &[u8]) -> String {
     let label = String::from_utf8_lossy(bytes);
-    cut(label.trim_end_matches('\0')).to_owned()
+    let label: String = label.chars().filter(|c| shown(*c)).collect();
+    cut(&label).to_owned()
 }
 
 fn cipher(naming: &[u8; 32]) -> XChaCha20Poly1305 {
@@ -78,8 +100,8 @@ pub fn seal(archive: &Archive, sync: &[u8; 32], label: &str) -> Option<Vec<u8>> 
 }
 
 /// The label `sealed` for the device whose sync key is `sync`, under
-/// `archive`'s naming secret or an earlier group's; `None` for bytes that
-/// open under none.
+/// `archive`'s naming secret or an earlier group's, what is not shown left
+/// out; `None` for bytes that open under none. It is the device's own word.
 pub fn open(archive: &Archive, sync: &[u8; 32], sealed: &[u8]) -> Option<String> {
     if sealed.len() != SEALED_BYTES {
         return None;
@@ -97,7 +119,7 @@ pub fn open(archive: &Archive, sync: &[u8; 32], sealed: &[u8]) -> Option<String>
                 .ok()
         })?;
     let label = std::str::from_utf8(&block).ok()?;
-    Some(label.trim_end_matches('\0').to_owned())
+    Some(label.chars().filter(|c| shown(*c)).collect())
 }
 
 #[cfg(test)]
@@ -145,7 +167,7 @@ mod tests {
         assert_ne!(one[..NONCE], other[..NONCE]);
         assert_ne!(one[NONCE..], other[NONCE..]);
         for sealed in [one, other] {
-            assert!(!sealed.windows(4).any(|run| run == b"kitc" || run == [0; 4]));
+            assert!(!sealed.windows(14).any(|run| run == b"kitchen tablet"));
         }
     }
 
@@ -178,6 +200,23 @@ mod tests {
         assert_eq!(open(&new, &SYNC, &before).as_deref(), Some("before"));
         assert_eq!(open(&new, &SYNC, &after).as_deref(), Some("after"));
         assert_eq!(open(&old, &SYNC, &after), None);
+    }
+
+    /// A label reads with no control character and no mark of direction in
+    /// it, opened or taken from a hello, where they leave room for the text
+    /// after them.
+    #[test]
+    fn a_label_reads_without_controls_and_direction_marks() {
+        let directs = "\u{61c}\u{200e}\u{200f}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}\u{2066}\u{2067}\u{2068}\u{2069}";
+        let controls = "\0\t\n\r\u{1b}\u{7f}\u{85}\u{9f}";
+        for left_out in directs.chars().chain(controls.chars()) {
+            let label = format!("a{left_out}b");
+            assert_eq!(reopened(&label), "ab", "{left_out:?}");
+            assert_eq!(text(label.as_bytes()), "ab", "{left_out:?}");
+        }
+        assert_eq!(reopened("عربي עברית é 🍳"), "عربي עברית é 🍳");
+        let long = format!("{}{}", "\n".repeat(64), "x".repeat(65));
+        assert_eq!(text(long.as_bytes()), "x".repeat(64));
     }
 
     /// A label as a hello carries it reads back, and so does one unpadded.

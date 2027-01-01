@@ -166,9 +166,9 @@ pub struct Card {
 }
 
 /// Another device's new admin key, which this device's admin key is asked
-/// to sign: the device, its label (`None` when this device cannot open
-/// it), the key's check (its first 8 bytes in hex, which that device shows
-/// too) and where the key is kept.
+/// to sign: the device, its label (its own text, which nothing vouches for;
+/// `None` when this device cannot open it), the key's check (its first 8
+/// bytes in hex, which that device shows too) and where the key is kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Approval {
     pub device: u32,
