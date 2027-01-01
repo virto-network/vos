@@ -16,12 +16,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use ed25519_dalek::{Signer, SigningKey};
-use vos_agent_abi::Encode;
 use vos_agent_abi::ids::{AgentId, Principal};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, Encode};
 use vos_chip::context::Message;
 
 use vos_light::group::Alarm;
 use vos_light::job::Notice;
+use vos_light::label::SEALED_BYTES;
 use vos_light::space::{
     Adds, ClaimRequest, Enrolled, Error, Host, MAX_WORK, Network, NetworkError, Other, Owed,
     Paired, Personal, Phase, Posted, Prompts, Settings, Stage, Status, Waited,
@@ -33,7 +35,8 @@ use vos_light_testkit::{
 };
 use vos_personal::msg;
 use vos_personal::wire::{
-    Body, Entry, KitKind, PERSONAL, PersonalError, Policy, Standing, Vote, Voted, vote_message,
+    Body, DeviceView, Entry, KitKind, NewDevice, PERSONAL, PersonalError, Policy, Standing, Vote,
+    Voted, vote_message,
 };
 
 const HOME: [u8; 32] = [0x61; 32];
@@ -96,10 +99,15 @@ impl Device {
 
     /// The same: what the opener is told.
     fn paired(&self, joiner: &Device) -> Paired {
+        self.paired_as(joiner, "joiner")
+    }
+
+    /// The same, `joiner` named `label`.
+    fn paired_as(&self, joiner: &Device, label: &str) -> Paired {
         let code = self.space.pair_offer(&self.phone).unwrap();
         std::thread::scope(|scope| {
             let opener = scope.spawn(|| self.space.pair_await(&self.phone));
-            let joined = joiner.space.pair_join(&joiner.phone, &code.code, "joiner");
+            let joined = joiner.space.pair_join(&joiner.phone, &code.code, label);
             let opened = opener.join().unwrap().unwrap();
             assert_eq!(opened.device, joined.unwrap().device);
             opened
@@ -297,7 +305,7 @@ fn a_move_to_a_home_that_holds_the_nullifier_spent_is_refused_first() {
         .unwrap();
     let devices = phone.space.read_devices().unwrap();
     assert_eq!(devices.len(), 1);
-    assert_eq!(devices[0].label, "kitchen tablet", "its label kept");
+    assert_eq!(devices[0].label.as_deref(), Some("kitchen tablet"));
 }
 
 /// A phone whose removal is pending its delay is in the set still: its
@@ -1764,7 +1772,10 @@ fn a_lone_delayed_admin_pairs_a_device_at_once() {
     let [newcomer] = &newcomers[..] else {
         panic!("one newcomer: {newcomers:?}");
     };
-    assert_eq!((newcomer.device, &newcomer.label[..]), (id, "joiner"));
+    assert_eq!(
+        (newcomer.device, newcomer.label.as_deref()),
+        (id, Some("joiner"))
+    );
     let ends = newcomer.ends;
     assert!(ends.is_some_and(|ends| ends > vos_light_testkit::wall()));
     let other = Other::Probation { ends };
@@ -2254,7 +2265,10 @@ fn the_devices_are_listed_with_no_request() {
         assert_eq!((other.id, other.me, other.removed), (1, me == 1, false));
         assert_eq!(one.standing, Standing::Active);
         assert_eq!(other.standing, Standing::Probation);
-        assert_eq!((&other.label[..], other.adding), ("joiner", false));
+        assert_eq!(
+            (other.label.as_deref(), other.adding),
+            (Some("joiner"), false)
+        );
     }
 
     let first = first.restarted(&world);
@@ -2490,6 +2504,16 @@ fn a_decline_a_failed_key_and_a_lost_call_are_three_errors() {
             };
             assert_eq!(flow(&prompts), Err(refusal.clone()), "{asked:?}");
         }
+    }
+
+    // The replacement's approval names the device by its label.
+    let approvals = first.phone.approvals.lock().unwrap().clone();
+    assert!(!approvals.is_empty());
+    for approval in approvals {
+        assert_eq!(
+            (approval.device, approval.label.as_deref()),
+            (id, Some("joiner"))
+        );
     }
 
     // Nothing of them stands, and none goes out with a pass.
@@ -2789,7 +2813,7 @@ fn a_move_home_stops_anywhere_and_goes_on() {
         (status.phase, status.home),
         (Phase::Held, Some(there.clone()))
     );
-    assert_eq!(status.devices[0].label, "phone 22", "its label kept");
+    assert_eq!(status.devices[0].label.as_deref(), Some("phone 22"));
 }
 
 /// The open claims of the home at `home`, each for `difficulty` bits.
@@ -3396,4 +3420,211 @@ fn a_handover_no_add_followed_is_shown_and_answered() {
             assert_eq!(handovers(&first), []);
         }
     }
+}
+
+impl Device {
+    /// Each device of the set by its id, with its label as this one reads it.
+    fn labels(&self) -> Vec<(u32, Option<String>)> {
+        let devices = self.space.read_devices().unwrap();
+        let mut labels: Vec<_> = devices.into_iter().map(|one| (one.id, one.label)).collect();
+        labels.sort();
+        labels
+    }
+
+    /// The device set and the control log as this device's personal agent
+    /// stores them: each device's label there, and every byte of both.
+    fn stored(&self, world: &World) -> (Vec<Vec<u8>>, Vec<u8>) {
+        let (agent, _) = self.space.status().unwrap().agent.unwrap();
+        let sync = self.space.sync_key();
+        let state = world.state.lock().unwrap();
+        let read = |method, arguments| match state.spaces.read(agent, sync, method, arguments) {
+            Outcome::Done(answer) => answer,
+            other => panic!("{other:?}"),
+        };
+        let devices = read(msg::Devices::ID, Vec::new());
+        let views = Vec::<DeviceView>::decode_exact(&devices).unwrap();
+        let labels = views.into_iter().map(|view| view.device.keys.label);
+        let mut bytes = devices;
+        let mut next = 0u64;
+        loop {
+            let page = read(msg::Log::ID, next.encode());
+            let entries = Vec::<(u64, Entry)>::decode_exact(&page).unwrap();
+            let Some((last, _)) = entries.last() else {
+                break;
+            };
+            next = last + 1;
+            bytes.extend(page);
+        }
+        (labels.collect(), bytes)
+    }
+}
+
+/// `labels` as [`Device::labels`] lists them, numbered from 0.
+fn named(labels: &[Option<&str>]) -> Vec<(u32, Option<String>)> {
+    let named = labels.iter().map(|label| label.map(str::to_owned));
+    (0..).zip(named).collect()
+}
+
+/// Whether `bytes` hold `run`.
+fn holds(bytes: &[u8], run: &[u8]) -> bool {
+    bytes.windows(run.len()).any(|at| at == run)
+}
+
+/// What a home is sent and stores of each device's label is sealed, at one
+/// size: a claim's, a paired device's, a restore's, a move's.
+#[test]
+fn a_home_is_sent_each_label_sealed() {
+    let world = world();
+    let home = world.home(HOME, 2, 2);
+    let elsewhere = world.home([0x62; 32], 3, 1);
+    let sealed = |device: &Device, count: usize| {
+        let (labels, bytes) = device.stored(&world);
+        assert_eq!(labels.len(), count);
+        for label in &labels {
+            assert_eq!(label.len(), SEALED_BYTES);
+        }
+        for run in [&b"phone"[..], b"joiner", b"claimer", b"fresh"] {
+            assert!(!holds(&bytes, run), "stored");
+            for (tag, step, body) in &world.state.lock().unwrap().calls {
+                assert!(!holds(body, run), "{step:?} of {tag:#x}");
+            }
+        }
+    };
+    let first = device(&world, 0xe1);
+    first.claim(&world, home);
+    first.pair(&device(&world, 0xe2));
+    sealed(&first, 2);
+
+    let lost = device(&world, 0xe3);
+    let words = lost.claim_phrase(&world, home);
+    let fresh = device(&world, 0xe4);
+    fresh.phone.will_enter(words);
+    restore(&world, home, &fresh).unwrap();
+    after(suite().kit_delay_ms);
+    fresh.space.restored(&fresh.phone).unwrap();
+    sealed(&fresh, 2);
+
+    first
+        .space
+        .move_home(&first.phone, world.home_of(elsewhere), KitKind::Phrase)
+        .unwrap();
+    sealed(&first, 1);
+    assert_eq!(first.labels(), named(&[Some("phone 225")]));
+}
+
+/// Every device of a space shows every label, those of the devices before
+/// it and after it: an empty one too, and one past 64 bytes cut at a
+/// character. A joining device's messages are of one size whatever its
+/// label.
+#[test]
+fn every_device_shows_every_label() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0xe5);
+    first.claim(&world, home);
+    let long = device(&world, 0xe6);
+    first.paired_as(&long, &format!("x{}", "é".repeat(40)));
+    let unnamed = device(&world, 0xe7);
+    first.paired_as(&unnamed, "");
+    let cut = format!("x{}", "é".repeat(31));
+    let expected = named(&[Some("phone 229"), Some(&cut), Some("")]);
+    for device in [&first, &long, &unnamed] {
+        assert_eq!(device.labels(), expected);
+    }
+    let puts = |of: u8| -> Vec<usize> {
+        let state = world.state.lock().unwrap();
+        let put = Step::call(msg::Put::ID);
+        let puts = state.calls.iter();
+        puts.filter(|(tag, step, _)| *tag == of && *step == put)
+            .map(|(_, _, body)| body.len())
+            .collect()
+    };
+    assert_eq!(puts(0xe6).len(), 3);
+    assert_eq!(puts(0xe6), puts(0xe7));
+}
+
+/// A restored device reads the labels of the devices it replaced, and so
+/// does one paired with it after. The kit alone opens none; entered on a
+/// device of the space, that device does.
+#[test]
+fn a_restored_space_keeps_its_labels() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let lost = device(&world, 0xe8);
+    let words = lost.claim_phrase(&world, home);
+    let fresh = device(&world, 0xe9);
+    let viewed = |device: &Device| {
+        device.phone.will_enter(words.clone());
+        let view = device
+            .space
+            .kit_view(&device.phone, world.home_of(home), KitKind::Phrase)
+            .unwrap();
+        view.devices[0].label.clone()
+    };
+    assert_eq!(viewed(&fresh), None);
+    assert_eq!(viewed(&lost).as_deref(), Some("claimer"));
+    fresh.phone.will_enter(words.clone());
+    restore(&world, home, &fresh).unwrap();
+    after(suite().kit_delay_ms);
+    fresh.space.restored(&fresh.phone).unwrap();
+    assert_eq!(fresh.labels(), named(&[Some("claimer"), Some("fresh")]));
+    let paired = device(&world, 0xea);
+    fresh.pair(&paired);
+    let expected = named(&[Some("claimer"), Some("fresh"), Some("joiner")]);
+    assert_eq!(fresh.labels(), expected);
+    assert_eq!(paired.labels(), expected);
+}
+
+/// A space whose claiming device's label is at the agent in the clear goes
+/// on: the device is listed with no label, and each device paired after it
+/// with its own.
+#[test]
+fn a_label_in_the_clear_is_shown_as_none() {
+    use vmls::Store as _;
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0xeb);
+    let claim = |device: &Device| {
+        let request = ClaimRequest {
+            home: world.home_of(home),
+            kit: KitKind::SecurityKey,
+            label: "phone".into(),
+        };
+        device.space.claim(&device.phone, request)
+    };
+    // The claim held, its label put in the clear before it is sent.
+    let sent = Step::proven(vos_homes::msg::Claim::ID);
+    world.kill(0xeb, sent, 1, Death::Before);
+    claim(&first).unwrap_err();
+    world.revive(0xeb);
+    let Device {
+        space,
+        phone,
+        directory,
+    } = first;
+    drop(space);
+    {
+        const CLAIM: &[u8] = b"c/claim";
+        let path = directory.path().join(vos_light::space::LIGHT);
+        let rows = vos_light::Store::open(&path, 1 << 20)
+            .unwrap()
+            .group_store();
+        let held = rows.get(CLAIM).unwrap().expect("a claim held");
+        // The claim's first field.
+        let (mut device, end) = NewDevice::decode(&held).unwrap();
+        assert_eq!(device.label.len(), SEALED_BYTES);
+        device.label = b"phone".to_vec();
+        let clear = [device.encode(), held[end..].to_vec()].concat();
+        rows.commit([(CLAIM.to_vec(), Some(clear))].into()).unwrap();
+    }
+    let first = opened(&world, phone, directory);
+    claim(&first).unwrap();
+    assert_eq!(first.stored(&world).0, [b"phone"]);
+    assert_eq!(first.labels(), named(&[None]));
+    let second = device(&world, 0xec);
+    let id = first.pair(&second);
+    let expected = named(&[None, Some("joiner")]);
+    assert_eq!(first.labels(), expected);
+    assert_eq!(second.labels(), expected);
+    first.space.remove(&first.phone, id).unwrap();
 }

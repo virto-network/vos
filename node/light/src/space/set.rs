@@ -16,8 +16,10 @@ use super::{
     AdminKey, Approval, Error, Host, Locked, Personal, Posted, Prompts, answered, failed, logged,
     store_failed, synced,
 };
+use crate::archive::Archive;
 use crate::group::{DeviceGroup, Evidence, GroupError, Listed, Prepared, Unplaced};
 use crate::job::{Post, post_settled};
+use crate::label;
 use crate::route::Purpose;
 
 /// The most signatures one admin call takes, each signed at the log's head
@@ -111,9 +113,10 @@ impl AdminOffer {
 }
 
 /// A device of the set, as a screen lists it: its id and label (its own text,
-/// which nothing vouches for), whether its admin is strong, its standing, its
-/// last call the agent took (0 before any, or before the agent was asked),
-/// whether it is removed, and whether it is this device.
+/// which nothing vouches for; `None` when this device cannot open it), whether
+/// its admin is strong, its standing, its last call the agent took (0 before
+/// any, or before the agent was asked), whether it is removed, and whether it
+/// is this device.
 ///
 /// Removed is once its removal matured, by the log this device verified: a
 /// removal still waiting its delay leaves it a device of the set, and is
@@ -121,7 +124,7 @@ impl AdminOffer {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Device {
     pub id: u32,
-    pub label: String,
+    pub label: Option<String>,
     pub strong: bool,
     pub standing: Standing,
     pub seen: u64,
@@ -147,12 +150,14 @@ impl Device {
         }
     }
 
-    /// One the log read does not show yet, as the agent answers it.
-    fn told(view: DeviceView) -> Self {
+    /// One the log read does not show yet, as the agent answers it, its
+    /// label opened with `archive`.
+    fn told(view: DeviceView, archive: &Archive) -> Self {
+        let keys = &view.device.keys;
         Self {
             id: view.id,
-            label: String::from_utf8_lossy(&view.device.keys.label).into_owned(),
-            strong: view.device.keys.class == AdminClass::Strong,
+            label: label::open(archive, &keys.sync, &keys.label),
+            strong: keys.class == AdminClass::Strong,
             standing: view.standing,
             seen: view.seen,
             removed: view.standing == Standing::Removed,
@@ -194,9 +199,10 @@ impl<H: Host> Personal<H> {
         self.say(&held);
         self.say_seen(views.iter().map(|view| (view.id, view.seen)).collect());
         let mut devices = self.devices()?;
+        let archive = held.archive()?;
         for view in views {
             if devices.iter().all(|device| device.id != view.id) {
-                devices.push(Device::told(view));
+                devices.push(Device::told(view, &archive));
             }
         }
         Ok(devices)
@@ -519,7 +525,7 @@ impl<H: Host> Personal<H> {
             if !offer.verifies(&identity, &view.device.keys.admin, &sync) {
                 return Err(Error::StaleOffer);
             }
-            String::from_utf8_lossy(&view.device.keys.label).into_owned()
+            label::open(&held.archive()?, &sync, &view.device.keys.label)
         };
         let approval = Approval {
             device: offer.device,

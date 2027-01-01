@@ -459,8 +459,9 @@ pub enum Other {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Newcomer {
     pub device: DeviceId,
-    /// What it calls itself: its own text, which nothing vouches for.
-    pub label: String,
+    /// What it calls itself: its own text, which nothing vouches for;
+    /// `None` when this device cannot open it.
+    pub label: Option<String>,
     /// When its probation ends, by the agent's time: `None` while a removal
     /// against it holds the probation.
     pub ends: Option<u64>,

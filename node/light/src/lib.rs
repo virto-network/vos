@@ -6,7 +6,8 @@
 //!   artifacts ([`release`]).
 //! - **Sync** ([`mod@sync`]): each local instance one merkle-crdt scope.
 //! - **The device group** ([`group`]): the user's devices as one MLS group,
-//!   and the key archive ([`archive`]).
+//!   and the key archive ([`archive`]), which seals each device's label
+//!   ([`label`]).
 //! - **Sealed sync** ([`sealed_sync`]): each scope's nodes sealed ([`sealed`])
 //!   and read at the personal agent, over the onion alone.
 //! - **The personal space's flows** ([`space`]) and **the background pass**
@@ -61,6 +62,7 @@ pub mod home;
 pub mod job;
 mod kernel;
 pub mod kit;
+pub mod label;
 mod light;
 pub mod memberships;
 pub mod pairing;

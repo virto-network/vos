@@ -204,6 +204,9 @@ pub struct State {
     /// Every dial and every request the world took, as it came, with the
     /// phone's tag and its connection's index: the flows' timings.
     pub log: Vec<Logged>,
+    /// Every call the world was sent, signed or proven, with the phone's
+    /// tag and the request's body: what a home is given to keep.
+    pub calls: Vec<(u8, Step, Vec<u8>)>,
     kills: HashMap<u8, Kill>,
     /// What each phone's death does as it comes ([`World::on_death`]).
     hooks: HashMap<u8, Hook>,
@@ -1294,6 +1297,10 @@ impl ssh::Connection for Connection {
             connection: self.index,
             step: Some(step),
         });
+        if step.writes() {
+            let call = (self.tag, step, body.to_vec());
+            self.world.state.lock().unwrap().calls.push(call);
+        }
         self.seen(|seen| seen.carried(kind, body));
         if matches!(fate, Fate::Answer | Fate::TakeAndDrop) {
             self.world.renew_if(self.tag, kind, body);

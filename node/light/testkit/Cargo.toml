@@ -36,6 +36,8 @@ russh = { version = "0.65", default-features = false, features = ["ring", "flate
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
 
 [dev-dependencies]
+# A store's rows, written by hand as another build left them.
+vmls = { workspace = true }
 vos-homes = { workspace = true }
 # The circuit isolation each dial is given.
 arti-client = { version = "=0.48.0", default-features = false }

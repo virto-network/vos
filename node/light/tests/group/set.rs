@@ -840,7 +840,7 @@ fn a_lone_delayed_admins_add_is_confirmed_by_each_replay() {
     let ends = Some(added.at + policy().probation_ms);
     let joined = Newcomer {
         device: 1,
-        label: String::from_utf8_lossy(&second.keys.label).into_owned(),
+        label: None,
         ends,
     };
     let now = home.now();

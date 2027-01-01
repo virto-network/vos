@@ -113,7 +113,8 @@ impl<H: Host> Personal<H> {
         // Every prompt that can refuse before the new kit is shown.
         let source = self.source(prompts, &mut held)?;
         let secret = secret(prompts, &source, &kept.home.handle)?;
-        let device = self.device(&mut held, prompts, &kept.home, &secret, &request.label)?;
+        let label = held.sealed_label(&request.label)?;
+        let device = self.device(&mut held, prompts, &kept.home, &secret, label)?;
         let kit = new_kit(prompts, request.kit, &kept, None)?;
         // The home, the agent and the restore are the device's in the
         // split's batch.

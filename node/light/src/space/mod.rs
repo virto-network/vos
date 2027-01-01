@@ -90,11 +90,12 @@ use vos_agent_abi::{Decode, Encode};
 use vos_credentials::wire::Onion;
 use vos_personal::wire::{KitKind, NewDevice};
 
+use crate::archive::Archive;
 use crate::group::{Alarm, DeviceGroup};
 use crate::home::Home;
 use crate::route::{OnionSet, Purpose};
 use crate::sealed_sync::SyncError;
-use crate::{Light, memberships, wire};
+use crate::{Light, label, memberships, wire};
 use link::{Agent, AgentLink, Signer};
 use state::State;
 use stop::{Stops, ended};
@@ -256,6 +257,29 @@ struct Locked {
     /// Whether the flow that holds the space was told to stop: every
     /// request and wait of its own looks here.
     stop: Stop,
+}
+
+impl Locked {
+    /// The key archive whose naming secret the space's labels are sealed
+    /// under: the group's, or the store's before it has one.
+    fn archive(&self) -> Result<Archive, Error> {
+        match &self.group {
+            Some(group) => Ok(group.archive().clone()),
+            None => self.light.store().archive().map_err(store_failed),
+        }
+    }
+
+    /// `label` of the device whose sync key is `sync`, sealed to the
+    /// devices of the space ([`mod@label`]).
+    fn sealed(&self, sync: &[u8; 32], label: &str) -> Result<Vec<u8>, Error> {
+        label::seal(&self.archive()?, sync, label)
+            .ok_or_else(|| failed("the operating system gives no randomness"))
+    }
+
+    /// This device's own label, sealed.
+    fn sealed_label(&self, label: &str) -> Result<Vec<u8>, Error> {
+        self.sealed(&self.light.sync_key().verifying_key().to_bytes(), label)
+    }
 }
 
 /// The space held by a flow, a pass or a read of its store: what it holds is
@@ -955,14 +979,16 @@ impl<H: Host> Personal<H> {
     }
 
     /// The device's keys at `home`: its sync key, its admin key (made now
-    /// unless kept), its "home" nullifier from `secret`, its label.
+    /// unless kept), its "home" nullifier from `secret`, and `label` as it
+    /// leaves the device: sealed for the agent ([`Locked::sealed_label`]), or
+    /// padded for the device that seals it ([`label::padded`]).
     fn device(
         &self,
         held: &mut Locked,
         prompts: &dyn Prompts,
         home: &Home,
         secret: &crate::DeviceSecret,
-        label: &str,
+        label: Vec<u8>,
     ) -> Result<NewDevice, Error> {
         let admin = match held.state.admin {
             Some(admin) => admin,
@@ -981,7 +1007,7 @@ impl<H: Host> Personal<H> {
                 verified_boot: admin.verified_boot,
             },
             nullifier: home.nullifier(secret),
-            label: label.as_bytes().to_vec(),
+            label,
         })
     }
 }

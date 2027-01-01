@@ -6,7 +6,7 @@ use vos_agent_abi::Encode;
 use vos_chip::context::Message;
 use vos_credential_book::wire::DeviceHandle;
 use vos_personal::msg;
-use vos_personal::wire::PersonalError;
+use vos_personal::wire::{NewDevice, PersonalError};
 use zeroize::Zeroizing;
 
 use super::link::{Signer, Unsent};
@@ -17,6 +17,7 @@ use super::{
     failed,
 };
 use crate::group::{Adds, Course, DeviceGroup, Prepared};
+use crate::label;
 use crate::memberships;
 use crate::pairing::{Code, Hello, Joined, Joiner, Offer, Opened, Opener};
 use crate::route::Purpose;
@@ -302,6 +303,12 @@ impl<H: Host> Personal<H> {
                         return Err(Error::Undecided);
                     }
                     let now = self.host.now();
+                    let label =
+                        held.sealed(&heard.device.sync, &label::text(&heard.device.label))?;
+                    let device = NewDevice {
+                        label,
+                        ..heard.device.clone()
+                    };
                     let group = held.group.as_mut().ok_or(Error::NoSpace)?;
                     // Nothing is handed over for an add the agent would not
                     // take.
@@ -313,7 +320,7 @@ impl<H: Host> Personal<H> {
                     // device's reads that.
                     let owed = memberships::owed(&memberships::plan(&offer.memberships, &heard));
                     let (made, pairing) = group
-                        .pair(heard.device.clone(), heard.key_package.clone(), now, owed)
+                        .pair(device, heard.key_package.clone(), now, owed)
                         .map_err(failed)?;
                     let made = prepared.insert(made);
                     // The admin key approves the add before the group's keys
@@ -557,6 +564,9 @@ impl<H: Host> Personal<H> {
                         self.forget(held)?;
                         self.keep_admin(held, admin)?;
                     }
+                    // In the clear over the channel, at one size: the opener
+                    // seals it, with the secret the handover brings here.
+                    let label = label::padded(label).to_vec();
                     let device = self.device(held, prompts, &offer.home, &secret, label)?;
                     let key_package =
                         DeviceGroup::key_package(held.light.store(), &device, self.host.now())
