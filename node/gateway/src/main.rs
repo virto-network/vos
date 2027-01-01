@@ -74,6 +74,9 @@ fn run(cli: Cli) -> Result<(), String> {
                 .await?;
                 println!("onion {}", served.hosted.address);
                 println!("onion key {}", hex::encode(served.hosted.key));
+                if let Some(key) = vos_gateway::ssh::public_host_key(&config)? {
+                    println!("ssh host key {}", hex::encode(key));
+                }
                 Some(served)
             }
             None => None,

@@ -3,7 +3,7 @@ name = "vos-keeper"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "The home's keeper (`light-node.md` §3.3): under an operator key, it makes the pool's personal agents (each created, `Personal` installed, the home's agent granted its role `homes`), stocks them at `Homes`, tops the pool up, and upgrades `Personal` across the pool in batches, stopping at the first refusal."
+description = "The home's keeper (`light-node.md` §3.3): under an operator key, it founds the home from its file, makes the pool's personal agents (each created, `Personal` installed, the home's agent granted its role `homes`), stocks them at `Homes`, tops the pool up, and upgrades `Personal` across the pool in batches, stopping at the first refusal."
 publish = false
 
 [package.metadata.vos]
@@ -14,10 +14,19 @@ name = "vos-keeper"
 path = "src/main.rs"
 
 [dependencies]
+vos-credentials = { workspace = true }
 vos-homes = { workspace = true }
+vos-personal = { workspace = true }
+# The home's code, which an app ships.
+vos-light = { workspace = true }
 clap = { version = "4", features = ["derive"] }
 ed25519-dalek = "3"
 hex = "0.4"
+# The space's handle.
+getrandom = "0.2"
+# The home's file.
+serde = { workspace = true }
+toml = "1"
 # The operator's signed commands and the keeper's calls at `Homes`, each
 # node's API over its socket or a loopback gateway.
 vos-node = { path = "../../node/host" }

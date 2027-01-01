@@ -231,7 +231,7 @@ pub(crate) fn joined(onions: &[Onion], beside: &[Onion]) -> Vec<Onion> {
 
 /// A registrar's onion set is usable: 1 to
 /// [`MAX_ONIONS`](vos_credentials::wire::MAX_ONIONS) onions, no key twice.
-fn usable_onions(onions: &[Onion]) -> bool {
+pub(crate) fn usable_onions(onions: &[Onion]) -> bool {
     let repeated = onions
         .iter()
         .enumerate()

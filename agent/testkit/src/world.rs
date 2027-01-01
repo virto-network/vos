@@ -32,7 +32,7 @@ use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session};
 use vos_agent_abi::message::Body;
 use vos_agent_abi::records::Derivation;
 use vos_agent_abi::result::{Outcome, Outgoing, Run, Step};
-use vos_agent_abi::schema::CredentialGuard;
+use vos_agent_abi::schema::{CredentialGuard, Schema};
 use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
 use vos_pvm_compiler::Derived;
 use vos_wire::batch::{Admin, CredentialedInput, Input, Message, Query, Request, Work};
@@ -134,6 +134,12 @@ impl World {
         method(program, name)
     }
 
+    /// The schema of the chip at `agent`'s `instance`, if one is installed.
+    pub fn schema(&self, agent: AgentId, instance: InstanceId) -> Option<Schema> {
+        let (program, _) = self.agents.get(&agent)?.installed.get(&instance)?;
+        Some(schema(program))
+    }
+
     /// The guard of the proven method `method` of the chip at `agent`'s
     /// `instance`; `None` for any other method.
     pub fn guard(
@@ -142,8 +148,7 @@ impl World {
         instance: InstanceId,
         method: MethodId,
     ) -> Option<CredentialGuard> {
-        let (program, _) = self.agents[&agent].installed.get(&instance)?;
-        schema(program)
+        self.schema(agent, instance)?
             .method(method)?
             .credential
             .as_deref()

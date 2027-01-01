@@ -26,13 +26,15 @@ use vos_credentials::wire::Onion;
 use vos_personal::msg as personal;
 
 use crate::held::Held;
-use crate::spaces::{CREDENTIALS, HOMES, Space, Spaces};
+use crate::operator::packages;
+use crate::spaces::{CREDENTIALS, HOMES, OPENING, Space, Spaces};
 pub use crate::ssh::Seen;
 use crate::ssh::{self, Served};
+use vos_keeper::{Change, Founding, Keeper};
 use vos_light::release::{Package, Release};
 use vos_light::space::KnownHome;
 use vos_light::tor::{Circuit, Dial, Dialing, Stream, Target, onion_address};
-use vos_personal::wire::Policy;
+use vos_personal::wire::{PERSONAL, Policy};
 use vos_wire::credentials::RootEntry;
 use vos_wire::ingress::{self, AgentInfo, Credentialed, QueryCall, Response};
 use vos_wire::peer::CreationRecord;
@@ -509,14 +511,82 @@ impl World {
     }
 
     /// A home-only space whose handle is `handle`: its agent holding the
-    /// credential chip and `Homes`, and a pool of `pool` personal agents.
+    /// credential chip and `Homes`, and a pool of `pool` personal agents,
+    /// founded as an operator founds one ([`World::keeper`]).
     pub fn home(&self, handle: [u8; 32], onion: u8, pool: usize) -> u32 {
-        let agent = self.space(handle, onion);
-        let mut state = self.state.lock().unwrap();
-        let pool: Vec<_> = (0..pool).map(|_| Self::agent(&mut state)).collect();
-        let policy = state.policy.unwrap_or_else(policy);
-        state.spaces.home(agent, policy, &pool);
+        let agent = self.home_agent(handle);
+        let founding = self.founding(handle, onion, pool as u32);
+        self.keeper(agent)
+            .found(&founding, packages(), Change::Nothing, &mut |_| {})
+            .expect("the home founded");
         agent
+    }
+
+    /// An agent of a new space, no chip in it, for a home whose handle is
+    /// to be `handle`.
+    pub fn home_agent(&self, handle: [u8; 32]) -> u32 {
+        let mut state = self.state.lock().unwrap();
+        let (agent, identity) = Self::agent(&mut state);
+        state.spaces.made(agent, identity);
+        let space = [handle[0] ^ 0x55; 32];
+        state.spaces.of(
+            agent,
+            Space {
+                space,
+                handle,
+                identity,
+            },
+        );
+        agent
+    }
+
+    /// What [`World::home`] founds: a home of the world's policy.
+    pub fn founding(&self, handle: [u8; 32], onion: u8, pool: u32) -> Founding {
+        Founding {
+            credentials: CREDENTIALS,
+            handle: Some(handle),
+            onions: vec![self.onion(onion)],
+            opening: OPENING,
+            policy: self.state.lock().unwrap().policy.unwrap_or_else(policy),
+            pool,
+        }
+    }
+
+    /// The keeper of the home at `agent`, its nodes this world.
+    pub fn keeper(&self, agent: u32) -> Keeper<&World> {
+        let home = vos_keeper::Home {
+            agent: AgentId(agent),
+            homes: HOMES,
+            personal: PERSONAL,
+        };
+        Keeper::over(self, home, vec![1])
+    }
+
+    /// A new agent of no space: its id.
+    pub(crate) fn create_agent(&self) -> u32 {
+        let mut state = self.state.lock().unwrap();
+        let (agent, identity) = Self::agent(&mut state);
+        state.spaces.made(agent, identity);
+        agent
+    }
+
+    /// `agent` as its record and its space give it.
+    pub(crate) fn created(&self, agent: u32) -> Option<vos_keeper::Agent> {
+        let state = self.state.lock().unwrap();
+        let record = state.records.get(&agent)?;
+        Some(vos_keeper::Agent {
+            identity: vos_pvm::precompile::blake2b_256(&record.encode()),
+            space: state.spaces.space_id(agent),
+            replicas: record.replicas.clone(),
+        })
+    }
+
+    /// `operate` on the spaces' agents, at the world's time.
+    pub(crate) fn operated<T>(&self, operate: impl FnOnce(&mut Spaces) -> T) -> T {
+        let mut state = self.state.lock().unwrap();
+        let agents = &mut state.spaces.agents;
+        agents.now = agents.now.max(self.now());
+        operate(&mut state.spaces)
     }
 
     /// The home at `agent`, as a claim names it.

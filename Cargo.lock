@@ -8776,10 +8776,16 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "ed25519-dalek",
+ "getrandom 0.2.17",
  "hex",
+ "serde",
+ "toml 1.2.3+spec-1.1.0",
  "vos-agent-abi",
+ "vos-credentials",
  "vos-homes",
+ "vos-light",
  "vos-node",
+ "vos-personal",
  "vos-wire",
 ]
 
@@ -8895,6 +8901,7 @@ dependencies = [
  "vos-chip",
  "vos-credentials",
  "vos-homes",
+ "vos-keeper",
  "vos-light",
  "vos-personal",
  "vos-pvm",

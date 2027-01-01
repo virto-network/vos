@@ -18,6 +18,7 @@
 //! [`Host`]: vos_light::space::Host
 
 mod held;
+mod operator;
 mod phone;
 mod reach;
 pub mod spaces;
@@ -25,6 +26,7 @@ pub mod ssh;
 pub mod world;
 
 pub use held::Held;
+pub use operator::packages;
 pub use phone::{Asked, Phone, Prompt, hmac};
 pub use reach::Reach;
 pub use world::{

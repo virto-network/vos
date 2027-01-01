@@ -5,34 +5,37 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use ed25519_dalek::SigningKey;
 use vos_agent_abi::ids::{AgentId, InstanceId};
-use vos_keeper::{Home, Keeper};
-use vos_node::client::{self, Client, Operator, Target};
+use vos_keeper::config::{HomeFile, key_file};
+use vos_keeper::{Change, Home, Keeper, KeeperError, Live, Step};
+use vos_node::client::Target;
 use vos_node::tls::Trust;
+use vos_personal::wire::PERSONAL;
 
 #[derive(Parser)]
-#[command(about = "Keep a home's pool of personal agents")]
+#[command(about = "Found a home, and keep its pool of personal agents")]
 struct Args {
+    /// The home's file, which names the key, the nodes, the home and the
+    /// replicas: for `found`, and for the other commands in place of the
+    /// options below.
+    #[arg(long, conflicts_with_all = ["key", "nodes", "home"])]
+    config: Option<PathBuf>,
     /// The operator key's file: its 32-byte seed in hex, as a node's
     /// `operator.key`.
-    #[arg(long)]
-    key: PathBuf,
+    #[arg(long, required_unless_present = "config")]
+    key: Option<PathBuf>,
     /// Each node of the home, by number from 1: its API's socket
     /// (`unix:<path>`) or a loopback gateway's `http://` address.
-    #[arg(long = "node", required = true)]
+    #[arg(long = "node", required_unless_present = "config")]
     nodes: Vec<String>,
     /// The home's agent, which holds `Homes` and the credential chip.
-    #[arg(long)]
-    home: u32,
+    #[arg(long, required_unless_present = "config")]
+    home: Option<u32>,
     /// `Homes`' instance there.
-    #[arg(long, default_value_t = 3)]
+    #[arg(long, default_value_t = 3, conflicts_with = "config")]
     homes: u32,
-    /// `Personal`'s instance in each pool agent.
-    #[arg(long, default_value_t = 1)]
-    personal: u32,
     /// The nodes each new agent is replicated on.
-    #[arg(long, value_delimiter = ',', default_values_t = [1, 2, 3])]
+    #[arg(long, value_delimiter = ',', default_values_t = [1, 2, 3], conflicts_with = "config")]
     replicas: Vec<u8>,
     #[command(subcommand)]
     command: Command,
@@ -40,6 +43,23 @@ struct Args {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Found the home its file states, or finish founding it: what is there
+    /// is left as it is, and what differs is said. Prints the home's code,
+    /// for an app to ship. Fails if the home is not as the file says at the
+    /// end.
+    Found {
+        /// Write nothing: say what differs and what is missing.
+        #[arg(long, conflicts_with = "change")]
+        check: bool,
+        /// Set the claims' terms, the onions and the policy to the file's
+        /// where they differ, the policy for the claims to come; open claims
+        /// that are closed.
+        #[arg(long)]
+        change: bool,
+        /// Change the onions even to a set that keeps none of the home's.
+        #[arg(long, requires = "change")]
+        replace_every_onion: bool,
+    },
     /// Make and stock agents until the pool holds `to`.
     TopUp {
         #[arg(long)]
@@ -71,40 +91,91 @@ enum Command {
     Tally,
 }
 
+/// The keeper the options name, without a file.
 fn keeper(args: &Args) -> Result<Keeper, String> {
-    let text = std::fs::read_to_string(&args.key)
-        .map_err(|error| format!("{}: {error}", args.key.display()))?;
-    let seed: [u8; 32] = hex::decode(text.trim())
-        .ok()
-        .and_then(|bytes| bytes.try_into().ok())
-        .ok_or("the key is not 32 bytes of hex")?;
-    let key = SigningKey::from_bytes(&seed);
-    let mut operators = Vec::new();
-    let mut routes = std::collections::HashMap::new();
-    let mut first = None;
-    for url in &args.nodes {
-        let target = Target::new(url, Trust::Loopback).map_err(|error| error.to_string())?;
-        let node = client::node_id(&target).map_err(|error| format!("{url}: {error}"))?;
-        operators.push(Operator::signing(&target, key.clone(), node));
-        routes.insert(node.0, target.clone());
-        first.get_or_insert(target);
-    }
-    let first = first.ok_or("no node")?;
-    let caller = Client::new(&first, key).with_routes(routes);
-    let home = Home {
-        agent: AgentId(args.home),
-        homes: InstanceId(args.homes),
-        personal: InstanceId(args.personal),
+    let (Some(key), Some(home)) = (&args.key, args.home) else {
+        return Err("--config, or --key, --node and --home".into());
     };
-    Ok(Keeper::new(operators, caller, home, args.replicas.clone()))
+    let targets = args
+        .nodes
+        .iter()
+        .map(|url| Target::new(url, Trust::Loopback).map_err(|error| error.to_string()))
+        .collect::<Result<Vec<_>, _>>()?;
+    let live = Live::connect(&targets, key_file(key)?).map_err(|error| error.to_string())?;
+    let home = Home {
+        agent: AgentId(home),
+        homes: InstanceId(args.homes),
+        personal: PERSONAL,
+    };
+    Ok(Keeper::over(live, home, args.replicas.clone()))
+}
+
+/// Found the home of `file`, or only compare the two with no `change` given:
+/// its code on the standard output, each step on the error's. An error if
+/// the home is not as the file says at the end.
+fn found(file: &HomeFile, change: Option<Change>) -> Result<(), String> {
+    let (keeper, founding) = (file.keeper()?, file.founding());
+    let mut open = false;
+    let mut report = |step: Step| {
+        open |= step.is_open();
+        eprintln!("{step}");
+    };
+    let home = match change {
+        None => keeper.check(&founding, &mut report),
+        Some(change) => keeper
+            .found(&founding, &file.packages()?, change, &mut report)
+            .map(Some),
+    };
+    let home = home.map_err(|error| match &error {
+        KeeperError::Unfinished { agents, .. } => {
+            let ids: Vec<String> = agents.iter().map(|agent| agent.0.to_string()).collect();
+            format!(
+                "{error}\nfinish them (`vos-keeper --config … finish --elf \
+                 …/vos-personal.elf {}`), then found again",
+                ids.join(" ")
+            )
+        }
+        _ => error.to_string(),
+    })?;
+    if let Some(home) = home {
+        println!("{}", home.code().map_err(|error| error.to_string())?);
+    }
+    if open {
+        return Err(
+            "the home is not as its file says: `found` does what a founding cut short left \
+             missing, `found --change` also sets what may change"
+                .into(),
+        );
+    }
+    Ok(())
 }
 
 fn run(args: Args) -> Result<(), String> {
-    let keeper = keeper(&args)?;
+    let file = args.config.as_deref().map(HomeFile::read).transpose()?;
+    if let Command::Found {
+        check,
+        change,
+        replace_every_onion,
+    } = args.command
+    {
+        let file = file.ok_or("`found` takes the home's file: --config")?;
+        let change = match (check, change, replace_every_onion) {
+            (true, ..) => None,
+            (_, false, _) => Some(Change::Nothing),
+            (_, true, false) => Some(Change::Asked),
+            (_, true, true) => Some(Change::EveryOnion),
+        };
+        return found(&file, change);
+    }
+    let keeper = match &file {
+        Some(file) => file.keeper()?,
+        None => keeper(&args)?,
+    };
     let read = |path: &PathBuf| {
         std::fs::read(path).map_err(|error| format!("{}: {error}", path.display()))
     };
     match &args.command {
+        Command::Found { .. } => unreachable!("returned above"),
         Command::TopUp { to, elf, batch } => {
             let pooled = keeper
                 .top_up(*to, &read(elf)?, *batch)

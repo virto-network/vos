@@ -258,12 +258,7 @@ pub fn serve(
     app: &dyn App,
     listener: impl s4_server::Listener + 'static,
 ) -> Result<tokio::task::JoinHandle<()>, String> {
-    let path = config
-        .ssh_host_key
-        .clone()
-        .ok_or("an SSH port needs ssh_host_key")?;
-    let host_key = s4_server::load_or_create_host_key(&path)
-        .map_err(|error| format!("{}: {error}", path.display()))?;
+    let host_key = host_key(config)?;
     let mark = port.mark;
     let server = server(host_key, gateway, port, app);
     Ok(tokio::spawn(async move {
@@ -271,6 +266,22 @@ pub fn serve(
             tracing::warn!(%error, ?mark, "an SSH port ended");
         }
     }))
+}
+
+/// The SSH host key the file names, made if missing.
+fn host_key(config: &crate::config::Config) -> Result<russh::keys::PrivateKey, String> {
+    let path = config
+        .ssh_host_key
+        .as_ref()
+        .ok_or("an SSH port needs ssh_host_key")?;
+    s4_server::load_or_create_host_key(path).map_err(|error| format!("{}: {error}", path.display()))
+}
+
+/// The public half of the SSH host key the file names, as an onion set
+/// lists it: `None` for a key of another kind than ed25519.
+pub fn public_host_key(config: &crate::config::Config) -> Result<Option<[u8; 32]>, String> {
+    let key = host_key(config)?;
+    Ok(key.public_key().key_data().ed25519().map(|key| key.0))
 }
 
 /// Whether a frame of `kind` with a body of `body` bytes is a proven

@@ -34,7 +34,9 @@ own handlers, and reached by messages (`call`, `send`, `request`).
 - [`proof/README.md`](proof/README.md): the proving stack: its formats,
   how a kernel's segments are proved and verified, its pins and licences.
 - [`docs/operations.md`](docs/operations.md): operating a space's nodes,
-  its anchors and its onion service.
+  its anchors and its onion service;
+  [`docs/founding-a-home.md`](docs/founding-a-home.md): founding a home
+  people's devices sync through, and keeping it.
 - The security notes: [`node/SECURITY.md`](node/SECURITY.md) (the
   credential surface), [`proof/SECURITY.md`](proof/SECURITY.md)
   (what a verified proof proves) and
@@ -118,7 +120,8 @@ proposals live in the project's issues.
   its builder's side), `jam-dev` (a PolkaJam testnet's driver), `kreivo`
   (a client of Kreivo's spaces pallet, its mock and the conformance
   vectors), `scale` (the scale test's harness) and `keeper` (an operator's
-  tool topping up a home's pool).
+  tool founding a home and topping up its pool: [the
+  guide](docs/founding-a-home.md)).
 
 ## Build and test
 
