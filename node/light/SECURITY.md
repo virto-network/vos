@@ -51,8 +51,11 @@ ABI and every freed heap block are searched for the secret by its
   process killed at any step leaves the device before the change or
   after it. A row that does not decode is the personal space in need of
   repair, never a default. A store is the device's once its first batch
-  marks it so: a leave makes the next store and marks it, and an open
-  takes the newest marked store and deletes a newer one cut short.
+  marks it so: a space let go (a leave, a move home, `forget`)
+  makes the next store and marks it, and an open takes the newest marked
+  store and deletes the others, so the keys let go are deleted then at the
+  latest. Deleted files are not overwritten: what the disk keeps of them is
+  only as safe as the device's own encryption makes it.
 - **A local call is a merge handler's operation:** the merge entry runs
   `#[msg(merge)]` handlers alone, writing their merge fields alone and
   reading no row, and records nothing for a handler that fails. A peer's

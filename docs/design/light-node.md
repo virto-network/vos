@@ -1231,15 +1231,15 @@ own ghost, which never confirms and so blocks nothing (A13).
 the user wants out, B16): devices are full replicas, so nothing is lost
 but the agent. As built (the facility's `move_home`; tested in its
 `tests/personal.rs` and `crashes.rs`), nothing is carried:
-- The mover checks the new home has an agent to give (`pooled`), leaves
-  its personal space with no call to the old home (`Space::leave`, §7.3:
-  a new store, new sync and admin keys), and claims at the new home as a
+- The mover checks the new home has an agent to give (`pooled`), lets go of
+  its personal space with no call to the old home (as `forget` does, §7.3: a
+  new store, new sync and admin keys), and claims at the new home as a
   first claim does: its open claim, a new kit split at the new agent, its
   own group. Each other device leaves and pairs again by QR, keeping its
   handles in other spaces, and writes its book rows again. It leaves
-  through the old home: one whose old home no longer answers, and the last
-  one in the set there, stay in the old space, since a device in a set
-  joins no other (§7.3).
+  through the old home, since a device in a set joins no other; one whose
+  old home no longer answers, and the last one in the set there, forget the
+  space instead (below).
 - **Valid only while** the personal space holds the two books, which
   every device writes again; the scopes' history stays at the old home.
 - An interrupted move is called again: killed before its leave, it leaves
@@ -1256,6 +1256,39 @@ but the agent. As built (the facility's `move_home`; tested in its
   device that missed the move reads on at the old home with no notice
   until paired again; the old home's `Homes` keeps the moved devices'
   nullifiers until its lease lapses.
+
+**Forgetting a space** (`Personal::forget`; tested in
+`node/light/testkit/tests/space.rs`): a device gives up what it holds with no
+call to the home, whatever it holds, so no state keeps it from another space.
+It asks the person once, with what is lost (`Personal::forget_case`), and
+neither the admin key nor the kit: neither proves anything to a home that is
+not asked. The device keeps its secret source, its label and the
+confirmations it owes in other spaces, and nothing else.
+
+| the device | what stays at the home |
+|---|---|
+| the set's only one, its lease running or lapsed | the whole space, which only the kit brings back, to this device or another; with no kit it is lost |
+| its home does not answer | the space, which the other devices keep; they list this one until one removes it |
+| paired, never read as added | nothing; or, its add taken, a device nobody holds, which another removes |
+| a claim never confirmed | nothing but the open claim's enrollment, the kit written down void; or, the claim taken and its answer lost, a space that kit restores |
+| a restore open | the restore, which matures unless a device of the set answers: the set is then this device alone, which nobody holds, and the new kit restores the space |
+| removed, or its removal pending | nothing of it once the removal is carried |
+| another in the set, or stuck | the device, listed until another removes it: `leave` takes it out first, and is the better way |
+
+- **The home holds the device's nullifier** still, for the agent forgotten: a
+  claim there is refused before its kit is shown (`HoldsAgentThere`), until
+  the device's removal there frees it. A restore by the kit is not. The device
+  may pair into another set at that home, whose agent cannot record its
+  nullifier: the set's other devices renew the lease, and this one cannot.
+- **Starting over** (`Personal::start_over`) forgets, and replaces the
+  secret source: the device is a new one at every home, and claims again at
+  the same one. That home keeps the old agent, its log and ciphertext, its
+  kit's entries and its nullifier, out of its pool for good, and the old
+  enrollment counts against its period's cap of open claims beside the new one. It is
+  refused while the device owes a confirmation in another space (`Owes`),
+  which the old source alone makes.
+- No agent ends at its home by either: nothing there is deleted, and a lone
+  device's `leave` is refused (`Alone`).
 
 ### 3.10 What the operators see
 
@@ -2034,15 +2067,17 @@ builds nothing of VOS.
 - **The screens:** one activity of plain views, each operation off the main
   thread; a release build keeps them from capture [E38]. "Backup paused" is
   Tor's bootstrap refusal.
-- **Leaving** (`vos_light::space`): a device gives up its personal space
-  with no call to its agent: a new light store under the next generation's
+- **Leaving and forgetting** (`vos_light::space`): a device gives up its
+  personal space by a new light store under the next generation's
   directory (`light.<n>`, made under `light.<n>.partial`), keeping the
-  secret source and label; the old one is deleted after or at the next
-  open. The leave flow [E34]: one confirm, one biometric, the removal
+  secret source, its label and the confirmations it owes elsewhere; the old
+  one is deleted after or at the next open. `forget` does that alone, in any
+  state, and `start_over` replaces the secret source too (§3.9). The leave flow [E34]: one confirm, one biometric, the removal
   posted, the log read through to `Out`, the store made anew
   (`Event::Left`); a leave cut short is finished by the next pass
   (`State.leaving`). A device in a personal space joins no other: the
-  pairing is refused before anything is asked, and the device leaves first.
+  pairing is refused before anything is asked, and the device leaves or
+  forgets first.
   One paired and not yet read as added asks its agent first, and joins
   another only if the agent holds no device of its key. Out of its set it pairs as a fresh install, what it kept forgotten once
   its user answered the last prompt. A store of an
