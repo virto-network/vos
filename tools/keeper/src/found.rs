@@ -1,12 +1,12 @@
 //! A home founded: the credential chip and `Homes` installed at its agent,
 //! the space's handle and onions set, the policy configured, the pool
 //! stocked, and the claims opened once all of it is there. Each step is
-//! taken only where the home lacks it, so the same founding may run again:
-//! after one cut short, or to compare a home with its file.
+//! taken only where the home lacks it, so a founding cut short is finished
+//! by another, and one of a whole home writes nothing it is not asked to.
 
 use std::fmt;
 
-use vos_agent_abi::ids::InstanceId;
+use vos_agent_abi::ids::{AgentId, InstanceId};
 use vos_agent_abi::{Decode, Encode, SpaceId};
 use vos_credentials::wire::{CredentialError, MAX_DIFFICULTY, MAX_ONIONS, Onion, Open, REGISTRAR};
 use vos_homes::wire::{HomesError, Terms};
@@ -16,12 +16,7 @@ use vos_wire::ingress::Install;
 
 use crate::config::{Span, policy_differences};
 use crate::nodes::Agent;
-use crate::{Keeper, KeeperError, Nodes, Outcome, decoded, unprivileged};
-
-/// The role byte of the operator key at the home's agent, for the credential
-/// chip's `registrar` and for `Homes`' `operator`: an agent grants a caller
-/// one byte.
-const OPERATOR_ROLE: u8 = 1;
+use crate::{Keeper, KeeperError, Nodes, OPERATOR_ROLE, Outcome, decoded, unprivileged};
 
 /// Agents made at once as the pool is filled.
 const AT_ONCE: usize = 16;
@@ -79,8 +74,21 @@ pub enum Step {
     Done(String),
     /// There already, as the founding wants it.
     Found(String),
-    /// There, other than the founding wants it, and left so.
+    /// There already and otherwise than the founding wants it: left so.
     Differs(String),
+    /// Not there, and left so.
+    Missing(String),
+    /// A role given the operator key.
+    Granted(String),
+    /// What an operator is to know, nothing of it amiss.
+    Note(String),
+}
+
+impl Step {
+    /// Whether it leaves the home other than its file says.
+    pub fn is_open(&self) -> bool {
+        matches!(self, Step::Differs(_) | Step::Missing(_))
+    }
 }
 
 impl fmt::Display for Step {
@@ -89,9 +97,23 @@ impl fmt::Display for Step {
             Step::Done(what) => ("done", what),
             Step::Found(what) => ("found", what),
             Step::Differs(what) => ("differs", what),
+            Step::Missing(what) => ("missing", what),
+            Step::Granted(what) => ("granted", what),
+            Step::Note(what) => ("note", what),
         };
         write!(f, "{mark}: {what}")
     }
+}
+
+/// What a founding may change of what the home holds already.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Change {
+    Nothing,
+    /// The claims' terms, the policy, and the onions, one of the home's at
+    /// least kept.
+    Asked,
+    /// The same, and the onions to a set that keeps none of the home's.
+    EveryOnion,
 }
 
 /// The home as its chips hold it; nothing where one is not installed.
@@ -103,37 +125,119 @@ struct Held {
     onions: Vec<Onion>,
     opening: Option<Opening>,
     terms: Option<Terms>,
-    /// A member was enrolled, or an agent claimed.
-    used: bool,
+}
+
+impl Held {
+    /// Whether every step before the pool's was taken: what tells a home
+    /// founded from one a founding was cut short at.
+    fn whole(&self) -> bool {
+        self.credentials
+            && self.homes
+            && self.handle.is_some()
+            && !self.onions.is_empty()
+            && self.terms.is_some()
+    }
+}
+
+/// One founding as it runs, or one check.
+struct Run<'a, N> {
+    keeper: &'a Keeper<N>,
+    founding: &'a Founding,
+    /// None, and nothing is written.
+    packages: Option<&'a Packages>,
+    change: Change,
+    held: Held,
+    /// The home was whole before the run.
+    whole: bool,
+    /// The run granted the operator key its role.
+    granted: bool,
+    /// A chip took the operator key's role.
+    taken: bool,
+    report: &'a mut dyn FnMut(Step),
 }
 
 impl<N: Nodes> Keeper<N> {
     /// Found the home as `founding` states it, from `packages`, at its agent
-    /// (made before, in a founded space). What the home holds already is
-    /// left as it is; where that differs from `founding`, the claims' terms,
-    /// the onions and the policy are set anew if `change` says so, the
-    /// policy for the claims to come. `report` is given each step as it is
-    /// taken: the home, as a device is told of it.
+    /// (made before, in a founded space), or finish founding it. What the
+    /// home holds already is left as it is; where that differs from
+    /// `founding`, `change` says what is set anew, the policy for the claims
+    /// to come. `report` is given each step as it is taken: the home, as a
+    /// device is told of it.
+    ///
+    /// With [`Change::Nothing`], a home whole already is written nothing:
+    /// its pool is [`Keeper::top_up`]'s to fill, and claims that are closed
+    /// stay so.
+    ///
+    /// The operator key is granted its role ([`OPERATOR_ROLE`]) when a write
+    /// is refused for want of it.
     ///
     /// Refused with nothing written: terms no chip takes, an agent of no
     /// space, another handle than the one the home holds, an instance
-    /// another chip holds.
+    /// another chip holds, other instances than the home's, an onion set
+    /// `change` does not allow.
     pub fn found(
         &self,
         founding: &Founding,
         packages: &Packages,
-        change: bool,
+        change: Change,
         report: &mut dyn FnMut(Step),
     ) -> Result<KnownHome, KeeperError> {
+        let known = self.run(founding, Some(packages), change, report)?;
+        Ok(known.expect("a home founded"))
+    }
+
+    /// Compare the home with `founding`, writing nothing: `report` is given
+    /// what is there, what differs and what is missing. The home, once it
+    /// has a handle and onions.
+    pub fn check(
+        &self,
+        founding: &Founding,
+        report: &mut dyn FnMut(Step),
+    ) -> Result<Option<KnownHome>, KeeperError> {
+        self.run(founding, None, Change::Nothing, report)
+    }
+
+    fn run(
+        &self,
+        founding: &Founding,
+        packages: Option<&Packages>,
+        change: Change,
+        report: &mut dyn FnMut(Step),
+    ) -> Result<Option<KnownHome>, KeeperError> {
         let agent = self.checked(founding)?;
         let held = self.held(founding)?;
-        self.install_missing(founding, &held, packages, report)?;
-        let handle = self.handle(founding, &held, report)?;
-        let onions = self.onions(founding, &held, change, report)?;
-        self.terms(founding, &held, change, report)?;
-        self.pool(founding, &packages.personal, report)?;
-        self.opening(founding, &held, change, report)?;
-        Ok(KnownHome {
+        if change == Change::Asked
+            && !held.onions.is_empty()
+            && !shared(&held.onions, &founding.onions)
+        {
+            return Err(KeeperError::Home(
+                "the file keeps none of the home's onions: an app with the home's code and a \
+                 device that has not read the new set would reach it no more \
+                 (`--change --replace-every-onion` sets it all the same)"
+                    .into(),
+            ));
+        }
+        let mut run = Run {
+            keeper: self,
+            founding,
+            packages,
+            change,
+            whole: held.whole(),
+            held,
+            granted: false,
+            taken: false,
+            report,
+        };
+        run.chips()?;
+        let handle = run.handle()?;
+        let onions = run.onions()?;
+        run.terms()?;
+        run.pool()?;
+        run.opening()?;
+        let Some(handle) = handle.filter(|_| !onions.is_empty()) else {
+            return Ok(None);
+        };
+        Ok(Some(KnownHome {
             home: vos_light::home::Home {
                 space: agent.space.0,
                 handle,
@@ -143,7 +247,7 @@ impl<N: Nodes> Keeper<N> {
                 credentials: founding.credentials,
             },
             onions,
-        })
+        }))
     }
 
     /// The home's agent, once `founding` holds nothing its chips refuse.
@@ -152,12 +256,7 @@ impl<N: Nodes> Keeper<N> {
         if founding.credentials == self.home.homes {
             return refused("the credential chip and `Homes` are named one instance".into());
         }
-        if self.home.personal != PERSONAL {
-            return refused(format!(
-                "`Personal` at instance {}: devices look for it at {}",
-                self.home.personal.0, PERSONAL.0
-            ));
-        }
+        self.personal(self.home.personal)?;
         if founding.handle == Some([0; 32]) {
             return refused("a handle of zeros is none".into());
         }
@@ -205,7 +304,6 @@ impl<N: Nodes> Keeper<N> {
                     cap: open.cap,
                     period_ms: open.period_ms,
                 });
-            held.used = self.credential::<u64>(at, "count")? > 0;
         }
         let stock = vos_light::method_id("stock");
         let homes = |schema: &vos_agent_abi::schema::Schema| {
@@ -213,9 +311,7 @@ impl<N: Nodes> Keeper<N> {
         };
         if self.installed(self.home.homes, "`Homes`", homes)? {
             held.homes = true;
-            held.terms = self.query("configured", ())?;
-            let counts = self.tally()?;
-            held.used |= counts.claimed + counts.assigned > 0;
+            held.terms = self.configured()?;
         }
         if let (Some(held), Some(wanted)) = (held.handle, founding.handle)
             && held != wanted
@@ -225,13 +321,22 @@ impl<N: Nodes> Keeper<N> {
                 hex::encode(held)
             )));
         }
-        if let Some(terms) = held.terms
-            && terms.instance != PERSONAL.0
-        {
+        // A founding installs the credential chip, then `Homes`, and sets
+        // the handle after both.
+        let agent = self.home.agent.0;
+        if held.handle.is_some() && !held.homes {
             return Err(KeeperError::Home(format!(
-                "`Homes` is configured with `Personal` at instance {}, where its pool holds it: \
-                 devices look for it at {}",
-                terms.instance, PERSONAL.0
+                "the space at agent {agent} is founded and its instance {} holds no `Homes`: a \
+                 home's instances never change (to make a space founded otherwise a home, \
+                 install `Homes` there first)",
+                self.home.homes.0
+            )));
+        }
+        if held.homes && !held.credentials {
+            return Err(KeeperError::Home(format!(
+                "instance {} of agent {agent} holds `Homes` and instance {} no credential chip: a \
+                 home's instances never change",
+                self.home.homes.0, at.0
             )));
         }
         Ok(held)
@@ -255,57 +360,85 @@ impl<N: Nodes> Keeper<N> {
         }
     }
 
-    fn install_missing(
-        &self,
-        founding: &Founding,
-        held: &Held,
-        packages: &Packages,
-        report: &mut dyn FnMut(Step),
-    ) -> Result<(), KeeperError> {
+    fn credential<T: Decode>(&self, at: InstanceId, name: &str) -> Result<T, KeeperError> {
+        let outcome = self.nodes.query(self.home.agent, at, name, &[])?;
+        decoded::<T, CredentialError>(name, outcome)
+    }
+}
+
+/// The onions' keys in order, each with the SSH host key a code pins it by.
+fn pairs(onions: &[Onion]) -> Vec<([u8; 32], [u8; 32])> {
+    let pair = |onion: &Onion| (onion.key, onion.ssh_host_key);
+    let mut pairs: Vec<_> = onions.iter().map(pair).collect();
+    pairs.sort_unstable();
+    pairs
+}
+
+fn shared(held: &[Onion], wanted: &[Onion]) -> bool {
+    let wanted = pairs(wanted);
+    pairs(held).iter().any(|pair| wanted.contains(pair))
+}
+
+impl<N: Nodes> Run<'_, N> {
+    fn asked(&self) -> bool {
+        self.change != Change::Nothing
+    }
+
+    fn report(&mut self, step: Step) {
+        (self.report)(step);
+    }
+
+    fn chips(&mut self) -> Result<(), KeeperError> {
+        let (founding, homes) = (self.founding, self.keeper.home.homes);
         let chips = [
             (
                 "the credential chip",
-                held.credentials,
+                self.held.credentials,
                 founding.credentials,
-                &packages.credentials,
+                self.packages.map(|packages| &packages.credentials),
                 REGISTRAR,
             ),
             (
                 "`Homes`",
-                held.homes,
-                self.home.homes,
-                &packages.homes,
+                self.held.homes,
+                homes,
+                self.packages.map(|packages| &packages.homes),
                 "operator",
             ),
         ];
         for (chip, installed, instance, elf, role) in chips {
             let what = format!("{chip} installed at instance {}", instance.0);
-            if installed {
-                report(Step::Found(what));
+            let Some(elf) = elf.filter(|_| !installed) else {
+                self.report(if installed {
+                    Step::Found(what)
+                } else {
+                    Step::Missing(what)
+                });
                 continue;
-            }
+            };
             let install = Install {
                 instance,
                 elf: elf.clone(),
                 roles: vec![(role.as_bytes().to_vec(), OPERATOR_ROLE)],
             };
-            self.nodes.install(self.home.agent, &install)?;
-            report(Step::Done(what));
+            self.keeper
+                .nodes
+                .install(self.keeper.home.agent, &install)?;
+            self.report(Step::Done(what));
         }
         Ok(())
     }
 
-    fn handle(
-        &self,
-        founding: &Founding,
-        held: &Held,
-        report: &mut dyn FnMut(Step),
-    ) -> Result<[u8; 32], KeeperError> {
-        if let Some(handle) = held.handle {
-            report(Step::Found(format!("the handle {}", hex::encode(handle))));
-            return Ok(handle);
+    fn handle(&mut self) -> Result<Option<[u8; 32]>, KeeperError> {
+        if let Some(handle) = self.held.handle {
+            self.report(Step::Found(format!("the handle {}", hex::encode(handle))));
+            return Ok(Some(handle));
         }
-        let handle = match founding.handle {
+        if self.packages.is_none() {
+            self.report(Step::Missing("the handle".into()));
+            return Ok(None);
+        }
+        let handle = match self.founding.handle {
             Some(handle) => handle,
             None => {
                 let mut drawn = [0; 32];
@@ -314,187 +447,203 @@ impl<N: Nodes> Keeper<N> {
                 drawn
             }
         };
-        self.registrar(founding.credentials, "found", handle)?;
-        report(Step::Done(format!("the handle {}", hex::encode(handle))));
-        Ok(handle)
+        self.registrar("found", handle)?;
+        self.report(Step::Done(format!("the handle {}", hex::encode(handle))));
+        Ok(Some(handle))
     }
 
     /// The home's onions after: what its devices are told.
-    fn onions(
-        &self,
-        founding: &Founding,
-        held: &Held,
-        change: bool,
-        report: &mut dyn FnMut(Step),
-    ) -> Result<Vec<Onion>, KeeperError> {
-        let sorted = |onions: &[Onion]| {
-            let mut keys: Vec<_> = onions
-                .iter()
-                .map(|onion| (onion.key, onion.ssh_host_key))
-                .collect();
-            keys.sort_unstable();
-            keys
-        };
-        let wanted = &founding.onions;
-        if sorted(&held.onions) == sorted(wanted) {
-            report(Step::Found(format!("the onion set, of {}", wanted.len())));
-            return Ok(held.onions.clone());
+    fn onions(&mut self) -> Result<Vec<Onion>, KeeperError> {
+        let wanted = &self.founding.onions;
+        let held = self.held.onions.clone();
+        let set = format!("the onion set, of {}", wanted.len());
+        if pairs(&held) == pairs(wanted) {
+            self.report(Step::Found(set));
+            return Ok(held);
         }
-        if !held.onions.is_empty() && !change {
-            report(Step::Differs(format!(
+        if held.is_empty() && self.packages.is_none() {
+            self.report(Step::Missing(set));
+            return Ok(held);
+        }
+        if !held.is_empty() && !self.asked() {
+            self.report(Step::Differs(format!(
                 "the onions: the home holds {}, the file another set of {}",
-                held.onions.len(),
+                held.len(),
                 wanted.len()
             )));
-            return Ok(held.onions.clone());
+            return Ok(held);
         }
-        self.registrar(founding.credentials, "set_onions", wanted.clone())?;
-        report(Step::Done(format!("the onion set, of {}", wanted.len())));
+        self.registrar("set_onions", wanted.clone())?;
+        self.report(Step::Done(set));
+        if !held.is_empty() {
+            self.report(Step::Note(
+                "the home's code changed: an app with the earlier one reaches the home only \
+                 while an onion of that code is served"
+                    .into(),
+            ));
+        }
         Ok(wanted.clone())
     }
 
-    fn terms(
-        &self,
-        founding: &Founding,
-        held: &Held,
-        change: bool,
-        report: &mut dyn FnMut(Step),
-    ) -> Result<(), KeeperError> {
+    fn terms(&mut self) -> Result<(), KeeperError> {
         let wanted = Terms {
             instance: PERSONAL.0,
-            policy: founding.policy,
+            policy: self.founding.policy,
         };
-        let differences = match &held.terms {
+        let differences = match &self.held.terms {
+            None if self.packages.is_none() => {
+                self.report(Step::Missing("the policy configured".into()));
+                return Ok(());
+            }
             None => Vec::new(),
             Some(terms) => {
                 let differences = policy_differences(&terms.policy, &wanted.policy);
                 if differences.is_empty() {
-                    report(Step::Found("the policy configured".into()));
+                    self.report(Step::Found("the policy configured".into()));
                     return Ok(());
                 }
-                if !change {
+                if !self.asked() {
                     for difference in differences {
-                        report(Step::Differs(format!("the policy's {difference}")));
+                        self.report(Step::Differs(format!("the policy's {difference}")));
                     }
                     return Ok(());
                 }
                 differences
             }
         };
-        self.write::<HomesError>(self.home.homes, "configure", wanted)?;
+        let homes = self.keeper.home.homes;
+        self.write::<(), HomesError>(homes, "configure", wanted)?;
         if differences.is_empty() {
-            report(Step::Done("the policy configured".into()));
+            self.report(Step::Done("the policy configured".into()));
         }
         for difference in differences {
-            report(Step::Done(format!(
+            self.report(Step::Done(format!(
                 "the policy's {difference}, for the claims to come"
             )));
         }
         Ok(())
     }
 
-    fn pool(
-        &self,
-        founding: &Founding,
-        personal: &[u8],
-        report: &mut dyn FnMut(Step),
-    ) -> Result<(), KeeperError> {
-        let pooled = self.tally()?.pooled;
-        if let Some(next) = self.query::<Option<u32>>("pooled", ())?
-            && let Some(agent) = self.nodes.agent(vos_agent_abi::ids::AgentId(next))?
-            && agent.replicas != self.replicas
-        {
-            report(Step::Differs(format!(
-                "the pool's replicas: agent {next} was made on {:?}, the file says {:?}, \
-                 for the agents made from now on",
-                agent.replicas, self.replicas
-            )));
-        }
-        if pooled >= founding.pool {
-            report(Step::Found(format!("the pool, of {pooled} agents")));
+    /// The pool filled where the home is being founded: a whole one's level
+    /// goes down with each claim, and is `top_up`'s.
+    fn pool(&mut self) -> Result<(), KeeperError> {
+        let (keeper, size) = (self.keeper, self.founding.pool);
+        if !self.held.homes && self.packages.is_none() {
+            self.report(Step::Missing(format!("the pool, of {size} agents")));
             return Ok(());
         }
+        let pooled = keeper.tally()?.pooled;
+        if let Some(next) = keeper.query::<Option<u32>>("pooled", ())?
+            && let Some(agent) = keeper.nodes.agent(AgentId(next))?
+            && agent.replicas != keeper.replicas
+        {
+            self.report(Step::Note(format!(
+                "the pool's agent {next} was made on the nodes {:?}: the file's {:?} are for \
+                 the agents made from now on",
+                agent.replicas, keeper.replicas
+            )));
+        }
+        if pooled >= size {
+            self.report(Step::Found(format!("the pool, of {pooled} agents")));
+            return Ok(());
+        }
+        // A founding cut short at its pool never opened the claims.
+        let opens = self.held.opening.is_none() && self.founding.opening.cap > 0;
+        let personal = match self.packages {
+            Some(packages) if !self.whole || (self.asked() && opens) => &packages.personal,
+            _ => {
+                self.report(Step::Note(format!(
+                    "the pool holds {pooled} agents of the file's {size}: `top-up` fills it"
+                )));
+                return Ok(());
+            }
+        };
         // The role `stock` asks, seen to before agents are made for it.
-        let none = Vec::<u32>::new().encode();
-        let stocked = self.privileged(self.home.homes, "stock", &none)?;
-        decoded::<u32, HomesError>("stock", stocked)?;
-        let after = self.top_up(founding.pool, personal, AT_ONCE)?;
-        report(Step::Done(format!(
+        self.write::<u32, HomesError>(keeper.home.homes, "stock", Vec::<u32>::new())?;
+        let after = keeper.top_up(size, personal, AT_ONCE)?;
+        self.report(Step::Done(format!(
             "the pool filled from {pooled} agents to {after}"
         )));
         Ok(())
     }
 
-    fn opening(
-        &self,
-        founding: &Founding,
-        held: &Held,
-        change: bool,
-        report: &mut dyn FnMut(Step),
-    ) -> Result<(), KeeperError> {
-        let wanted = founding.opening;
-        // The chip answers a closed claim's terms as it does those never
-        // set: a home someone joined was open before.
-        let holds = match held.opening {
+    /// The claims opened, last. The chip answers claims that were closed as
+    /// it does those never opened, so on a home that was whole they are
+    /// opened only as asked.
+    fn opening(&mut self) -> Result<(), KeeperError> {
+        let wanted = self.founding.opening;
+        let holds = match self.held.opening {
             Some(opening) => opening.to_string(),
-            None if wanted.cap == 0 || held.used => "closed".into(),
-            None => String::new(),
+            None => "closed".into(),
         };
         if holds == wanted.to_string() {
-            report(Step::Found(format!("the claims: {wanted}")));
+            self.report(Step::Found(format!("the claims: {wanted}")));
             return Ok(());
         }
-        if !holds.is_empty() && !change {
-            report(Step::Differs(format!(
+        if self.packages.is_none() || (self.whole && !self.asked()) {
+            self.report(Step::Differs(format!(
                 "the claims: {holds} at the home, {wanted} in the file"
             )));
             return Ok(());
         }
-        let terms = (wanted.difficulty, wanted.cap, wanted.period_ms);
-        self.registrar(founding.credentials, "open", terms)?;
-        report(Step::Done(format!("the claims: {wanted}")));
+        self.registrar("open", (wanted.difficulty, wanted.cap, wanted.period_ms))?;
+        self.report(Step::Done(format!("the claims: {wanted}")));
         Ok(())
     }
 
-    fn credential<T: Decode>(&self, at: InstanceId, name: &str) -> Result<T, KeeperError> {
-        let outcome = self.nodes.query(self.home.agent, at, name, &[])?;
-        decoded::<T, CredentialError>(name, outcome)
+    fn registrar(&mut self, name: &str, arguments: impl Encode) -> Result<(), KeeperError> {
+        self.write::<(), CredentialError>(self.founding.credentials, name, arguments)
     }
 
-    fn registrar(
-        &self,
+    /// A call of the home's agent under its operator's role, which the
+    /// operator key is granted, once, if the call is refused for want of it.
+    /// No node tells a chip's role bytes or what a key was granted.
+    fn write<T: Decode, E: Decode + Into<KeeperError>>(
+        &mut self,
         at: InstanceId,
         name: &str,
         arguments: impl Encode,
-    ) -> Result<(), KeeperError> {
-        self.write::<CredentialError>(at, name, arguments)
-    }
-
-    fn write<E: Decode + Into<KeeperError>>(
-        &self,
-        at: InstanceId,
-        name: &str,
-        arguments: impl Encode,
-    ) -> Result<(), KeeperError> {
-        let outcome = self.privileged(at, name, &arguments.encode())?;
-        decoded::<(), E>(name, outcome)
-    }
-
-    /// A call of the home's agent under its operator's role, granted if the
-    /// call is refused for want of it: no node says what an agent granted.
-    fn privileged(
-        &self,
-        at: InstanceId,
-        name: &str,
-        arguments: &[u8],
-    ) -> Result<Outcome, KeeperError> {
-        let agent = self.home.agent;
-        let outcome = self.nodes.call(agent, at, name, arguments)?;
-        if !unprivileged(&outcome) {
-            return Ok(outcome);
+    ) -> Result<T, KeeperError> {
+        let (nodes, home) = (&self.keeper.nodes, self.keeper.home);
+        let arguments = arguments.encode();
+        let mut outcome = nodes.call(home.agent, at, name, &arguments)?;
+        if unprivileged(&outcome) && !self.granted {
+            // The other chip asked: an agent grants a key one byte, and
+            // another than the one it takes would cost the key its role
+            // there.
+            if !self.taken && at != home.homes {
+                let none = Vec::<u32>::new().encode();
+                let asked = nodes.call(home.agent, home.homes, "stock", &none)?;
+                self.taken = matches!(asked, Outcome::Done(_));
+            }
+            if self.taken {
+                return Err(KeeperError::Home(format!(
+                    "{name}: the chip at instance {} of agent {} refuses the operator key the \
+                     role the home's other chip takes: the two were installed with different \
+                     bytes for their roles. Nothing was granted; install one again with the \
+                     other's",
+                    at.0, home.agent.0
+                )));
+            }
+            let principal = nodes.principal();
+            nodes.grant(home.agent, principal, OPERATOR_ROLE)?;
+            self.granted = true;
+            (self.report)(Step::Granted(format!(
+                "the role {OPERATOR_ROLE} at agent {} to the operator key {}",
+                home.agent.0,
+                crate::key_hex(&principal)
+            )));
+            outcome = nodes.call(home.agent, at, name, &arguments)?;
         }
-        let caller = self.nodes.principal();
-        self.nodes.grant(agent, caller, OPERATOR_ROLE)?;
-        self.nodes.call(agent, at, name, arguments)
+        if unprivileged(&outcome) {
+            return Err(KeeperError::Home(format!(
+                "{name}: the chip at instance {} of agent {} refuses the operator key under the \
+                 role {OPERATOR_ROLE}: it was installed with another byte for its role. Install \
+                 it again with its role as byte {OPERATOR_ROLE}",
+                at.0, home.agent.0
+            )));
+        }
+        self.taken = true;
+        decoded::<T, E>(name, outcome)
     }
 }

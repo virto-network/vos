@@ -20,18 +20,16 @@ use vos_agent_abi::Encode;
 use vos_agent_abi::ids::{AgentId, Principal};
 use vos_chip::context::Message;
 
-use vos_agent_abi::ids::AgentId;
-use vos_keeper::{Founding, KeeperError};
 use vos_light::group::Alarm;
 use vos_light::job::Notice;
 use vos_light::space::{
-    Adds, ClaimRequest, Enrolled, Error, Host, KnownHome, MAX_WORK, Other, Owed, Paired, Personal,
-    Phase, Posted, Prompts, Settings, Stage, Status,
+    Adds, ClaimRequest, Enrolled, Error, Host, MAX_WORK, Other, Owed, Paired, Personal, Phase,
+    Posted, Prompts, Settings, Stage, Status,
 };
 use vos_light::{Config, Light};
 use vos_light_testkit::spaces::CREDENTIALS;
 use vos_light_testkit::{
-    Asked, Death, Delays, Phone, Prompt, Reach, Step, World, artifacts, packages, policy,
+    Asked, Death, Delays, Phone, Prompt, Reach, Step, World, artifacts, policy,
 };
 use vos_personal::msg;
 use vos_personal::wire::{
@@ -221,94 +219,6 @@ fn a_space_is_claimed_and_paired_through_the_light_node() {
         Error::InSetAlready
     );
     first.space.pair_cancel();
-}
-
-/// A home founded as its operator founds one, and a device that claims at
-/// it knowing only the code the founding ends with. The same founding again
-/// finds every step done and writes nothing. A founding that differs says
-/// where, and changes what a home lets change when asked to; never its
-/// handle.
-#[test]
-fn a_device_claims_by_the_code_of_a_home_founded_twice() {
-    let world = world();
-    let agent = world.home_agent(HOME);
-    let keeper = world.keeper(agent);
-    let found = |founding: &Founding, change: bool| {
-        let mut steps = Vec::new();
-        let home = keeper.found(founding, packages(), change, &mut |step| steps.push(step));
-        (home, steps)
-    };
-    let held = || {
-        let state = world.state.lock().unwrap();
-        let home = state.spaces.agents.node(AgentId(agent)).state.clone();
-        (home, state.records.len())
-    };
-    let founding = world.founding(HOME, 2, 2);
-    let (home, steps) = found(&founding, false);
-    let code = home.unwrap().code().unwrap();
-    let done = |step: &vos_keeper::Step| matches!(step, vos_keeper::Step::Done(_));
-    assert!(steps.iter().all(done), "{steps:?}");
-
-    let before = held();
-    let (again, steps) = found(&founding, false);
-    assert_eq!(again.unwrap().code().unwrap(), code);
-    let there = |step: &vos_keeper::Step| matches!(step, vos_keeper::Step::Found(_));
-    assert!(steps.iter().all(there), "{steps:?}");
-    assert!(held() == before, "a second founding wrote something");
-
-    let mut other = founding.clone();
-    other.onions.push(world.onion(3));
-    other.opening.cap = 20;
-    other.policy.inbox_items += 1;
-    let (left, steps) = found(&other, false);
-    assert_eq!(left.unwrap().code().unwrap(), code);
-    let differs = |step: &&vos_keeper::Step| matches!(step, vos_keeper::Step::Differs(_));
-    assert_eq!(steps.iter().filter(differs).count(), 3, "{steps:?}");
-    assert!(held() == before, "a difference was changed unasked");
-    let (changed, steps) = found(&other, true);
-    assert_eq!(changed.unwrap().onions, other.onions);
-    assert_eq!(steps.iter().filter(|step| done(step)).count(), 3);
-    assert!(found(&other, false).1.iter().all(there));
-    let (restored, _) = found(&founding, true);
-    assert_eq!(restored.unwrap().code().unwrap(), code);
-
-    let renamed = Founding {
-        handle: Some([0x62; 32]),
-        ..founding
-    };
-    let before = held();
-    let (refused, steps) = found(&renamed, true);
-    assert!(matches!(refused, Err(KeeperError::Home(_))), "{refused:?}");
-    assert!(steps.is_empty() && held() == before);
-
-    let device = device(&world, 0x11);
-    let claimed = device
-        .space
-        .claim(
-            &device.phone,
-            ClaimRequest {
-                home: KnownHome::from_code(&code).unwrap(),
-                kit: KitKind::SecurityKey,
-                label: "by its code".into(),
-            },
-        )
-        .unwrap();
-    assert_eq!(claimed.device, 0);
-    let counts = keeper.tally().unwrap();
-    assert_eq!((counts.pooled, counts.assigned), (1, 1));
-
-    // Closed, as its file says: kept so, and opened again only when asked.
-    let founding = world.founding(HOME, 2, 1);
-    let mut closed = founding.clone();
-    closed.opening.cap = 0;
-    assert_eq!(found(&closed, true).1.iter().filter(|s| done(s)).count(), 1);
-    let before = held();
-    assert!(found(&closed, false).1.iter().all(there));
-    let (_, steps) = found(&founding, false);
-    assert_eq!(steps.iter().filter(differs).count(), 1, "{steps:?}");
-    assert!(held() == before, "a closed home was opened unasked");
-    let (_, steps) = found(&founding, true);
-    assert_eq!(steps.iter().filter(|step| done(step)).count(), 1);
 }
 
 /// The open claim runs while the phrase is written down: refused after

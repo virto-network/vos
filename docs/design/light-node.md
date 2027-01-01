@@ -417,9 +417,11 @@ registrar learns only that someone joined.
   quotas), `stock(agents)` (at most 256 a call, idempotent),
   `release(agent)` (a claim never answered).
 - **The keeper** (`tools/keeper`, `vos-keeper`, under an operator key):
-  `found` makes the home from a file, doing only what is missing, and prints
-  its code (`docs/founding-a-home.md`); `top-up --to N` creates agents, installs `Personal` with its role
-  `homes`, grants that role to the home's agent and stocks them;
+  `found` makes the home from a file, or finishes one cut short, and prints
+  its code; it writes nothing to a whole home but what `--change` asks
+  (`docs/founding-a-home.md`). `top-up --to N` creates agents, installs
+  `Personal` with its role `homes`, grants that role to the home's agent and
+  stocks them;
   `upgrade --elf` installs `Personal` over every listed agent a batch at a
   time, stopping after a batch with a refusal; `tally`.
 - **The claim** (`claim(device, kit, agent)` under `Auth("home")`, the

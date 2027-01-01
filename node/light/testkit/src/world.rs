@@ -30,7 +30,7 @@ use crate::operator::packages;
 use crate::spaces::{CREDENTIALS, HOMES, OPENING, Space, Spaces};
 pub use crate::ssh::Seen;
 use crate::ssh::{self, Served};
-use vos_keeper::{Founding, Keeper};
+use vos_keeper::{Change, Founding, Keeper};
 use vos_light::release::{Package, Release};
 use vos_light::space::KnownHome;
 use vos_light::tor::{Circuit, Dial, Dialing, Stream, Target, onion_address};
@@ -517,7 +517,7 @@ impl World {
         let agent = self.home_agent(handle);
         let founding = self.founding(handle, onion, pool as u32);
         self.keeper(agent)
-            .found(&founding, packages(), false, &mut |_| {})
+            .found(&founding, packages(), Change::Nothing, &mut |_| {})
             .expect("the home founded");
         agent
     }

@@ -4,11 +4,12 @@
 //! home's agent.
 //!
 //! - **Found** ([`Keeper::found`]): the home made from its file
-//!   ([`config::HomeFile`]), what is there already left as it is.
+//!   ([`config::HomeFile`]), what is there already left as it is;
+//!   **check** ([`Keeper::check`]) only compares the two.
 //! - **Make:** each agent created on the home's replicas, `Personal`
 //!   installed with its role `homes`, and that role granted to the home's
-//!   agent (`Principal::Agent`), under which `Personal` takes `claim`,
-//!   `configure` and `renew` (an install carries no configuration).
+//!   agent (`Principal::Agent`), under which `Personal` takes `claim`, with
+//!   the policy the agent keeps, and `renew`.
 //!   Several at once: creating an agent mostly waits for its group's first
 //!   election.
 //! - **Stock:** the agents handed to `Homes` with `stock`, a page at a time;
@@ -33,15 +34,21 @@ use vos_agent_abi::ids::{AgentId, InstanceId, Principal};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
 use vos_credentials::wire::CredentialError;
-use vos_homes::wire::{AgentsPage, Counts, HomesError, PAGE};
+use vos_homes::wire::{AgentsPage, Counts, HomesError, PAGE, Terms};
 use vos_node::client::{Client, Operator};
+use vos_personal::wire::PERSONAL;
 use vos_wire::ingress::Install;
 
-pub use found::{Founding, Opening, Packages, Step};
+pub use found::{Change, Founding, Opening, Packages, Step};
 pub use nodes::{Agent, Live, Nodes};
 
 /// The role byte `Personal`'s install names `homes` by.
 pub const HOMES_ROLE: u8 = 1;
+
+/// The role byte of the operator key at the home's agent, for the credential
+/// chip's `registrar` and for `Homes`' `operator`: an agent grants a caller
+/// one byte.
+pub const OPERATOR_ROLE: u8 = 1;
 
 /// The home: its agent, and the instances `Homes` and `Personal` are at.
 #[derive(Clone, Copy, Debug)]
@@ -62,6 +69,8 @@ pub enum KeeperError {
     Homes(HomesError),
     /// The credential chip refused a call.
     Credentials(CredentialError),
+    /// The home's agent refused the operator key a call for want of its role.
+    Role { agent: AgentId, key: Principal },
     /// A command an agent refused, an upgrade's install say: the upgrade
     /// stopped at its batch.
     Refused { agent: AgentId, answer: String },
@@ -80,6 +89,15 @@ impl std::fmt::Display for KeeperError {
             KeeperError::Home(why) => f.write_str(why),
             KeeperError::Homes(error) => write!(f, "Homes refused: {error:?}"),
             KeeperError::Credentials(error) => write!(f, "Credentials refused: {error:?}"),
+            KeeperError::Role { agent, key } => write!(
+                f,
+                "the operator key does not hold its role at agent {agent}: grant it, if `Homes` \
+                 was installed with its role as byte {OPERATOR_ROLE}:\n\
+                 vos role --data <a node's directory> --agent {agent} --principal {} \
+                 --role {OPERATOR_ROLE}",
+                key_hex(key),
+                agent = agent.0,
+            ),
             KeeperError::Refused { agent, answer } => {
                 write!(f, "agent {} refused: {answer}", agent.0)
             }
@@ -102,6 +120,14 @@ impl From<HomesError> for KeeperError {
 impl From<CredentialError> for KeeperError {
     fn from(error: CredentialError) -> Self {
         KeeperError::Credentials(error)
+    }
+}
+
+/// A client's public key, in hex.
+fn key_hex(principal: &Principal) -> String {
+    match principal {
+        Principal::Client(key) => hex::encode(key),
+        other => format!("{other:?}"),
     }
 }
 
@@ -205,6 +231,7 @@ impl<N: Nodes> Keeper<N> {
     /// grant again, then stocked: the pooled count after. Both steps are
     /// idempotent, so an agent finished already is only stocked.
     pub fn finish(&self, agents: &[AgentId], elf: &[u8]) -> Result<u32, KeeperError> {
+        self.configured()?;
         for agent in agents {
             self.finish_one(*agent, elf)?;
         }
@@ -243,7 +270,12 @@ impl<N: Nodes> Keeper<N> {
     /// before it are stocked; `stock` skips an agent stocked already, so a
     /// run after a lost answer stocks again safely.
     pub fn top_up(&self, to: u32, elf: &[u8], batch: usize) -> Result<u32, KeeperError> {
+        self.configured()?;
         let mut pooled = self.tally()?.pooled;
+        if pooled < to {
+            // The role `stock` asks, before agents are made for it.
+            self.call::<u32>("stock", Vec::<u32>::new())?;
+        }
         while pooled < to {
             let count = batch.max(1).min((to - pooled) as usize);
             let (made, failed) = self.make(count, elf, batch);
@@ -259,6 +291,7 @@ impl<N: Nodes> Keeper<N> {
     /// before the next: the agents upgraded. A refusal stops it after its
     /// batch.
     pub fn upgrade(&self, elf: &[u8], batch: usize) -> Result<usize, KeeperError> {
+        self.configured()?;
         let install = self.install(elf);
         let agents = self.agents()?;
         let mut upgraded = 0;
@@ -303,10 +336,35 @@ impl<N: Nodes> Keeper<N> {
         self.query("tally", ())
     }
 
+    /// The terms `Homes` is configured with, if it is. Refused: `Personal`
+    /// kept, or configured, at another instance than devices look for it at.
+    fn configured(&self) -> Result<Option<Terms>, KeeperError> {
+        self.personal(self.home.personal)?;
+        let terms: Option<Terms> = self.query("configured", ())?;
+        if let Some(terms) = &terms {
+            self.personal(InstanceId(terms.instance))?;
+        }
+        Ok(terms)
+    }
+
+    fn personal(&self, at: InstanceId) -> Result<(), KeeperError> {
+        if at == PERSONAL {
+            return Ok(());
+        }
+        Err(KeeperError::Home(format!(
+            "`Personal` at instance {} of the pool's agents: devices look for it at {}",
+            at.0, PERSONAL.0
+        )))
+    }
+
     /// `Homes`' `name`, as the operator key calls it.
     fn call<T: Decode>(&self, name: &str, arguments: impl Encode) -> Result<T, KeeperError> {
         let (agent, homes) = (self.home.agent, self.home.homes);
         let outcome = self.nodes.call(agent, homes, name, &arguments.encode())?;
+        if unprivileged(&outcome) {
+            let key = self.nodes.principal();
+            return Err(KeeperError::Role { agent, key });
+        }
         decoded::<T, HomesError>(name, outcome)
     }
 

@@ -21,7 +21,9 @@ use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock};
 use vos_credentials::wire::{CredentialError, Onion, Open, Path};
 use vos_homes::wire::{AgentsPage, Counts, HomesError, Standing, Terms};
-use vos_keeper::{Founding, Home, Keeper, KeeperError, Live, Nodes as _, Opening, Packages, Step};
+use vos_keeper::{
+    Change, Founding, Home, Keeper, KeeperError, Live, Nodes as _, Opening, Packages, Step,
+};
 use vos_light::{Call, DeviceError, DeviceProgram, Prover, Threads, method_id};
 use vos_node::client::{self, Client, Operator};
 use vos_node_testkit::exactly_once::Nodes;
@@ -486,23 +488,67 @@ fn a_home_is_founded_once_over_the_nodes() {
             homes: HOMES,
             personal: PERSONAL,
         };
-        let keeper = Keeper::over(live(), home, nodes.clone());
+        // Over nodes reached anew, as each run of the keeper reaches them.
+        let keeper = || Keeper::over(live(), home, nodes.clone());
         let found = || {
             let mut steps = Vec::new();
-            let home = keeper
-                .found(&founding, &packages, false, &mut |step| steps.push(step))
+            let report = &mut |step| steps.push(step);
+            let home = keeper()
+                .found(&founding, &packages, Change::Nothing, report)
                 .unwrap();
-            let done = steps.iter().filter(|step| matches!(step, Step::Done(_)));
-            (home, done.count(), steps.len())
+            (home, steps)
         };
-        let (known, done, steps) = found();
-        assert_eq!(done, if cut_short { steps - 2 } else { steps });
+        let done = |step: &&Step| matches!(step, Step::Done(_));
+        let granted = |step: &&Step| matches!(step, Step::Granted(_));
+        let (known, steps) = found();
+        assert_eq!(steps.iter().filter(granted).count(), 1, "{steps:?}");
+        let there = if cut_short { 2 } else { 0 };
+        assert_eq!(steps.iter().filter(done).count(), steps.len() - 1 - there);
         assert_eq!(known.home.space, cluster.space.id().0);
         assert_eq!(known.home.identity, cluster.identity(1, agent));
         assert_eq!(known.onions, founding.onions);
-        let (again, done, _) = found();
-        assert_eq!((again, done), (known, 0));
-        let counts = keeper.tally().unwrap();
+
+        // The log's term and end, once every node holds all of it.
+        let logged = || {
+            let until = Instant::now() + Duration::from_secs(30);
+            loop {
+                let logs: Vec<_> = (1..=NODES)
+                    .filter_map(|number| cluster.node(number)?.replica(agent))
+                    .map(|log| (log.term, log.last_index, log.applied))
+                    .collect();
+                let (term, end, applied) = logs[0];
+                if logs.len() == usize::from(NODES)
+                    && applied == end
+                    && logs.iter().all(|log| *log == logs[0])
+                {
+                    return (term, end);
+                }
+                assert!(Instant::now() < until, "the logs never agreed: {logs:?}");
+                std::thread::sleep(Duration::from_millis(50));
+            }
+        };
+        loop {
+            let before = logged();
+            let (again, steps) = found();
+            assert_eq!(again, known);
+            assert!(
+                steps.iter().all(|step| matches!(step, Step::Found(_))),
+                "{steps:?}"
+            );
+            let mut differing = founding.clone();
+            differing.opening.cap += 1;
+            let mut open = 0;
+            let checked =
+                keeper().check(&differing, &mut |step| open += usize::from(step.is_open()));
+            assert_eq!((checked.unwrap(), open), (Some(known.clone()), 1));
+            let after = logged();
+            // A new leader logs an entry of its own.
+            if after.0 == before.0 {
+                assert_eq!(after, before, "a home founded already was logged to");
+                break;
+            }
+        }
+        let counts = keeper().tally().unwrap();
         assert_eq!((counts.pooled, counts.assigned), (2, 0));
     }
 }
