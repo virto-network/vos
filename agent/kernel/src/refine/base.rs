@@ -130,6 +130,16 @@ fn stored_value<'a>(key: &[u8], bytes: &'a [u8]) -> Result<&'a [u8], Corrupt> {
     }
 }
 
+/// The value of the row `key` stored as `bytes` ([`stored_value`]), moved to
+/// their front.
+fn into_value(key: &[u8], mut bytes: Vec<u8>) -> Result<Vec<u8>, Corrupt> {
+    let len = stored_value(key, &bytes)?.len();
+    let from = bytes.len() - len;
+    bytes.copy_within(from.., 0);
+    bytes.truncate(len);
+    Ok(bytes)
+}
+
 /// Where a refine reads applied state.
 pub(crate) enum Source {
     /// The node, through `state_read` and `state_scan`.
@@ -214,14 +224,9 @@ impl Base {
 
     /// A value of applied state, by agent-relative key.
     fn applied(&self, key: &[u8]) -> Result<Option<Vec<u8>>, Corrupt> {
-        let Some(mut bytes) = self.stored(key) else {
-            return Ok(None);
-        };
-        let len = stored_value(key, &bytes)?.len();
-        let from = bytes.len() - len;
-        bytes.copy_within(from.., 0);
-        bytes.truncate(len);
-        Ok(Some(bytes))
+        self.stored(key)
+            .map(|bytes| into_value(key, bytes))
+            .transpose()
     }
 
     /// An agent record of applied state. A small one, as marks and ids
@@ -251,7 +256,7 @@ impl Base {
         self.scan_page(prefix, after)
             .into_iter()
             .map(|(key, value)| {
-                let value = stored_value(&key, &value)?.to_vec();
+                let value = into_value(&key, value)?;
                 Ok((key, value))
             })
             .collect()
