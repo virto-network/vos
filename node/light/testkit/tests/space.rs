@@ -31,7 +31,7 @@ use vos_light::space::{
 use vos_light::{Config, Light};
 use vos_light_testkit::spaces::CREDENTIALS;
 use vos_light_testkit::{
-    Asked, Death, Delays, Phone, Prompt, Reach, Step, World, artifacts, policy,
+    Asked, Death, Delays, Phone, Prompt, Reach, Relist, Step, World, artifacts, policy,
 };
 use vos_personal::msg;
 use vos_personal::wire::{
@@ -3643,5 +3643,260 @@ fn a_label_in_the_clear_is_shown_as_none() {
     let expected = named(&[None, Some("joiner")]);
     assert_eq!(first.labels(), expected);
     assert_eq!(second.labels(), expected);
+    // Asked to approve the first's new admin key, the user is shown none.
+    let offer = first.space.admin_offer(&first.phone).unwrap();
+    second.phone.decline(1);
+    let declined = second.space.replace_admin_of(&second.phone, &offer);
+    assert_eq!(declined.unwrap_err(), Error::Declined);
+    let approvals = second.phone.approvals.lock().unwrap().clone();
+    let shown = approvals
+        .iter()
+        .map(|asked| (asked.device, asked.label.clone()));
+    assert_eq!(shown.collect::<Vec<_>>(), [(0, None)]);
     first.space.remove(&first.phone, id).unwrap();
+}
+
+/// The device's key archive, its process gone: its store read.
+fn archive_of(device: Device) -> vos_light::archive::Archive {
+    let Device {
+        space, directory, ..
+    } = device;
+    drop(space);
+    let path = directory.path().join(vos_light::space::LIGHT);
+    let store = vos_light::Store::open(&path, 1 << 20).unwrap();
+    store.archive().unwrap()
+}
+
+/// The labels of two devices exchanged in each device set answered.
+fn exchanged(one: usize, other: usize) -> Relist {
+    Box::new(move |views| {
+        let label = views[one].device.keys.label.clone();
+        views[one].device.keys.label =
+            std::mem::replace(&mut views[other].device.keys.label, label);
+    })
+}
+
+/// A device set whose agent answers each of two devices with the other's
+/// label lists them with none, where the agent's answer is what is read: the
+/// kit's view, and a device the log read does not show yet. What the log
+/// shows keeps its label.
+#[test]
+fn a_label_answered_for_another_device_is_shown_as_none() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0xf1);
+    let words = first.claim_phrase(&world, home);
+    let second = device(&world, 0xf2);
+    first.pair(&second);
+    let viewed = || {
+        first.phone.will_enter(words.clone());
+        let home = world.home_of(home);
+        let view = first.space.kit_view(&first.phone, home, KitKind::Phrase);
+        let devices = view.unwrap().devices.into_iter();
+        devices.map(|one| (one.id, one.label)).collect::<Vec<_>>()
+    };
+    let pair = [Some("claimer"), Some("joiner")];
+    assert_eq!(viewed(), named(&pair));
+    world.relist(0xf1, exchanged(0, 1));
+    assert_eq!(viewed(), named(&[None, None]));
+    assert_eq!(first.labels(), named(&pair));
+
+    first.paired_as(&device(&world, 0xf3), "third");
+    let unread = || {
+        let log = Step::query(msg::Log::ID);
+        world.refuse(0xf2, log, PersonalError::NotAdmitted, 1);
+        second.labels()
+    };
+    let answered = [Some("claimer"), Some("joiner"), Some("third")];
+    assert_eq!(unread(), named(&answered));
+    world.relist(0xf2, exchanged(0, 2));
+    assert_eq!(unread(), named(&[pair[0], pair[1], None]));
+    assert_eq!(second.labels(), named(&answered));
+}
+
+/// The approval of another device's new admin key names it by the label the
+/// log holds, whatever label of that device the agent answers.
+#[test]
+fn an_approval_names_the_device_as_the_log_does() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0xf4);
+    first.claim(&world, home);
+    let second = device(&world, 0xf5);
+    let id = first.pair(&second);
+    let offer = second.space.admin_offer(&second.phone).unwrap();
+    let sync = second.space.sync_key();
+    let archive = archive_of(second);
+    let other = vos_light::label::seal(&archive, &sync, "another").unwrap();
+    assert!(vos_light::label::open(&archive, &sync, &other).is_some());
+    world.relist(
+        0xf4,
+        Box::new(move |views| views[1].device.keys.label = other.clone()),
+    );
+    first.phone.decline(1);
+    let declined = first.space.replace_admin_of(&first.phone, &offer);
+    assert_eq!(declined.unwrap_err(), Error::Declined);
+    let approvals = first.phone.approvals.lock().unwrap().clone();
+    let shown = approvals
+        .iter()
+        .map(|asked| (asked.device, asked.label.as_deref()));
+    assert_eq!(shown.collect::<Vec<_>>(), [(id, Some("joiner"))]);
+}
+
+/// The kit's view answers while a flow holds the space: a pairing waiting
+/// for its joiner, and a flow whose own prompt asks for it.
+#[test]
+fn the_kits_view_waits_for_no_flow() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0xf6);
+    let words = first.claim_phrase(&world, home);
+    let viewed = || {
+        first.phone.will_enter(words.clone());
+        let home = world.home_of(home);
+        let view = first.space.kit_view(&first.phone, home, KitKind::Phrase);
+        view.unwrap().devices[0].label.clone()
+    };
+    first.space.pair_offer(&first.phone).unwrap();
+    std::thread::scope(|scope| {
+        let (done, waited) = std::sync::mpsc::channel();
+        let space = &first.space;
+        let phone = &first.phone;
+        scope.spawn(move || done.send(space.pair_await(phone)));
+        // The pairing reads its slot by now, the space held.
+        while asked(&world, 0xf6, Step::query(msg::Inbox::ID)) == 0 {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(viewed().as_deref(), Some("claimer"));
+        assert!(waited.try_recv().is_err(), "the pairing waits still");
+        space.pair_cancel();
+        assert_eq!(waited.recv().unwrap().unwrap_err(), Error::Cancelled);
+    });
+
+    let seen = std::cell::RefCell::new(None);
+    let prompts = Asked {
+        phone: &first.phone,
+        at: |prompt| {
+            if prompt == Prompt::MakeAdmin {
+                *seen.borrow_mut() = viewed();
+            }
+            Ok(())
+        },
+    };
+    first.space.admin_offer(&prompts).unwrap();
+    assert_eq!(seen.into_inner().as_deref(), Some("claimer"));
+}
+
+/// A device removed keeps the labels it read, and is answered no device set
+/// and no log of a device added once its removal's confirm window is over.
+/// The naming secret it holds opens that device's label all the same.
+#[test]
+fn a_removed_device_reads_the_labels_it_had() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0xf7);
+    first.claim(&world, home);
+    let removed = device(&world, 0xf8);
+    let id = first.pair(&removed);
+    first.space.remove(&first.phone, id).unwrap();
+    after(suite().operation_delay_ms);
+    first.space.update(&first.phone).unwrap();
+    world.pass(suite().confirm_window_ms + 1_000);
+    let later = device(&world, 0xf9);
+    first.paired_as(&later, "later");
+
+    removed.pass();
+    assert_eq!(removed.space.status().unwrap().phase, Phase::Removed);
+    let devices = removed.space.devices().unwrap().into_iter();
+    let labels: Vec<_> = devices.map(|one| (one.id, one.label)).collect();
+    assert_eq!(labels, named(&[Some("phone 247"), Some("joiner")]));
+    let refused = removed.space.read_devices().unwrap_err();
+    assert!(matches!(refused, Error::AgentRefused(_)), "{refused:?}");
+
+    let (sealed, _) = first.stored(&world);
+    let opened = vos_light::label::open(&archive_of(removed), &later.space.sync_key(), &sealed[2]);
+    assert_eq!(opened.as_deref(), Some("later"));
+}
+
+/// A joining device whose hello carries a label the light node never sends
+/// (past 64 bytes, or not UTF-8) is paired like any other, its opener's flow
+/// run to its end: the label is cut, and what is not text in it replaced.
+#[test]
+fn a_hellos_label_is_taken_as_text_and_cut() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0xfa);
+    first.claim(&world, home);
+    first.paired_by_hand(&world, 1, "x".repeat(300).into_bytes());
+    first.paired_by_hand(&world, 2, b"a\xffb\n\xf0\x9f".to_vec());
+    let cut = "x".repeat(64);
+    let expected = named(&[Some("phone 250"), Some(&cut), Some("a\u{fffd}b\u{fffd}")]);
+    assert_eq!(first.labels(), expected);
+    let (sealed, _) = first.stored(&world);
+    assert!(sealed.iter().all(|label| label.len() == SEALED_BYTES));
+}
+
+impl Device {
+    /// A device of keys drawn from `seed` paired from this one, its side of
+    /// the slot driven here, its hello's label `label` as it is.
+    fn paired_by_hand(&self, world: &World, seed: u8, label: Vec<u8>) {
+        use vos_light::pairing::{Code, Hello, Joined, Joiner};
+        let (agent, _) = self.space.status().unwrap().agent.unwrap();
+        let shown = self.space.pair_offer(&self.phone).unwrap();
+        let code = Code::from_bytes(&shown.code).unwrap();
+        let slot = code.slot_key().verifying_key().to_bytes();
+        let put = |put: &msg::Put| {
+            let (now, mut state) = (world.now(), world.state.lock().unwrap());
+            let outcome = state.spaces.write(agent, slot, "put", put.clone(), now);
+            assert!(matches!(outcome, Outcome::Done(_)), "{outcome:?}");
+        };
+        let directory = tempfile::tempdir().unwrap();
+        let store = vos_light::Store::open(directory.path(), 1 << 20).unwrap();
+        let key = |n| SigningKey::from_bytes(&[n; 32]).verifying_key().to_bytes();
+        let keys = NewDevice {
+            sync: key(2 * seed),
+            admin: key(2 * seed + 1),
+            class: vos_personal::wire::AdminClass::Strong,
+            attestation: vos_personal::wire::Attestation {
+                hardware: true,
+                verified_boot: true,
+            },
+            nullifier: [seed; 32],
+            label,
+        };
+        std::thread::scope(|scope| {
+            let opener = scope.spawn(|| self.space.pair_await(&self.phone));
+            let (mut joiner, second) = Joiner::scan(&code).unwrap();
+            put(&second);
+            loop {
+                let items = {
+                    let state = world.state.lock().unwrap();
+                    let after = None::<(u64, [u8; 16])>.encode();
+                    match state.spaces.read(agent, slot, msg::Inbox::ID, after) {
+                        Outcome::Done(items) => Vec::decode_exact(&items).unwrap(),
+                        other => panic!("{other:?}"),
+                    }
+                };
+                match joiner.read(&items).unwrap() {
+                    Joined::Waiting | Joined::Check(_) => {
+                        std::thread::sleep(Duration::from_millis(50));
+                    }
+                    Joined::Offer(_) => {
+                        let now = vos_light_testkit::wall();
+                        let key_package =
+                            vos_light::group::DeviceGroup::key_package(&store, &keys, now).unwrap();
+                        let hello = Hello {
+                            device: keys.clone(),
+                            key_package,
+                            handles: Vec::new(),
+                        };
+                        put(&joiner.hello(&hello).unwrap());
+                    }
+                    Joined::Handover(_, ack) => break put(&ack),
+                    Joined::Declined => panic!("declined"),
+                }
+            }
+            opener.join().unwrap().unwrap();
+        });
+    }
 }

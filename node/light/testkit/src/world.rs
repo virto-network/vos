@@ -153,6 +153,10 @@ struct Kill {
 /// request or answers it: the phone's files kept as they are then.
 pub type Hook = Box<dyn FnOnce() + Send>;
 
+/// What a route makes of the device set an agent answers
+/// ([`World::relist`]).
+pub type Relist = Box<dyn Fn(&mut Vec<vos_personal::wire::DeviceView>) + Send>;
+
 /// What the world does with a phone's request.
 enum Fate {
     Answer,
@@ -232,6 +236,9 @@ pub struct State {
     /// Each phone whose reads of the control log a route forks, by the
     /// operation it logs again ([`World::relog`]).
     relogs: HashMap<u8, u64>,
+    /// What the device set is made before each phone is answered it
+    /// ([`World::relist`]).
+    relists: HashMap<u8, Relist>,
     /// The next call each phone asks of a step, its agent's lease renewed
     /// before the world takes it ([`World::renew_before`]).
     renewing: HashMap<u8, Step>,
@@ -725,6 +732,35 @@ impl World {
             .unwrap()
             .made_up
             .insert(tag, (step, refusal, times));
+    }
+
+    /// Each device set the phone tagged `tag` is answered from now on is as
+    /// `relist` makes it: the operators answer a query with what they like.
+    pub fn relist(&self, tag: u8, relist: Relist) {
+        self.state.lock().unwrap().relists.insert(tag, relist);
+    }
+
+    /// `answer` to the phone tagged `tag`, a device set as its
+    /// [`World::relist`] makes it.
+    fn relisted(&self, tag: u8, step: Step, answer: Vec<u8>) -> Vec<u8> {
+        let state = self.state.lock().unwrap();
+        let (Some(relist), true) = (
+            state.relists.get(&tag),
+            step == Step::query(personal::Devices::ID),
+        ) else {
+            return answer;
+        };
+        let Some(Response::Ran {
+            outcome: Outcome::Done(devices),
+            at,
+        }) = Response::decode_exact(&answer)
+        else {
+            return answer;
+        };
+        let mut devices = Vec::decode_exact(&devices).expect("a device set");
+        relist(&mut devices);
+        let outcome = done(devices);
+        Response::Ran { outcome, at }.encode()
     }
 
     /// The phone tagged `tag`'s next call of `step` taken, and answered by
@@ -1310,7 +1346,10 @@ impl ssh::Connection for Connection {
             Fate::Refuse(refusal) => refused(refusal),
             _ => match self.world.forked(self.tag, kind, body) {
                 Some(forked) => forked,
-                None => self.world.answer(kind, body, self.index),
+                None => {
+                    let answer = self.world.answer(kind, body, self.index);
+                    self.world.relisted(self.tag, step, answer)
+                }
             },
         };
         match fate {
