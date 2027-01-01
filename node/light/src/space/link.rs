@@ -138,6 +138,14 @@ pub struct Called {
     pub signature: [u8; 64],
 }
 
+/// A call signed and not sent: its session, sequence and arguments are what
+/// the signature is over. In memory alone; dropped, it was never made.
+pub(super) struct Unsent {
+    call: ingress::Call,
+    message: Vec<u8>,
+    digest: [u8; 32],
+}
+
 /// The handler's answer in `outcome`: its reply, or `Personal`'s error.
 pub fn answer<T: Decode>(outcome: &Outcome) -> Result<Result<T, PersonalError>, String> {
     wire::answer(outcome).map_err(|_| format!("the agent answered {outcome:?}"))
@@ -301,6 +309,22 @@ impl<'a, H: Host> AgentLink<'a, H> {
         called.map_err(|answer| format!("the node answered {answer:?}"))
     }
 
+    /// A call [`AgentLink::sign`] made under a key the link does not hold,
+    /// sent: as [`AgentLink::signed`] sends one. No other call of `key`'s is
+    /// signed between the two.
+    pub(super) fn send_signed(
+        &mut self,
+        key: &mut Key<'_>,
+        unsent: Unsent,
+        hold: Hold<'_>,
+    ) -> Result<Called, String> {
+        let called = self.sent_once(key, unsent, hold)?;
+        if called.as_ref().is_err_and(over) {
+            key.signer(self.signer).session = None;
+        }
+        called.map_err(|answer| format!("the node answered {answer:?}"))
+    }
+
     /// The call of [`AgentLink::signed`], sent once: what was signed and
     /// its outcome, or the answer of a node that did not run it.
     fn signed_once(
@@ -310,6 +334,18 @@ impl<'a, H: Host> AgentLink<'a, H> {
         arguments: Vec<u8>,
         hold: Hold<'_>,
     ) -> Result<Result<Called, Response>, String> {
+        let unsent = self.sign(key, method, arguments)?;
+        self.sent_once(key, unsent, hold)
+    }
+
+    /// The call of `method` with `arguments` at the agent, signed by `key`
+    /// at its session's next sequence and not sent.
+    pub(super) fn sign(
+        &mut self,
+        key: &mut Key<'_>,
+        method: MethodId,
+        arguments: Vec<u8>,
+    ) -> Result<Unsent, String> {
         let now = self.now()?;
         let agent = self.agent;
         let signer = key.signer(self.signer);
@@ -347,8 +383,28 @@ impl<'a, H: Host> AgentLink<'a, H> {
             Key::Sync => self.sync.sign(&message).to_bytes(),
             Key::Lent(_, sign) => sign(&message)?,
         };
+        Ok(Unsent {
+            call,
+            message,
+            digest,
+        })
+    }
+
+    /// `unsent` sent once, given to `hold` before it leaves.
+    fn sent_once(
+        &mut self,
+        key: &mut Key<'_>,
+        unsent: Unsent,
+        hold: Hold<'_>,
+    ) -> Result<Result<Called, Response>, String> {
+        let Unsent {
+            call,
+            message,
+            digest,
+        } = unsent;
         hold(&message, &call.signature)?;
-        self.spent(method, &call.arguments);
+        self.spent(call.method, &call.arguments);
+        let agent = self.agent;
         let request = wire::request(Kind::Call as u16, (AgentId(agent.agent), call.clone()));
         key.signer(self.signer).unanswered = Some(digest);
         let answer = Response::decode_exact(&self.send(&request)?);

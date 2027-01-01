@@ -1115,11 +1115,17 @@ last 10 minutes and are single-use (C7).
    pairing [E42].
 4. **Over the channel:** A's offer (the home, the memberships to enrol),
    B's hello (its keys, attestation, "home" nullifier, KeyPackage, its
-   handle in each offered space), A's handover (the archive with the naming
-   secret and `R`), B's acknowledgement, which the commit waits for.
+   handle in each offered space); A's admin key signs the add (step 5) at
+   its prompt; then A's handover (the archive with the naming secret and
+   `R`), and B's acknowledgement, which sending the add waits for. **Why:**
+   nothing is handed over for an add the admin key did not approve, and no
+   device is added that did not receive the handover. Declined, A closes
+   the slot, and B waits out its expiry.
 5. **A adds B in one admin call on one prompt:** `commit(place, epoch,
    add(B's keys, B's nullifier), handshake, welcome_hash)`, the Welcome in
-   the evidence. B is on probation and reads and writes at once. A pairing
+   the evidence; A is prompted again only if another admin call was logged
+   between its signature and its sending. The signed call is in memory until
+   it is sent. B is on probation and reads and writes at once. A pairing
    cut short starts again from a new slot (`DeviceGroup::abandon`).
 6. **B joins,** reading each scope from its start.
 

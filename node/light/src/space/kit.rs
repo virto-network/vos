@@ -196,6 +196,7 @@ impl<H: Host> Personal<H> {
             link,
             &mut Key::Lent(&mut signer, &sign),
             call,
+            None,
             &mut |link| match read.take() {
                 Some(place) => Ok(place),
                 None => overview_head(link),

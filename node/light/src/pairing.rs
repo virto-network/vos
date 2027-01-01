@@ -10,7 +10,7 @@
 //! | the check | [`Opened::Check`], which its user confirms | [`Joined::Check`], which it shows |
 //! | the offer | [`Opener::offer`], or [`Opener::decline`] | [`Joined::Offer`], or [`Joined::Declined`] |
 //! | the joiner's keys | [`Opened::Hello`] | [`Joiner::hello`] |
-//! | the group | [`Opener::hand_over`] | [`Joined::Handover`], and its acknowledgement |
+//! | the group | [`Opener::hand_over`], once its admin key signed the commit adding the joiner | [`Joined::Handover`], and its acknowledgement |
 //! | the add | [`Opened::Received`]: only now is the commit sent | |
 //!
 //! Sans I/O: each side's caller puts the items it is given
@@ -356,9 +356,10 @@ pub enum Opened {
     /// last message, in the slot; the user confirms the joiner shows
     /// `check`, then [`Opener::offer`].
     Check { check: String, put: Put },
-    /// The joiner's hello: pair it, then [`Opener::hand_over`].
+    /// The joiner's hello: make the commit adding it and have the admin key
+    /// sign it, then [`Opener::hand_over`].
     Hello(Hello),
-    /// The joiner holds the handover: make the commit adding it.
+    /// The joiner holds the handover: send the commit adding it.
     Received,
 }
 

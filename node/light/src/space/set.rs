@@ -9,8 +9,8 @@ use vos_personal::wire::{
     Recorded, Standing, Status,
 };
 
-use super::link::{AgentLink, Called, Hold, Key, Signer, answer};
-use super::prompts::{admin_sign, entered_kit, new_kit};
+use super::link::{AgentLink, Called, Hold, Key, Signer, Unsent, answer};
+use super::prompts::{AdminPrompt, admin_sign, entered_kit, new_kit};
 use super::{
     AdminKey, Approval, Error, Host, Locked, Personal, Posted, Prompts, answered, failed, logged,
     synced, unreached,
@@ -520,7 +520,7 @@ impl<H: Host> Personal<H> {
                 None => group.commit(None, now),
             }
             .map_err(failed)?;
-            match self.commit(&mut held, prompts, &prepared) {
+            match self.commit(&mut held, prompts, &prepared, None) {
                 Err(Error::AgentRefused(
                     PersonalError::MissingRemoval(_) | PersonalError::NotMatured(_),
                 )) if again => {}
@@ -586,6 +586,7 @@ impl<H: Host> Personal<H> {
                 link,
                 &mut Key::Lent(&mut signer, &sign),
                 call,
+                None,
                 &mut head,
                 &mut hold,
             )?;
@@ -622,21 +623,49 @@ impl<H: Host> Personal<H> {
         })
     }
 
+    /// `prepared`'s commit approved: signed by the admin key at its prompt,
+    /// placed at the log's head read just before, and not sent
+    /// ([`Personal::commit`] sends it). The signed call is kept nowhere but
+    /// in what this returns.
+    pub(super) fn approve(
+        &self,
+        held: &mut Locked,
+        prompts: &dyn Prompts,
+        prepared: &Prepared,
+    ) -> Result<Unsent, Error> {
+        let admin = held.state.admin.ok_or(Error::NoSpace)?.key;
+        let mut signer = held.admin;
+        let prompt = AdminPrompt::new(prompts, admin);
+        let sign = |message: &[u8]| prompt.sign(message);
+        let signed = self.with_link(held, Purpose::Personal, |link, held| {
+            let group = held.group.as_mut().ok_or(Error::NoSpace)?;
+            let place = read_to_head(link, group)?;
+            let call = prepared.call();
+            let key = &mut Key::Lent(&mut signer, &sign);
+            link.sign(key, call.method, call.at(place))
+                .map_err(|error| prompt.why(unreached(error)))
+        });
+        held.admin = signer;
+        signed
+    }
+
     /// `prepared`'s commit under the admin key, placed at the log's head
     /// this device read just before and signed there again while the agent
     /// refuses it for a head the log moved past, as every admin call is
     /// ([`call_placed`]), its message held before the call; its evidence
-    /// posted; a refused one abandoned.
+    /// posted; a refused one abandoned. `approved`, signed already
+    /// ([`Personal::approve`]), goes first.
     pub(super) fn commit(
         &self,
         held: &mut Locked,
         prompts: &dyn Prompts,
         prepared: &Prepared,
+        approved: Option<Unsent>,
     ) -> Result<Candidacy, Error> {
         let admin = held.state.admin.ok_or(Error::NoSpace)?.key;
         let mut signer = held.admin;
-        let prompted = admin_sign(prompts, admin);
-        let group_sign = |message: &[u8]| prompted(message);
+        let prompt = AdminPrompt::new(prompts, admin);
+        let group_sign = |message: &[u8]| prompt.sign(message);
         let result = self.with_link(held, Purpose::Personal, |link, held| {
             let group = std::cell::RefCell::new(held.group.as_mut().ok_or(Error::NoSpace)?);
             let mut head =
@@ -653,9 +682,11 @@ impl<H: Host> Personal<H> {
                 link,
                 &mut Key::Lent(&mut signer, &group_sign),
                 &prepared.call(),
+                approved,
                 &mut head,
                 &mut hold,
-            )?;
+            )
+            .map_err(|error| prompt.why(error))?;
             let group = group.into_inner();
             match answer::<Candidacy>(&called.outcome).map_err(failed)? {
                 Ok(candidacy) => {
@@ -694,20 +725,26 @@ impl<H: Host> Personal<H> {
 /// its call leaves ([`AgentLink::signed`]): signed again at the head read
 /// anew while the agent refuses it for a head the log moved past (an entry
 /// logged between the reading and the call) or, after a wake, `Settling`, at
-/// most [`PLACINGS`] signatures in all. The last call's answer.
+/// most [`PLACINGS`] signatures in all. `approved`, the call signed already,
+/// is the first of them. The last call's answer.
 pub(super) fn call_placed<H: Host>(
     link: &mut AgentLink<'_, H>,
     key: &mut Key<'_>,
     call: &Unplaced,
+    mut approved: Option<Unsent>,
     head: &mut dyn FnMut(&mut AgentLink<'_, H>) -> Result<Place, Error>,
     hold: Hold<'_>,
 ) -> Result<Called, Error> {
     let mut signed = 1;
     loop {
-        let place = head(link)?;
-        let called = link
-            .signed(key, call.method, call.at(place), &mut *hold)
-            .map_err(unreached)?;
+        let called = match approved.take() {
+            Some(unsent) => link.send_signed(key, unsent, &mut *hold),
+            None => {
+                let place = head(link)?;
+                link.signed(key, call.method, call.at(place), &mut *hold)
+            }
+        }
+        .map_err(unreached)?;
         let again = match answer::<()>(&called.outcome) {
             Ok(Err(PersonalError::Settling)) => {
                 answered(link.settle())?;

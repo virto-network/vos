@@ -9,7 +9,7 @@ use vos_personal::msg;
 use vos_personal::wire::PersonalError;
 use zeroize::Zeroizing;
 
-use super::link::Signer;
+use super::link::{Signer, Unsent};
 use super::prompts::secret;
 use super::state::Acked;
 use super::{
@@ -139,9 +139,12 @@ impl<H: Host> Personal<H> {
 
     /// The pairing the code shown opened, driven to its end: the
     /// handshake's messages, the user's confirmation that the new device
-    /// shows the handshake's check, the joiner's hello, the handover (the
-    /// archive and `R`), then, once the joiner acknowledged it, the commit
-    /// adding it; the enrollments it is owed held, each deferrable.
+    /// shows the handshake's check, the joiner's hello, the commit adding
+    /// it signed at the admin key's prompt, the handover (the archive and
+    /// `R`), then, once the joiner acknowledged it, that commit sent; the
+    /// enrollments it is owed held, each deferrable. Nothing is handed over
+    /// for an add the admin key did not sign: declined ([`Error::Declined`])
+    /// or failed, the slot is closed.
     pub fn pair_await(&self, prompts: &dyn Prompts) -> Result<Paired, Error> {
         let done = self.opened(prompts);
         self.waiting.end();
@@ -203,7 +206,8 @@ impl<H: Host> Personal<H> {
 
     /// The pairing's exchange over the slot, to the commit adding the
     /// joiner once it acknowledged the handover: the joiner's hello. The
-    /// commit made at the hello is in `prepared` until its call.
+    /// commit made at the hello is in `prepared` until its call, and the
+    /// call signed then is here alone, so a pairing cut short sends none.
     fn handshake(
         &self,
         held: &mut Locked,
@@ -214,6 +218,7 @@ impl<H: Host> Personal<H> {
         prepared: &mut Option<Prepared>,
     ) -> Result<Hello, Error> {
         let mut hello: Option<Hello> = None;
+        let mut approved: Option<Unsent> = None;
         loop {
             if self.host.now() > expires {
                 return Err(Error::SlotExpired);
@@ -249,7 +254,7 @@ impl<H: Host> Personal<H> {
                     self.put(held, &put)?;
                 }
                 Opened::Hello(heard) => {
-                    prompts.stage(super::Stage::HandingOver);
+                    prompts.stage(super::Stage::Approving);
                     // The commit is made on what the log decided, its admin
                     // key the one the set shows.
                     self.settle(held)?;
@@ -271,7 +276,17 @@ impl<H: Host> Personal<H> {
                     let (made, pairing) = group
                         .pair(heard.device.clone(), heard.key_package.clone(), now, owed)
                         .map_err(failed)?;
-                    *prepared = Some(made);
+                    let made = prepared.insert(made);
+                    // The admin key approves the add before the group's keys
+                    // are handed over. The joiner waits out a closed slot.
+                    match self.approve(held, prompts, made) {
+                        Ok(unsent) => approved = Some(unsent),
+                        Err(error) => {
+                            let _ = self.close_slot(held, opener);
+                            return Err(error);
+                        }
+                    }
+                    prompts.stage(super::Stage::HandingOver);
                     for put in opener.hand_over(&pairing).map_err(failed)? {
                         self.put(held, &put)?;
                     }
@@ -279,11 +294,12 @@ impl<H: Host> Personal<H> {
                 }
                 Opened::Received => {
                     let made = prepared.take().ok_or_else(|| failed("no commit made"))?;
-                    prompts.stage(super::Stage::Approving);
+                    let approved = approved.take();
+                    // Signed again only for a place the log moved past.
                     // Refused, the commit is abandoned; one taken past
                     // another device's commit since the hello is pairing's
                     // to make again.
-                    self.commit(held, prompts, &made)
+                    self.commit(held, prompts, &made, approved)
                         .map_err(|error| match error {
                             Error::AgentRefused(PersonalError::EpochTaken) => {
                                 Error::CommittedMeanwhile

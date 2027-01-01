@@ -19,7 +19,7 @@ use vos_chip::context::Message;
 use vos_light::group::Alarm;
 use vos_light::job::Notice;
 use vos_light::space::{
-    Adds, ClaimRequest, Enrolled, Error, Host, Other, Owed, Paired, Personal, Phase, Posted,
+    Adds, ClaimRequest, Enrolled, Error, Host, Other, Owed, Paired, Personal, Phase, Posted, Stage,
 };
 use vos_light_testkit::spaces::CREDENTIALS;
 use vos_light_testkit::{Death, Phone, Reach, Step, World, artifacts, policy};
@@ -1421,6 +1421,179 @@ fn a_pairing_hands_nothing_over_until_its_check_is_confirmed() {
     assert_eq!(id, 1);
     assert_eq!(checks(&first.phone)[1], checks(&joiner.phone)[1]);
     assert_ne!(checks(&first.phone)[0], checks(&first.phone)[1]);
+}
+
+/// How many times the phone tagged `tag` asked `step`.
+fn asked(world: &World, tag: u8, step: Step) -> usize {
+    let trace = world.trace(tag);
+    trace.iter().filter(|asked| **asked == step).count()
+}
+
+/// The admin key approves an add before the group's keys are handed over,
+/// a strong admin's and a delayed one's alike: an opener whose user
+/// declines its prompt, or whose keystore fails it, puts nothing in the
+/// slot past its offer, closes it and commits nothing; approved, the same
+/// two phones pair, the signature asked before the handover.
+#[test]
+fn a_pairing_hands_nothing_over_until_the_admin_key_signs() {
+    let world = world_of(Policy {
+        slot_ttl_ms: 20_000,
+        ..suite()
+    });
+    for (n, software) in [(0, false), (1, true)] {
+        let home = world.home([0x63 + n; 32], 2, 1);
+        let tag = 0xd0 + n;
+        let first = device(&world, tag);
+        *first.phone.software.lock().unwrap() = software;
+        first.claim(&world, home);
+        let joiner = device(&world, 0xd2 + n);
+        let failed = Error::Source("no such key".into());
+        for refusal in [Error::Declined, failed] {
+            let code = first.space.pair_offer(&first.phone).unwrap();
+            let mut admins = first.phone.admins.lock().unwrap();
+            let kept = admins.clone();
+            if refusal == Error::Declined {
+                first.phone.decline(1);
+            } else {
+                admins.clear();
+            }
+            drop(admins);
+            world.trace_from_now(tag);
+            std::thread::scope(|scope| {
+                let opener = scope.spawn(|| first.space.pair_await(&first.phone));
+                let joined = joiner.space.pair_join(&joiner.phone, &code.code, "joiner");
+                assert_eq!(opener.join().unwrap().unwrap_err(), refusal);
+                assert_eq!(joined.unwrap_err(), Error::SlotExpired);
+            });
+            *first.phone.admins.lock().unwrap() = kept;
+            let call = |method| asked(&world, tag, Step::call(method));
+            assert_eq!(call(msg::Put::ID), 2, "the handshake and the offer");
+            assert_eq!(call(msg::CloseSlot::ID), 1);
+            assert_eq!(call(msg::Commit::ID), 0);
+            assert_ne!(joiner.space.status().unwrap().phase, Phase::Joining);
+        }
+        assert_eq!(first.space.devices().unwrap().len(), 1);
+
+        first.phone.stages.lock().unwrap().clear();
+        world.trace_from_now(tag);
+        assert_eq!(first.pair(&joiner), 1);
+        assert_eq!(asked(&world, tag, Step::call(msg::Commit::ID)), 1);
+        let stages = [
+            Stage::Scanned,
+            Stage::Checked,
+            Stage::Approving,
+            Stage::HandingOver,
+        ];
+        let stages = stages.map(|stage| stage as u8);
+        assert_eq!(*first.phone.stages.lock().unwrap(), stages);
+    }
+}
+
+/// An add approved and never sent is no add: its opener killed at the
+/// handover, or its joiner before it acknowledged it, no process of the
+/// opener's sends it after, and the next pairing makes its own.
+#[test]
+fn an_add_approved_and_cut_short_is_never_sent() {
+    let world = world_of(Policy {
+        slot_ttl_ms: 15_000,
+        ..suite()
+    });
+    for (n, opener_dies) in [(0, true), (1, false)] {
+        let home = world.home([0x65 + n; 32], 2, 1);
+        let (tag, other) = (0xd4 + n, 0xd6 + n);
+        let first = device(&world, tag);
+        first.claim(&world, home);
+        let joiner = device(&world, other);
+        let code = first.space.pair_offer(&first.phone).unwrap();
+        // The opener's third put is its handover's first item; the
+        // joiner's, its acknowledgement.
+        let dying = if opener_dies { tag } else { other };
+        world.kill(dying, Step::call(msg::Put::ID), 3, Death::Before);
+        *first.phone.signed.lock().unwrap() = None;
+        world.trace_from_now(tag);
+        std::thread::scope(|scope| {
+            let opener = scope.spawn(|| first.space.pair_await(&first.phone));
+            let joined = joiner.space.pair_join(&joiner.phone, &code.code, "joiner");
+            joined.unwrap_err();
+            opener.join().unwrap().unwrap_err();
+        });
+        assert!(first.phone.signed.lock().unwrap().is_some(), "approved");
+        world.revive(dying);
+        let first = first.restarted(&world);
+        first.pass();
+        first.pass();
+        assert_eq!(asked(&world, tag, Step::call(msg::Commit::ID)), 0);
+        assert_eq!(first.space.devices().unwrap().len(), 1);
+        let _ = joiner.space.pass(vos_light_testkit::wall());
+        assert_eq!(first.pair(&joiner), 1);
+    }
+}
+
+/// An approved add the agent refuses, as a delayed admin's to wait or for
+/// another device's commit: the pairing says which.
+#[test]
+fn an_approved_add_refused_is_named() {
+    let refusals = [
+        (PersonalError::Delayed, Error::DelayedAdmin),
+        (PersonalError::EpochTaken, Error::CommittedMeanwhile),
+    ];
+    let world = world();
+    for (n, (refusal, named)) in (0..).zip(refusals) {
+        let home = world.home([0x67 + n; 32], 2, 1);
+        let tag = 0xd8 + n;
+        let first = device(&world, tag);
+        *first.phone.software.lock().unwrap() = true;
+        first.claim(&world, home);
+        let joiner = device(&world, 0xda + n);
+        joiner.space.set_wait(1_000);
+        world.refuse(tag, Step::call(msg::Commit::ID), refusal, 1);
+        let code = first.space.pair_offer(&first.phone).unwrap();
+        std::thread::scope(|scope| {
+            let opener = scope.spawn(|| first.space.pair_await(&first.phone));
+            let joined = joiner.space.pair_join(&joiner.phone, &code.code, "joiner");
+            assert_eq!(opener.join().unwrap().unwrap_err(), named);
+            assert_eq!(joined.unwrap_err(), Error::NotJoinedYet);
+        });
+    }
+}
+
+/// Another device's admin call logged between an add's approval and its
+/// sending leaves the signed call no place in the log: the agent refuses
+/// it, and it is signed again at the head and taken.
+#[test]
+fn an_approved_add_another_admin_call_passed_is_signed_again() {
+    let world = world_of(Policy {
+        probation_ms: 1_000,
+        operation_delay_ms: 60_000,
+        ..suite()
+    });
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0xdc);
+    first.claim(&world, home);
+    let second = device(&world, 0xdd);
+    first.pair(&second);
+    after(1_000);
+    second.pass();
+    let joiner = device(&world, 0xde);
+    let code = first.space.pair_offer(&first.phone).unwrap();
+    world.trace_from_now(0xdc);
+    // The joiner's acknowledgement waits for its next process.
+    world.kill(0xde, Step::call(msg::Put::ID), 3, Death::Before);
+    std::thread::scope(|scope| {
+        let opener = scope.spawn(|| first.space.pair_await(&first.phone));
+        let joined = joiner.space.pair_join(&joiner.phone, &code.code, "joiner");
+        joined.unwrap_err();
+        second.space.remove(&second.phone, 0).unwrap();
+        world.revive(0xde);
+        let joiner = joiner.restarted(&world);
+        while !opener.is_finished() {
+            let _ = joiner.space.pass(vos_light_testkit::wall());
+            second.pass();
+            std::thread::sleep(Duration::from_millis(200));
+        }
+        assert_eq!(opener.join().unwrap().unwrap().device, 2);
+    });
+    assert_eq!(asked(&world, 0xdc, Step::call(msg::Commit::ID)), 2);
 }
 
 /// A cosign whose evidence post dies on the way is held past the maturity
