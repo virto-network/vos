@@ -104,6 +104,8 @@ pub struct Status {
     /// otherwise ([`Personal::changed`] waits for that). It is of this opening
     /// of the space alone, never 0, and starts anywhere: one kept from an
     /// earlier opening says nothing, and is taken for no number of this one.
+    /// Another one too when a pass of a space over the library's own host
+    /// found something else than the one before.
     pub version: u64,
     /// Where the flow under way is, if one said so.
     pub under_way: Option<Stage>,

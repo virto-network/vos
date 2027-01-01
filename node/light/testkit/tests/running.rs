@@ -1,0 +1,520 @@
+//! The personal space over the library's own host (`light-node.md` §2.2),
+//! its network the testkit's world and its clocks the test's: what it
+//! starts and when, the passes that run by themselves, and a close at any
+//! time. Each test reads the process's threads, so they run one at a time.
+
+use std::pin::pin;
+use std::sync::{Arc, Mutex, MutexGuard, mpsc};
+use std::task::{Context, Poll, Waker};
+use std::time::{Duration, Instant};
+
+use vos_chip::context::Message;
+use vos_light::space::{
+    ClaimRequest, Error, Network, NetworkError, OwnSettings, Parts, Phase, Prompts, Running, Stage,
+    TOR,
+};
+use vos_light::tor::BootstrapError;
+use vos_light_testkit::{
+    Asked, Death, Delays, Near, Phone, Prompt, Start, Step, World, artifacts, policy,
+};
+use vos_personal::msg;
+use vos_personal::wire::{KitKind, Policy};
+
+const HOME: [u8; 32] = [0xd0; 32];
+const TAG: u8 = 1;
+const MINUTE: Duration = Duration::from_secs(60);
+/// How long a close may take, a debug build's proof aside.
+const BOUND: Duration = Duration::from_secs(20);
+
+fn alone() -> MutexGuard<'static, ()> {
+    static ALONE: Mutex<()> = Mutex::new(());
+    ALONE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The threads the library starts: its runtime's, its schedule's and its
+/// prover's.
+const STARTED: [&str; 3] = ["vos-net", "vos-pass", "vos-prove"];
+
+/// The library's threads in this process.
+fn all_threads() -> usize {
+    STARTED.into_iter().map(threads).sum()
+}
+
+/// Those named `name`.
+fn threads(name: &str) -> usize {
+    let tasks = std::fs::read_dir("/proc/self/task").unwrap();
+    tasks
+        .filter_map(|task| std::fs::read_to_string(task.ok()?.path().join("comm")).ok())
+        .filter(|comm| comm.trim_end() == name)
+        .count()
+}
+
+struct Device {
+    world: Arc<World>,
+    near: Arc<Near>,
+    home: u32,
+    phone: Phone,
+    directory: tempfile::TempDir,
+    settings: OwnSettings,
+    _alone: MutexGuard<'static, ()>,
+}
+
+impl Device {
+    fn new() -> Self {
+        Self::at(Policy {
+            lease_ms: Policy::DEFAULT.lease_ms,
+            ..policy()
+        })
+    }
+
+    fn at(policy: Policy) -> Self {
+        let alone = alone();
+        let world = World::new();
+        world.state.lock().unwrap().policy = Some(policy);
+        let home = world.home(HOME, 2, 1);
+        Self {
+            near: Near::new(&world, TAG),
+            home,
+            phone: Phone::new(TAG),
+            directory: tempfile::tempdir().unwrap(),
+            settings: OwnSettings::default(),
+            world,
+            _alone: alone,
+        }
+    }
+
+    fn parts(&self) -> Parts {
+        Parts {
+            artifacts: artifacts().clone(),
+            auth: self.world.stock.auth.clone(),
+        }
+    }
+
+    fn open(&self) -> Running {
+        let around = Arc::clone(&self.near);
+        let space =
+            Running::open_around(self.directory.path(), &self.parts(), &self.settings, around);
+        space.unwrap()
+    }
+
+    fn claim(&self, space: &Running, prompts: &dyn Prompts) -> Result<(), Error> {
+        let request = ClaimRequest {
+            home: self.world.home_of(self.home),
+            kit: KitKind::Phrase,
+            label: "claimer".into(),
+        };
+        space.claim(prompts, request).map(|_| ())
+    }
+
+    fn claimed(&self) -> Running {
+        let space = self.open();
+        self.claim(&space, &self.phone).unwrap();
+        assert_eq!(space.status().unwrap().phase, Phase::Held);
+        space
+    }
+
+    /// `space` closed and let go: nothing of it runs after.
+    fn close(&self, space: Running) {
+        let began = Instant::now();
+        space.close();
+        assert!(began.elapsed() < BOUND, "{:?}", began.elapsed());
+        assert_eq!(all_threads(), 0);
+        let status = space.status().unwrap();
+        let mut context = Context::from_waker(Waker::noop());
+        let changed = pin!(space.changed(status.version)).poll(&mut context);
+        assert_eq!(changed, Poll::Ready(None));
+    }
+
+    /// What `f` asks of the home, once the schedule waits for about a
+    /// period again.
+    fn asked(&self, f: impl FnOnce()) -> usize {
+        self.world.trace_from_now(TAG);
+        f();
+        self.near.waits(about(15));
+        self.world.trace(TAG).len()
+    }
+}
+
+/// A wait of `minutes`, less what the test itself took.
+fn about(minutes: u32) -> impl Fn(Duration) -> bool {
+    let long = MINUTE * minutes;
+    move |left| left <= long && left + MINUTE / 2 > long
+}
+
+/// A device that holds no space opens, is read, makes a pass and closes
+/// with no thread, no network and no Tor directory, whatever its clock says.
+#[test]
+fn a_device_with_no_space_starts_nothing() {
+    // The threads of the stores it lets go end too, if not at once.
+    fn stores_end() {
+        let began = Instant::now();
+        while threads("fjall:worker") > 0 {
+            assert!(began.elapsed() < BOUND);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+    let device = Device::new();
+    let open = Running::open(
+        device.directory.path(),
+        &device.parts(),
+        &OwnSettings::default(),
+    );
+    let space = open.unwrap();
+    assert_eq!(space.status().unwrap().network, Network::Off);
+    space.sync().unwrap();
+    assert_eq!(all_threads(), 0);
+    assert!(!device.directory.path().join(TOR).exists());
+    assert!(threads("fjall:worker") > 0);
+    device.close(space);
+    stores_end();
+
+    let space = device.open();
+    device.near.advance(MINUTE * 60 * 24);
+    space.sync().unwrap();
+    assert_eq!((all_threads(), device.near.connects()), (0, 0));
+    device.close(space);
+}
+
+/// A claim from a device's first open to the space held: the network starts
+/// with it, once, and is said; the prover is gone as it ends. The space
+/// closed and opened again is followed at once.
+#[test]
+fn a_claim_starts_what_it_needs() {
+    let device = Device::new();
+    let space = device.open();
+    let proving = Mutex::new(0);
+    let first = Mutex::new(None);
+    let prompts = Asked {
+        phone: &device.phone,
+        at: |prompt| {
+            let status = space.status().unwrap();
+            if prompt == Prompt::Stage(Stage::Proving) {
+                first.lock().unwrap().get_or_insert(status.network);
+            }
+            *proving.lock().unwrap() += threads("vos-prove");
+            Ok(())
+        },
+    };
+    device.claim(&space, &prompts).unwrap();
+    assert_eq!(*first.lock().unwrap(), Some(Network::Connected));
+    assert_eq!((*proving.lock().unwrap(), threads("vos-prove")), (0, 0));
+    let status = space.status().unwrap();
+    assert_eq!(
+        (status.phase, status.network),
+        (Phase::Held, Network::Connected)
+    );
+    assert_eq!(device.near.connects(), 1);
+    // The world's own blocking calls may add one of the runtime's.
+    assert!(threads("vos-net") >= 2);
+    assert_eq!(threads("vos-pass"), 1);
+    device.near.waits(about(15));
+    device.close(space);
+
+    let space = device.open();
+    device.near.waits(about(15));
+    assert_eq!(space.found().unwrap().stopped, None);
+    assert_eq!(device.near.connects(), 2);
+    device.close(space);
+}
+
+/// A pass runs by itself a quarter of an hour after the last and not before,
+/// the thread asleep between and the network dormant after it; one the app makes puts the next off.
+#[test]
+fn a_pass_runs_when_it_is_due() {
+    let device = Device::new();
+    let space = device.claimed();
+    device.near.waits(about(15));
+    // What the claim said last may wake it still; then nothing does.
+    let quiet = || {
+        let woken = device.near.woken();
+        std::thread::sleep(Duration::from_millis(300));
+        device.near.woken() == woken
+    };
+    assert!((0..10).any(|_| quiet()));
+
+    device.world.trace_from_now(TAG);
+    device.near.advance(MINUTE * 14);
+    device.near.waits(about(1));
+    assert_eq!(device.world.trace(TAG), []);
+    assert_eq!(space.found(), None);
+    assert!(!device.near.dormant());
+    assert!(device.asked(|| device.near.advance(MINUTE)) > 0);
+    assert!(device.near.dormant());
+    assert_eq!(space.found().unwrap().stopped, None);
+
+    device.near.advance(MINUTE * 10);
+    device.near.waits(about(5));
+    assert!(device.asked(|| assert_eq!(space.sync().unwrap().stopped, None)) > 0);
+    assert!(!device.near.dormant());
+    device.close(space);
+}
+
+/// A pass runs as the status turns by the clock, here the agent's lease
+/// running out, before its period is over.
+#[test]
+fn a_pass_runs_as_the_status_turns() {
+    let device = Device::at(policy());
+    assert_eq!(policy().lease_ms, 10 * 60_000);
+    let space = device.claimed();
+    device.near.waits(about(10));
+    device.world.trace_from_now(TAG);
+    device.near.advance(MINUTE * 9);
+    device.near.waits(about(1));
+    assert_eq!(device.world.trace(TAG), []);
+    device.near.advance(MINUTE);
+    device.near.waits(|left| left > MINUTE * 5);
+    assert!(!device.world.trace(TAG).is_empty());
+    device.close(space);
+}
+
+/// A pass that fails runs again after a minute, then two, four, eight and a
+/// quarter of an hour; one that does not, after its period again.
+#[test]
+fn a_pass_that_fails_backs_off() {
+    let device = Device::new();
+    let space = device.claimed();
+    device.near.waits(about(15));
+    device
+        .world
+        .kill(TAG, Step::query(msg::Overview::ID), 1, Death::Before);
+    device.near.advance(MINUTE * 15);
+    for minutes in [1, 2, 4, 8, 15] {
+        device.near.waits(about(minutes));
+        let found = space.found().unwrap();
+        assert!(
+            matches!(found.stopped, Some(Error::Unreachable(_))),
+            "{found:?}"
+        );
+        if minutes < 15 {
+            device.near.advance(MINUTE * minutes);
+        }
+    }
+    device.world.revive(TAG);
+    assert_eq!(space.sync().unwrap().stopped, None);
+    device.near.waits(about(15));
+    device.close(space);
+}
+
+/// A pass that finds no network starts it once, whatever it asks.
+#[test]
+fn a_pass_starts_the_network_once() {
+    let device = Device::new();
+    device.close(device.claimed());
+    let offline = || Start::Fails(BootstrapError::Blocked("no".into()));
+    (0..8).for_each(|_| device.near.start(offline()));
+    let began = device.near.connects();
+    let space = device.open();
+    for (passes, minutes) in [(1, 1), (2, 2)] {
+        device.near.waits(about(minutes));
+        assert_eq!(device.near.connects() - began, passes);
+        device.near.advance(MINUTE * minutes);
+    }
+    device.near.waits(about(4));
+    assert!(matches!(space.sync(), Ok(passed) if passed.stopped.is_some()));
+    assert_eq!(device.near.connects() - began, 4);
+    device.close(space);
+}
+
+/// A pass that waited for a flow is made at the time it begins: a clock
+/// that went on meanwhile is no alarm.
+#[test]
+fn a_pass_reads_the_time_as_it_begins() {
+    let device = Device::new();
+    let space = device.claimed();
+    device.near.waits(about(15));
+    let (asked, asking) = mpsc::channel();
+    let (answer, answered) = mpsc::channel::<()>();
+    let answered = Mutex::new(answered);
+    std::thread::scope(|scope| {
+        let (device, space) = (&device, &space);
+        let moving = scope.spawn(move || {
+            let prompts = Asked {
+                phone: &device.phone,
+                at: |prompt| {
+                    if prompt == Prompt::Phrase {
+                        asked.send(()).unwrap();
+                        answered.lock().unwrap().recv().unwrap();
+                    }
+                    Ok(())
+                },
+            };
+            space.rotate_kit(&prompts, KitKind::Phrase)
+        });
+        asking.recv().unwrap();
+        device.near.waits(about(15));
+        device.near.advance(MINUTE * 15);
+        // Due, it waits for the space; no clock says when it does.
+        std::thread::sleep(Duration::from_millis(300));
+        device.near.advance(MINUTE * 120);
+        answer.send(()).unwrap();
+        let _ = moving.join().unwrap();
+    });
+    device.near.waits(about(15));
+    assert_eq!(space.found().unwrap().alarms, []);
+    device.close(space);
+}
+
+/// Where the system's job makes the passes, none runs by itself and no
+/// thread waits for one.
+#[test]
+fn a_schedule_turned_off_runs_nothing() {
+    let mut device = Device::new();
+    device.settings.scheduled = false;
+    let space = device.claimed();
+    assert_eq!(threads("vos-pass"), 0);
+    device.world.trace_from_now(TAG);
+    device.near.advance(MINUTE * 60);
+    assert_eq!(device.world.trace(TAG), []);
+    assert_eq!(space.sync().unwrap().stopped, None);
+    assert!(!device.world.trace(TAG).is_empty());
+    device.close(space);
+}
+
+/// A network that does not start fails what needed it, says why, and is
+/// started again by what needs it next.
+#[test]
+fn a_network_that_fails_is_started_again() {
+    let device = Device::new();
+    let space = device.open();
+    for (error, kind) in [
+        (BootstrapError::Clock, NetworkError::Clock),
+        (BootstrapError::Blocked("no".into()), NetworkError::Blocked),
+        (BootstrapError::State("no".into()), NetworkError::Other),
+    ] {
+        let why = error.to_string();
+        device.near.start(Start::Fails(error));
+        let claimed = device.claim(&space, &device.phone);
+        assert_eq!(claimed, Err(Error::Unreachable(why)));
+        assert_eq!(space.status().unwrap().network, Network::Failed(kind));
+    }
+    device.claim(&space, &device.phone).unwrap();
+    assert_eq!(device.near.connects(), 4);
+    device.close(space);
+}
+
+/// A claim is made, and the space closed, on a thread of the app's own
+/// runtime.
+#[test]
+fn an_app_s_runtime_calls_it() {
+    let device = Device::new();
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .thread_name("app")
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(async { device.close(device.claimed()) });
+}
+
+/// Closed while `claiming` is where `at` says, the claim answers that it was
+/// stopped, and the device opened again claims.
+fn close_during_a_claim(device: &Device, at: impl Fn(&Running) -> bool) {
+    let space = device.open();
+    std::thread::scope(|scope| {
+        let claiming = scope.spawn(|| device.claim(&space, &device.phone));
+        while !at(&space) {
+            assert!(!claiming.is_finished(), "{:?}", claiming.join());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let began = Instant::now();
+        space.close();
+        assert!(began.elapsed() < BOUND);
+        assert_eq!(claiming.join().unwrap(), Err(Error::Stopped));
+        // What begins after is stopped too, and starts nothing.
+        assert_eq!(device.claim(&space, &device.phone), Err(Error::Stopped));
+        assert_eq!(space.sync(), Err(Error::Stopped));
+        assert_eq!(all_threads(), 0);
+    });
+    drop(space);
+    device.world.delay(Delays::default());
+    device.close(device.claimed());
+}
+
+#[test]
+fn a_close_ends_a_claim_while_the_network_starts() {
+    let device = Device::new();
+    device.near.start(Start::Stalls);
+    close_during_a_claim(&device, |space| {
+        space.status().unwrap().network == Network::Connecting
+    });
+}
+
+#[test]
+fn a_close_ends_a_claim_s_request() {
+    let device = Device::new();
+    device.world.delay(Delays {
+        connect: Duration::from_secs(86_400),
+        ..Delays::default()
+    });
+    close_during_a_claim(&device, |space| {
+        space.status().unwrap().network == Network::Connected
+    });
+}
+
+/// A close waits for the proof begun, whose request is not sent.
+#[test]
+fn a_close_waits_for_a_proof() {
+    let device = Device::new();
+    close_during_a_claim(&device, |_| threads("vos-prove") > 0);
+}
+
+/// A close does not wait for the user: the flow that asks them is stopped
+/// once they answer.
+#[test]
+fn a_close_waits_for_no_prompt() {
+    let device = Device::new();
+    let space = device.open();
+    let (asked, asking) = mpsc::channel();
+    let (answer, answered) = mpsc::channel::<()>();
+    let answered = Mutex::new(answered);
+    std::thread::scope(|scope| {
+        let (device, space) = (&device, &space);
+        let claiming = scope.spawn(move || {
+            let prompts = Asked {
+                phone: &device.phone,
+                at: |prompt| {
+                    if prompt == Prompt::Phrase {
+                        asked.send(()).unwrap();
+                        answered.lock().unwrap().recv().unwrap();
+                    }
+                    Ok(())
+                },
+            };
+            device.claim(space, &prompts)
+        });
+        asking.recv().unwrap();
+        let began = Instant::now();
+        space.close();
+        assert!(began.elapsed() < BOUND);
+        assert_eq!(all_threads(), 0);
+        answer.send(()).unwrap();
+        assert_eq!(claiming.join().unwrap(), Err(Error::Stopped));
+    });
+    drop(space);
+    device.close(device.claimed());
+}
+
+/// A space closed while a pass runs by itself has it told to stop, and one
+/// opened after is followed at once.
+#[test]
+fn a_close_ends_a_pass() {
+    let device = Device::new();
+    device.close(device.claimed());
+    device.world.delay(Delays {
+        connect: Duration::from_secs(86_400),
+        ..Delays::default()
+    });
+    let space = device.open();
+    while space.status().unwrap().network != Network::Connected {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(space.found(), None);
+    device.close(space);
+
+    device.world.delay(Delays::default());
+    let space = device.open();
+    device.near.waits(about(15));
+    assert_eq!(space.found().unwrap().stopped, None);
+    device.close(space);
+}

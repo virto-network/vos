@@ -47,8 +47,8 @@
 //!   it answers [`Error::Stopped`], and called again it goes on from what
 //!   the store holds.
 //! - **The own host** (`Running`, the `tor` feature): the space opened
-//!   over a [`Host`] of the library's, for an app with no network or
-//!   prover of its own (`own`).
+//!   over a [`Host`] of the library's, for an app with no network, prover or
+//!   job of its own (`own`, `schedule`).
 //! - **The pass** ([`Personal::pass`]): the background job's, on the
 //!   `Background` isolation group, a flow's on `Personal`; the personal
 //!   agent's traffic never shares a circuit with a proof.
@@ -68,6 +68,8 @@ mod prompts;
 mod restore;
 #[cfg(feature = "tor")]
 mod running;
+#[cfg(feature = "tor")]
+mod schedule;
 mod set;
 mod state;
 mod status;
@@ -116,6 +118,8 @@ pub use own::{Around, Connecting};
 pub use pairing::PairCode;
 #[cfg(feature = "tor")]
 pub use running::{OwnSettings, Parts, Running, TOR};
+#[cfg(feature = "tor")]
+pub use schedule::EVERY_MS;
 pub use set::{AdminOffer, Device};
 pub use status::{Changed, Network, NetworkError, NetworkSaid, Phase, Status};
 pub use stop::{Stop, Stopped};
@@ -638,8 +642,15 @@ impl<H: Host> Personal<H> {
     /// that holds no space finds nothing, and the pass that reads its own
     /// leave through answers nothing: what it found was the space's it left.
     pub fn pass(&self, now: u64) -> Result<Passed, Error> {
+        self.pass_at(|| now)
+    }
+
+    /// [`Personal::pass`] at the time `now` reads once the space is held: a
+    /// flow it waits for may take long.
+    fn pass_at(&self, now: impl FnOnce() -> u64) -> Result<Passed, Error> {
         let stop = self.stops.begin();
         let mut held = self.hold(&stop)?;
+        let now = now();
         let mut failures = Vec::new();
         failures.extend(self.acknowledge(&mut held).err());
         failures.extend(self.close_stopped(&mut held).err());

@@ -5,8 +5,8 @@
 //!   at the first request; a home pinned before is kept and waits for it.
 //!   Requests made while Tor starts wait for the one start; one that failed
 //!   is tried again by the next request.
-//! - **At rest.** With no request for [`LINGER`] the client is dormant: no
-//!   connection, no circuit, no timer.
+//! - **At rest.** With no request for [`LINGER`], or as a pass that ran by
+//!   itself ends, the client is dormant: no connection, no circuit, no timer.
 //! - **The prover** is made for a proof and dropped after it.
 //! - **Closed**, it ends its requests, waits for a proof begun, shuts Tor
 //!   down and joins its threads.
@@ -21,6 +21,7 @@ use tokio::task::AbortHandle;
 use vos_agent_abi::Decode;
 use vos_credentials::wire::Onion;
 
+use super::schedule::Schedule;
 use super::status::{Network, NetworkError, NetworkSaid};
 use super::stop::{Stop, Stops};
 use super::watch::{Watch, wait};
@@ -133,6 +134,8 @@ struct Net {
     users: usize,
     /// What makes the client dormant once it lingered.
     rest: Option<AbortHandle>,
+    /// While a pass runs, whether the network failed to start for it.
+    pass: Option<bool>,
     closed: bool,
 }
 
@@ -155,6 +158,7 @@ pub struct Own {
     /// Told once it closes, with what was asked of it outside any flow.
     stops: Stops,
     said: Arc<OnceLock<NetworkSaid>>,
+    pub(super) schedule: Schedule,
 }
 
 /// A request or a proof under way, the client kept awake and the runtime
@@ -199,10 +203,15 @@ const CLOSED: &str = "the space is closed";
 
 impl Own {
     /// Over `around`, its claims proved under the release artifact `auth`.
-    pub(super) fn new(around: Arc<dyn Around>, auth: &[u8]) -> Result<Self, Error> {
+    pub(super) fn new(
+        around: Arc<dyn Around>,
+        auth: &[u8],
+        scheduled: bool,
+    ) -> Result<Self, Error> {
         let auth = Release::decode_exact(auth)
             .ok_or_else(|| failed("the auth kernel's release artifact does not decode"))?;
         Ok(Self {
+            schedule: Schedule::new(Arc::clone(&around), scheduled),
             around,
             auth,
             net: Watch::new(Net {
@@ -211,6 +220,7 @@ impl Own {
                 pins: BTreeMap::new(),
                 users: 0,
                 rest: None,
+                pass: None,
                 closed: false,
             }),
             stops: Stops::new(),
@@ -259,13 +269,15 @@ impl Own {
 
     /// The client, waited for while it starts and until `stop` is told:
     /// started unless it is, and again if its last start failed before
-    /// this was asked.
+    /// this was asked, but once for all a pass asks.
     fn client(&self, runtime: &Handle, stop: &Stop) -> Result<Client, String> {
         let mut asked = false;
         loop {
             let (number, client) = self.net.turn(|net| match &net.way {
                 Way::Up(client) => (false, Some(Ok(client.clone()))),
-                Way::Failed(why) if asked => (false, Some(Err(why.clone()))),
+                Way::Failed(why) if asked || net.pass == Some(true) => {
+                    (false, Some(Err(why.clone())))
+                }
                 Way::Connecting => (false, None),
                 Way::Off | Way::Failed(_) => {
                     net.way = Way::Connecting;
@@ -293,12 +305,27 @@ impl Own {
     ) -> Result<T, String> {
         let _user = self.begin()?;
         let stop = stop.or(&self.stops.begin());
+        self.schedule.start();
         let runtime = self.runtime()?;
         let client = self.client(&runtime, &stop)?;
         // The future's timers are the runtime's, the thread that waits for
         // it the caller's, which may be another runtime's.
         let _entered = runtime.enter();
         stopped(&stop, asked(client))?.map_err(|error| error.to_string())
+    }
+
+    /// What is asked from now on is one pass's, which holds the space.
+    pub(super) fn pass_begins(&self) {
+        self.net.turn(|net| (false, net.pass = Some(false)));
+    }
+
+    pub(super) fn pass_ended(&self) {
+        self.net.turn(|net| (false, net.pass = None));
+    }
+
+    /// The client dormant now, unless something uses it.
+    pub(super) fn rest(&self) {
+        doze(&self.net);
     }
 
     /// Everything under way told to stop and waited for, a proof begun to
@@ -395,6 +422,9 @@ async fn connect(around: Arc<dyn Around>, net: Arc<Watch<Net>>, said: Arc<OnceLo
             for (home, routes) in &net.pins {
                 client.set_space(*home, routes.clone());
             }
+        }
+        if let (Way::Failed(_), Some(failed)) = (&way, &mut net.pass) {
+            *failed = true;
         }
         net.way = way;
         // Whoever asked may have given up since.

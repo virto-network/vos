@@ -10,6 +10,8 @@
 //!   request;
 //! - [`spaces`]: those spaces' agents, running the system chips;
 //! - [`Reach`]: a phone's [`Host`] over that world;
+//! - [`Near`]: what the light node's own host takes from the system, over
+//!   that world;
 //! - [`ssh`]: the gateway's SSH server on an in-memory stream, each
 //!   connection recorded, which the world and the Tor client's tests
 //!   answer behind.
@@ -18,6 +20,7 @@
 //! [`Host`]: vos_light::space::Host
 
 mod held;
+mod near;
 mod operator;
 mod phone;
 mod reach;
@@ -26,6 +29,7 @@ pub mod ssh;
 pub mod world;
 
 pub use held::Held;
+pub use near::{Near, Start};
 pub use operator::packages;
 pub use phone::{Asked, Phone, Prompt, hmac};
 pub use reach::Reach;
