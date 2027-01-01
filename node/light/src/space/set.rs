@@ -16,7 +16,7 @@ use super::{
     AdminKey, Approval, Error, Host, Locked, Personal, Posted, Prompts, answered, failed, logged,
     store_failed, synced,
 };
-use crate::group::{Evidence, GroupError, Prepared, Unplaced};
+use crate::group::{DeviceGroup, Evidence, GroupError, Prepared, Unplaced};
 use crate::job::{Post, post_settled};
 use crate::route::Purpose;
 
@@ -137,7 +137,7 @@ impl<H: Host> Personal<H> {
     /// then on.
     pub fn read_devices(&self) -> Result<Vec<Device>, Error> {
         let mut held = self.hold(&self.stops.begin())?;
-        let me = held.group.as_ref().and_then(crate::group::DeviceGroup::id);
+        let me = held.group.as_ref().and_then(DeviceGroup::id);
         // This device's removal is its own log's word, not the answer's.
         let out = held
             .group
@@ -153,11 +153,7 @@ impl<H: Host> Personal<H> {
         let views = self.views(&mut held)?;
         self.adopt_admin(&mut held, &views)?;
         self.say_seen(views.iter().map(|view| (view.id, view.seen)).collect());
-        let added = held
-            .group
-            .as_ref()
-            .and_then(crate::group::DeviceGroup::added)
-            .cloned();
+        let added = held.group.as_ref().and_then(DeviceGroup::added).cloned();
         Ok(views
             .into_iter()
             .map(|view| Device {
@@ -187,7 +183,7 @@ impl<H: Host> Personal<H> {
     /// A replaced admin key is this device's once the set `views` shows
     /// it.
     fn adopt_admin(&self, held: &mut Locked, views: &[DeviceView]) -> Result<(), Error> {
-        let me = held.group.as_ref().and_then(crate::group::DeviceGroup::id);
+        let me = held.group.as_ref().and_then(DeviceGroup::id);
         if let Some(view) = views.iter().find(|view| Some(view.id) == me)
             && held
                 .state
@@ -289,7 +285,7 @@ impl<H: Host> Personal<H> {
         let me = held
             .group
             .as_ref()
-            .and_then(crate::group::DeviceGroup::id)
+            .and_then(DeviceGroup::id)
             .ok_or(Error::NoSpace)?;
         let adding = self.with_link(held, Purpose::Personal, |link, held| {
             let group = held.group.as_mut().ok_or(Error::NoSpace)?;
@@ -400,7 +396,7 @@ impl<H: Host> Personal<H> {
         let me = held
             .group
             .as_ref()
-            .and_then(crate::group::DeviceGroup::id)
+            .and_then(DeviceGroup::id)
             .ok_or(Error::NoSpace)?;
         let kit = entered_kit(prompts, kind)?;
         let next = prompts.create_admin()?;
@@ -436,7 +432,7 @@ impl<H: Host> Personal<H> {
         let me = held
             .group
             .as_ref()
-            .and_then(crate::group::DeviceGroup::id)
+            .and_then(DeviceGroup::id)
             .ok_or(Error::NoSpace)?;
         let next = prompts.create_admin()?;
         let (_, identity) = held.state.agent.ok_or(Error::NoSpace)?;
@@ -536,7 +532,7 @@ impl<H: Host> Personal<H> {
         let me = held
             .group
             .as_ref()
-            .and_then(crate::group::DeviceGroup::id)
+            .and_then(DeviceGroup::id)
             .ok_or(Error::NoSpace)?;
         let remove: Vec<u32> = self
             .views(held)?
@@ -552,7 +548,9 @@ impl<H: Host> Personal<H> {
     /// update: the devices it carried out, their enrollments in the other
     /// spaces the user's to revoke. After a matured regroup it is the
     /// regrouper's new group, of it alone, and names none: the devices it
-    /// left out pair again.
+    /// left out pair again. One the agent took with its answer lost is found
+    /// in the log and is this one, nothing signed again; once a pass has read
+    /// it confirmed, this is a commit more.
     pub fn update(&self, prompts: &dyn Prompts) -> Result<Vec<u32>, Error> {
         self.operation(prompts, |held, prompts| self.updating(held, prompts))
     }
@@ -564,6 +562,11 @@ impl<H: Host> Personal<H> {
         prompts: &dyn Prompts,
     ) -> Result<Vec<u32>, Error> {
         let mut removed = Vec::new();
+        let sent = held.group.as_ref().and_then(|group| {
+            let (epoch, carried) = group.sent_commit()?;
+            let names = group.regrouper().is_none();
+            Some((epoch, if names { carried } else { Vec::new() }))
+        });
         // A removal that matured between the reading and the call is
         // refused as the commit's to carry: read again, commit once more.
         for again in [true, false] {
@@ -575,6 +578,13 @@ impl<H: Host> Personal<H> {
             self.drop_unsent(held)?;
             let now = self.host.now();
             let group = held.group.as_mut().ok_or(Error::NoSpace)?;
+            if let Some((epoch, carried)) = &sent
+                && group.took_commit(*epoch)
+                && crate::job::owed_commit(group).is_none()
+            {
+                removed.clone_from(carried);
+                break;
+            }
             removed = match group.regrouper() {
                 Some(_) => Vec::new(),
                 None => group.owed(),
@@ -609,7 +619,7 @@ impl<H: Host> Personal<H> {
     /// leaves, its evidence posted under the sync key with `r2` beside it: an
     /// evidence post that fails on the way is posted again by the next pass,
     /// from the held call
-    /// ([`crate::group::DeviceGroup::sending`]). Refused because the log
+    /// ([`DeviceGroup::sending`]). Refused because the log
     /// moved past the head (another device's entry meanwhile) or `Settling`
     /// (a wake first), the log is read again and the call signed there, a
     /// prompt each time, at most [`PLACINGS`] signatures in all.
@@ -823,7 +833,7 @@ pub(super) fn call_placed<H: Host>(
 /// set, signs nothing: no place it names is the agent's.
 fn read_to_head<H: Host>(
     link: &mut AgentLink<'_, H>,
-    group: &mut crate::group::DeviceGroup,
+    group: &mut DeviceGroup,
 ) -> Result<Place, Error> {
     let entries = logged(link, group.cursor())?;
     let end = entries.last().map(|(index, _)| index + 1);

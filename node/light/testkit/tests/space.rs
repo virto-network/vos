@@ -2664,7 +2664,9 @@ fn a_pairing_stops_anywhere_on_either_side() {
 
 /// A restore stops wherever it is and, called again, is the one restore:
 /// stopped before its new kit was kept, it shows another; after, none. So
-/// does finishing it, the group made before its commit kept.
+/// does finishing it: its group made, a commit stopped, declined, failed or
+/// lost is asked for anew with no kit entered, and one the agent took is
+/// not signed again.
 #[test]
 fn a_restore_stops_anywhere_and_goes_on() {
     let world = world();
@@ -2692,13 +2694,51 @@ fn a_restore_stops_anywhere_and_goes_on() {
     open(&fresh.phone).unwrap();
     assert_eq!(fresh.phone.phrases.lock().unwrap().len(), 1);
     after(suite().kit_delay_ms);
-    for point in [Prompt::Words, Prompt::Sign] {
-        let finish = |prompts: &dyn Prompts| fresh.space.restored(prompts);
+    let finish = |prompts: &dyn Prompts| fresh.space.restored(prompts);
+    for point in [Prompt::Words, Prompt::Sign, Prompt::Sign] {
         assert_eq!(stopped_at(&fresh, point, finish), Err(Error::Stopped));
     }
     assert_eq!(fresh.space.status().unwrap().phase, Phase::Held);
-    fresh.space.update(&fresh.phone).unwrap();
-    assert_eq!(fresh.pass().stopped, None);
+    let owed = Notice::Commit(vos_light::job::Commit::Removals);
+    for refusal in [Error::Declined, Error::Source("no key".into())] {
+        let refused = finish(&Asked {
+            phone: &fresh.phone,
+            at: |prompt| match prompt {
+                Prompt::Sign => Err(refusal.clone()),
+                Prompt::Stage(_) => Ok(()),
+                other => panic!("asked {other:?}"),
+            },
+        });
+        assert_eq!(refused, Err(refusal));
+        let passed = fresh.pass();
+        assert!(passed.notices.contains(&owed), "{passed:?}");
+    }
+    let commit = Step::call(msg::Commit::ID);
+    assert_eq!(asked(&world, 0x10, commit), 0);
+    for death in [Death::Before, Death::After] {
+        world.kill(0x10, commit, 1, death);
+        let lost = finish(&fresh.phone);
+        assert!(matches!(lost, Err(Error::Unreachable(_))), "{lost:?}");
+        world.revive(0x10);
+    }
+    let finished = finish(&Asked {
+        phone: &fresh.phone,
+        at: |prompt| match prompt {
+            Prompt::Stage(_) => Ok(()),
+            other => panic!("asked {other:?}"),
+        },
+    });
+    assert_eq!(
+        finished.unwrap().device,
+        fresh.space.status().unwrap().device.unwrap()
+    );
+    assert_eq!(asked(&world, 0x10, commit), 0, "none but the one taken");
+    assert_eq!(finish(&fresh.phone), Err(Error::NoRestore));
+    let passed = fresh.pass();
+    assert_eq!(
+        (passed.stopped, passed.notices.contains(&owed)),
+        (None, false)
+    );
 }
 
 /// A device in a personal space joins no other: refused before it asks its

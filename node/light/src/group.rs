@@ -512,6 +512,8 @@ pub struct DeviceGroup {
     chains: Vec<(u64, [u8; 32])>,
     /// The alarms raised and not yet written.
     raised: Vec<Alarm>,
+    /// The last epoch this device's own commit was read confirmed for.
+    made: Option<u64>,
 }
 
 /// The namespace `store`'s MLS state is in.
@@ -559,6 +561,7 @@ impl DeviceGroup {
             processed: None,
             chains: Vec::new(),
             raised: Vec::new(),
+            made: None,
         })
     }
 
@@ -797,6 +800,39 @@ impl DeviceGroup {
     /// Whether a candidate is pending, or this device's own commit.
     pub fn pending(&self) -> bool {
         self.state.pending.is_some() || self.state.own.is_some()
+    }
+
+    /// Whether the log holds a candidate undecided, or this device's own
+    /// commit: one it holds and the log does not is no candidate, and waits
+    /// for nobody.
+    pub fn deciding(&self) -> bool {
+        let own = self.state.own.as_ref();
+        self.state.pending.is_some() || own.is_some_and(|own| own.index.is_some())
+    }
+
+    /// Whether the group is a restore's with no commit made since: its first
+    /// one, which carries out every device before this one, is still owed.
+    pub fn restoring(&self) -> bool {
+        self.state.confirmed == self.state.offset && !self.state.owed().is_empty()
+    }
+
+    /// This device's commit as it was signed for its admin call, whatever
+    /// became of the call: its epoch, and the removals it carries. None for
+    /// one that adds a device.
+    pub(crate) fn sent_commit(&self) -> Option<(u64, Vec<DeviceId>)> {
+        let own = self.state.own.as_ref()?;
+        let (message, _) = own.signed.as_ref()?;
+        let signed = CallMessage::parse(message)?;
+        let commit = msg::Commit::decode_exact(&signed.arguments)?;
+        let effect = commit.effect;
+        effect.add.is_none().then_some((own.epoch, effect.remove))
+    }
+
+    /// Whether the log holds this device's commit for `epoch`, undecided or
+    /// confirmed since this process opened the group.
+    pub(crate) fn took_commit(&self, epoch: u64) -> bool {
+        let own = self.state.own.as_ref();
+        self.made == Some(epoch) || own.is_some_and(|own| own.epoch == epoch && own.index.is_some())
     }
 
     /// Whether this device owes no vote: no commit of its own waits to be

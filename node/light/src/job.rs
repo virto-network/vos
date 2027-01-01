@@ -352,10 +352,11 @@ pub fn complete(group: &DeviceGroup, pass: &Pass) -> bool {
         && pass.waiting.is_empty()
 }
 
-/// The commit `group` owes, if it follows, is in the set and no
-/// candidate is pending (which may be the one carrying it).
+/// The commit `group` owes, if it follows, is in the set and the log holds
+/// no candidate undecided (which may be the one carrying it). A commit
+/// prepared that never reached the log is still owed.
 pub fn owed_commit(group: &DeviceGroup) -> Option<Commit> {
-    if group.course() != group::Course::Following || group.id().is_none() || group.pending() {
+    if group.course() != group::Course::Following || group.id().is_none() || group.deciding() {
         return None;
     }
     if !group.owed().is_empty() {

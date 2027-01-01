@@ -184,8 +184,10 @@ impl<H: Host> Personal<H> {
     /// The restore matured: the kit it began with entered again opens `R1`,
     /// the archive recovered from the recovery scope, the device's group
     /// started from what the agent holds, the personal space read back.
-    /// Called again, whatever cut it short, it finishes, from the group
-    /// already made if it was.
+    /// Called again, whatever cut it short, it finishes: from the group
+    /// already made if it was, and with no kit entered when all that is left
+    /// is the group's first commit, its admin prompt asked anew. Nothing left
+    /// to finish is [`Error::NoRestore`].
     pub fn restored(&self, prompts: &dyn Prompts) -> Result<Claimed, Error> {
         let stop = &self.stops.begin();
         self.flow(prompts, stop, |prompts| {
@@ -199,12 +201,19 @@ impl<H: Host> Personal<H> {
             held.state.home.clone().ok_or(Error::NoSpace)?,
             held.state.agent.ok_or(Error::NoSpace)?,
         );
-        let (old, next, r_hash) = held
-            .state
-            .restoring
-            .as_ref()
-            .map(|restoring| (restoring.kit, restoring.next, restoring.r_hash))
-            .ok_or(Error::NoRestore)?;
+        let (old, next, r_hash) = match &held.state.restoring {
+            Some(restoring) => (restoring.kit, restoring.next, restoring.r_hash),
+            // Its group made, and its first commit still owed.
+            None => {
+                let group = held.group.as_ref().filter(|group| group.restoring());
+                let device = group.and_then(DeviceGroup::id).ok_or(Error::NoRestore)?;
+                self.updating(held, prompts)?;
+                return Ok(Claimed {
+                    agent: agent.0,
+                    device,
+                });
+            }
+        };
         let kit = entered_kit(prompts, old)?;
         let signing = kit.signing();
         let mut kit_signer = Signer::new(signing.verifying_key().to_bytes());
