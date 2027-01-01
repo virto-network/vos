@@ -3,6 +3,8 @@
 //! Implements the single-step state transition Ψ₁ and the full PVM Ψ.
 //! Used as a backend alongside the JIT recompiler.
 
+#[cfg(test)]
+mod agreement;
 mod alu;
 pub mod memory;
 
