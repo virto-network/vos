@@ -109,9 +109,10 @@ impl AdminOffer {
     }
 }
 
-/// A device of the set, as a screen lists it: its id and label, whether its
-/// admin is strong, its standing, its last call the agent took (0 before
-/// any), whether a removal of it matured, and whether it is this device.
+/// A device of the set, as a screen lists it: its id and label (its own text,
+/// which nothing vouches for), whether its admin is strong, its standing, its
+/// last call the agent took (0 before any, or before the agent was asked),
+/// whether a removal of it matured, and whether it is this device.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Device {
     pub id: u32,
@@ -127,11 +128,12 @@ pub struct Device {
 }
 
 impl<H: Host> Personal<H> {
-    /// The device set as the agent holds it, at its batch time now: a home
-    /// whose batch time is older than [`crate::job::STALE_MS`] is woken
+    /// The device set as the agent holds it, at its batch time now, asked
+    /// over the network: a home whose batch time is older than [`crate::job::STALE_MS`] is woken
     /// first, as a pass wakes it, since its reads are at its last batch's
-    /// time.
-    pub fn devices(&self) -> Result<Vec<Device>, Error> {
+    /// time. What it answers of when each device was last seen is what
+    /// [`Personal::devices`] says from then on.
+    pub fn read_devices(&self) -> Result<Vec<Device>, Error> {
         let mut held = self.held();
         let me = held.group.as_ref().and_then(crate::group::DeviceGroup::id);
         // This device's removal is its own log's word, not the answer's.
@@ -148,6 +150,7 @@ impl<H: Host> Personal<H> {
         }
         let views = self.views(&mut held)?;
         self.adopt_admin(&mut held, &views)?;
+        self.say_seen(views.iter().map(|view| (view.id, view.seen)).collect());
         let added = held
             .group
             .as_ref()
@@ -255,6 +258,7 @@ impl<H: Host> Personal<H> {
     /// undecided ([`Error::AwaitsVotes`]): that device is no other live
     /// one until its add is confirmed, and void it leaves the set.
     pub fn leave(&self, prompts: &dyn Prompts) -> Result<(), Error> {
+        let prompts = &self.told(prompts);
         let mut held = self.held();
         let out = |held: &Locked| {
             held.group
@@ -351,7 +355,7 @@ impl<H: Host> Personal<H> {
     /// A new admin key for this device, made in the UI's keystore, its
     /// replacement signed by the kit entered (a device signs no replacement
     /// of its own key): it matures after the kit's delay; the set showing
-    /// it, the key is this device's ([`Personal::devices`]).
+    /// it, the key is this device's ([`Personal::read_devices`]).
     pub fn replace_admin(
         &self,
         prompts: &dyn Prompts,
@@ -386,7 +390,7 @@ impl<H: Host> Personal<H> {
     /// A new admin key for this device, made in the UI's keystore, offered
     /// to another seasoned device of the set to sign its replacement: the
     /// code that device takes ([`Personal::replace_admin_of`]). The set
-    /// showing it, the key is this device's ([`Personal::devices`]).
+    /// showing it, the key is this device's ([`Personal::read_devices`]).
     pub fn admin_offer(&self, prompts: &dyn Prompts) -> Result<Vec<u8>, Error> {
         let mut held = self.held();
         // Signed over the admin key the set shows for this device.
@@ -534,7 +538,7 @@ impl<H: Host> Personal<H> {
         // commit posted, the epoch decided, the archive and recovery
         // kept); the rest of the three after the flow returns.
         let made = self.follow_until_complete(&mut held, 3)?;
-        self.leave_behind(&held, 3 - made);
+        self.leave_behind(3 - made);
         Ok(removed)
     }
 

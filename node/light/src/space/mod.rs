@@ -38,6 +38,10 @@
 //!   source's output, a security key's `hmac-secret`, the admin key's
 //!   signature over bytes prepared here; none is asked outside a flow the
 //!   user started.
+//! - **The state is read at any time** ([`Personal::status`],
+//!   [`Personal::devices`]), whatever is under way: from what the space's
+//!   holder said of it last, without the lock a flow keeps to its end
+//!   (`status`). [`Personal::changed`] waits for it to be another.
 //! - **The pass** ([`Personal::pass`]): the background job's, on the
 //!   `Background` isolation group, a flow's on `Personal`; the personal
 //!   agent's traffic never shares a circuit with a proof.
@@ -56,10 +60,12 @@ mod set;
 mod state;
 mod status;
 mod stores;
+mod watch;
 
+use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
@@ -84,7 +90,7 @@ pub use members::{Membership, Owed};
 pub use onions::ONIONS_EVERY_MS;
 pub use pairing::PairCode;
 pub use set::{AdminOffer, Device};
-pub use status::{Phase, Status};
+pub use status::{Changed, Phase, Status};
 pub use stores::LIGHT;
 pub use vos_personal::wire::PERSONAL;
 /// The local chips: the credential book and the device book.
@@ -182,6 +188,37 @@ struct Locked {
     generation: u32,
 }
 
+/// The space held by a flow, a pass or a read of its store: what it holds is
+/// said ([`Personal::say`]) as it is let go, so a status read after is of it.
+struct Held<'a, H: Host> {
+    space: &'a Personal<H>,
+    locked: MutexGuard<'a, Locked>,
+}
+
+impl<H: Host> Deref for Held<'_, H> {
+    type Target = Locked;
+
+    fn deref(&self) -> &Locked {
+        &self.locked
+    }
+}
+
+impl<H: Host> DerefMut for Held<'_, H> {
+    fn deref_mut(&mut self) -> &mut Locked {
+        &mut self.locked
+    }
+}
+
+impl<H: Host> Drop for Held<'_, H> {
+    fn drop(&mut self) {
+        // One that panicked says nothing more: what it holds may be half
+        // changed.
+        if !std::thread::panicking() {
+            self.space.say(&self.locked);
+        }
+    }
+}
+
 /// Whether a pairing waits on its slot, and whether the user cancelled
 /// it: kept apart from the held state, so a cancel never waits for the
 /// pairing it stops, which reads it between two reads of the slot.
@@ -235,8 +272,10 @@ pub struct Personal<H: Host> {
     /// The node's time each kept-open purpose read last, which a flow's
     /// links count on.
     clocks: link::Clocks,
-    /// The state as [`Personal::status`] last read it.
-    last: Mutex<Option<Status>>,
+    /// What the space is, as its holder said it last ([`status`]), and the
+    /// flows that said a stage so far.
+    said: Arc<watch::Watch<status::Said>>,
+    flows: AtomicU64,
     /// The light node's store and the source kept, as an enrollment asks
     /// them while a flow holds the rest.
     owed: (Mutex<crate::Store>, Mutex<Option<Vec<u8>>>),
@@ -304,7 +343,8 @@ impl<H: Host> Personal<H> {
             wait: AtomicU64::new(WAIT_MS),
             behind: AtomicUsize::new(0),
             clocks: link::Clocks::default(),
-            last: Mutex::new(None),
+            said: watch::Watch::new(status::Said::nothing()),
+            flows: AtomicU64::new(0),
             owed,
             home,
             onions_tried: AtomicU64::new(0),
@@ -322,8 +362,11 @@ impl<H: Host> Personal<H> {
         Ok(space)
     }
 
-    fn held(&self) -> MutexGuard<'_, Locked> {
-        self.held.lock().unwrap_or_else(|e| e.into_inner())
+    fn held(&self) -> Held<'_, H> {
+        Held {
+            space: self,
+            locked: self.held.lock().unwrap_or_else(|e| e.into_inner()),
+        }
     }
 
     /// The host the flows run over.
@@ -345,6 +388,7 @@ impl<H: Host> Personal<H> {
     fn adopt(&self, held: &mut Locked, next: State) {
         self.mirror(&next);
         held.state = next;
+        self.say(held);
     }
 
     /// What an enrollment reads while a flow holds the rest, as `state`
@@ -381,9 +425,9 @@ impl<H: Host> Personal<H> {
         held.admin = Signer::new([0; 32]);
         held.group = None;
         held.pairing = None;
-        self.adopt(held, state);
         held.light = light;
         held.generation = generation;
+        self.adopt(held, state);
         stores::drop_others(&self.directory, generation);
         Ok(())
     }
@@ -625,20 +669,23 @@ impl<H: Host> Personal<H> {
     /// device's own leave through forgets the space (`Personal::forget`).
     fn follow(&self, held: &mut Locked) -> Result<bool, Error> {
         let now = self.host.now();
-        let (complete, left) = self.with_link(held, Purpose::Personal, |link, held| {
-            let Locked { light, group, .. } = held;
-            let group = group.as_mut().ok_or(Error::NoSpace)?;
-            let instances = light.instances().map_err(store_failed)?;
-            crate::job::run(light, group, link, &instances, now)
-                .map(|pass| {
-                    let left = left(&pass) || group.left();
-                    (crate::job::complete(group, &pass), left)
-                })
-                .map_err(|stopped| unreached(stopped.error))
-        })?;
+        let (complete, left) = self
+            .with_link(held, Purpose::Personal, |link, held| {
+                let Locked { light, group, .. } = held;
+                let group = group.as_mut().ok_or(Error::NoSpace)?;
+                let instances = light.instances().map_err(store_failed)?;
+                crate::job::run(light, group, link, &instances, now)
+                    .map(|pass| {
+                        let left = left(&pass) || group.left();
+                        (crate::job::complete(group, &pass), left)
+                    })
+                    .map_err(|stopped| unreached(stopped.error))
+            })
+            .inspect_err(|_| self.say(held))?;
         if left {
             self.forget(held)?;
         }
+        self.say(held);
         Ok(complete)
     }
 
@@ -653,13 +700,9 @@ impl<H: Host> Personal<H> {
         Ok(follows)
     }
 
-    /// `follows` left for after the flow holding `held` returns
-    /// ([`Personal::follow_behind`]), and the state it leaves kept for the
-    /// status read while they run.
-    fn leave_behind(&self, held: &Locked, follows: usize) {
-        if let Ok(status) = status::read(held, self.host.now()) {
-            *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(status);
-        }
+    /// `follows` left for after the flow that holds the space returns
+    /// ([`Personal::follow_behind`]).
+    fn leave_behind(&self, follows: usize) {
         self.behind.store(follows, Ordering::SeqCst);
     }
 
@@ -669,8 +712,8 @@ impl<H: Host> Personal<H> {
     }
 
     /// The follows a flow left for after it returned, each holding the
-    /// space for itself alone, so a flow or a read the user starts
-    /// meanwhile waits for one follow at most. One that fails leaves the
+    /// space for itself alone, so a flow the user starts meanwhile
+    /// waits for one follow at most. One that fails leaves the
     /// rest to the next pass.
     pub fn follow_behind(&self) -> Result<(), Error> {
         while self.behind() {
@@ -729,6 +772,13 @@ impl<H: Host> Personal<H> {
             nullifier: home.nullifier(secret),
             label: label.as_bytes().to_vec(),
         })
+    }
+}
+
+impl<H: Host> Drop for Personal<H> {
+    /// Whoever waits for its status to change is told that it will not.
+    fn drop(&mut self) {
+        self.said.close();
     }
 }
 

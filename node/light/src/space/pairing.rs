@@ -149,7 +149,7 @@ impl<H: Host> Personal<H> {
     /// for an add the admin key did not sign: declined ([`Error::Declined`])
     /// or failed, the slot is closed.
     pub fn pair_await(&self, prompts: &dyn Prompts) -> Result<Paired, Error> {
-        let done = self.opened(prompts);
+        let done = self.opened(&self.told(prompts));
         self.waiting.end();
         done
     }
@@ -396,7 +396,7 @@ impl<H: Host> Personal<H> {
         label: &str,
     ) -> Result<Paired, Error> {
         self.waiting.start();
-        let done = self.joining(prompts, code, label);
+        let done = self.joining(&self.told(prompts), code, label);
         self.waiting.end();
         done
     }
@@ -584,7 +584,7 @@ impl<H: Host> Personal<H> {
             }
             self.host.sleep(POLL);
         }
-        self.leave_behind(held, 2);
+        self.leave_behind(2);
         Ok(())
     }
 

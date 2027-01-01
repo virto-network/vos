@@ -397,6 +397,7 @@ impl<H: Host> Personal<H> {
     /// proved in the scope "home"; held until the agent's log shows it, so
     /// a retry sends the same claim.
     pub fn claim(&self, prompts: &dyn Prompts, request: ClaimRequest) -> Result<Claimed, Error> {
+        let prompts = &self.told(prompts);
         self.claiming(&mut self.held(), prompts, request, None)
     }
 
@@ -519,6 +520,7 @@ impl<H: Host> Personal<H> {
         let device = group.id().unwrap_or(0);
         held.group = Some(group);
         self.book(&held.light, device);
+        self.say(held);
         prompts.stage(super::Stage::Joining);
         self.follow(held)?;
         Ok(Claimed {
@@ -562,6 +564,8 @@ impl<H: Host> Personal<H> {
             // The claim held the moment the words are written down, before
             // the work and the reads behind them end: a kill after leaves
             // the claim with the kit the user holds.
+            // Adopted there and then: the store holds it, and the status
+            // says so while the work goes on.
             let claim = kit.as_ref().ok().map(|kit| {
                 let mut next = held.state.clone();
                 next.home = Some(kept.clone());
@@ -575,22 +579,22 @@ impl<H: Host> Personal<H> {
                     agent.0,
                     agent.1,
                     next.rows(),
-                );
-                (claim, next)
+                )
+                .map_err(failed)?;
+                self.adopt(held, next);
+                Ok(claim)
             });
             cancelled.store(kit.is_err(), Ordering::SeqCst);
             written.store(true, Ordering::SeqCst);
             (kit, claim, behind.join())
         });
         let error = match (kit, claim) {
-            (Ok(_), Some((Ok(claim), next))) => {
-                // Adopted before anything else can fail: the store holds it.
-                self.adopt(held, next);
+            (Ok(_), Some(Ok(claim))) => {
                 let ahead = ahead.map_err(|_| failed("the claim's reads stopped"))?;
                 return self.claim_held(held, kept, claim, ahead);
             }
             (Err(error), _) => error,
-            (Ok(_), Some((Err(error), _))) => failed(error),
+            (Ok(_), Some(Err(error))) => error,
             (Ok(_), None) => unreachable!("a kit written down is held"),
         };
         // No claim holds the kit: the mark cleared, the flow's own error
@@ -640,6 +644,7 @@ impl<H: Host> Personal<H> {
         home: KnownHome,
         kit: KitKind,
     ) -> Result<Claimed, Error> {
+        let prompts = &self.told(prompts);
         let mut held = self.held();
         // The label outlives a leave: with neither, it never held a space.
         if held.group.is_none() && held.state.label.is_empty() {

@@ -20,9 +20,10 @@ use vos_light::group::Alarm;
 use vos_light::job::Notice;
 use vos_light::space::{
     Adds, ClaimRequest, Enrolled, Error, Host, Other, Owed, Paired, Personal, Phase, Posted, Stage,
+    Status,
 };
 use vos_light_testkit::spaces::CREDENTIALS;
-use vos_light_testkit::{Death, Phone, Reach, Step, World, artifacts, policy};
+use vos_light_testkit::{Asked, Death, Phone, Prompt, Reach, Step, World, artifacts, policy};
 use vos_personal::msg;
 use vos_personal::wire::{KitKind, PersonalError, Policy, Standing};
 
@@ -98,7 +99,7 @@ impl Device {
 
     /// The device set's standing of `id`.
     fn standing(&self, id: u32) -> Option<Standing> {
-        let devices = self.space.devices().unwrap();
+        let devices = self.space.read_devices().unwrap();
         devices
             .iter()
             .find(|device| device.id == id)
@@ -197,7 +198,7 @@ fn a_space_is_claimed_and_paired_through_the_light_node() {
     let second = device(&world, 0x22);
     let id = first.pair(&second);
     assert_eq!(id, 1);
-    assert_eq!(second.space.devices().unwrap().len(), 2);
+    assert_eq!(second.space.read_devices().unwrap().len(), 2);
     assert_eq!(first.standing(1), Some(Standing::Probation));
     // The joiner's code scanned again: it is in that space already.
     let code = first.space.pair_offer(&first.phone).unwrap();
@@ -285,7 +286,7 @@ fn a_move_to_a_home_that_holds_the_nullifier_spent_is_refused_first() {
         .space
         .move_home(&phone.phone, world.home_of(home), KitKind::Phrase)
         .unwrap();
-    let devices = phone.space.devices().unwrap();
+    let devices = phone.space.read_devices().unwrap();
     assert_eq!(devices.len(), 1);
     assert_eq!(devices[0].label, "kitchen tablet", "its label kept");
 }
@@ -338,7 +339,7 @@ fn a_regroup_removes_what_the_agent_removes() {
     assert_ne!(added, on_probation);
     after(suite().operation_delay_ms);
     assert_eq!(first.space.update(&first.phone).unwrap(), [0; 0]);
-    let devices = first.space.devices().unwrap();
+    let devices = first.space.read_devices().unwrap();
     for device in &devices {
         if device.me {
             assert!(!device.removed, "the regrouper stays: {devices:?}");
@@ -1490,7 +1491,7 @@ fn a_pairing_hands_nothing_over_until_the_admin_key_signs() {
             assert_eq!(call(msg::Commit::ID), 0);
             assert_ne!(joiner.space.status().unwrap().phase, Phase::Joining);
         }
-        assert_eq!(first.space.devices().unwrap().len(), 1);
+        assert_eq!(first.space.read_devices().unwrap().len(), 1);
 
         first.phone.stages.lock().unwrap().clear();
         world.trace_from_now(tag);
@@ -1541,7 +1542,7 @@ fn an_add_approved_and_cut_short_is_never_sent() {
         first.pass();
         first.pass();
         assert_eq!(asked(&world, tag, Step::call(msg::Commit::ID)), 0);
-        assert_eq!(first.space.devices().unwrap().len(), 1);
+        assert_eq!(first.space.read_devices().unwrap().len(), 1);
         let _ = joiner.space.pass(vos_light_testkit::wall());
         assert_eq!(first.pair(&joiner), 1);
     }
@@ -1683,7 +1684,7 @@ fn a_software_admin_key_is_a_delayed_admin() {
     *first.phone.software.lock().unwrap() = true;
     first.claim(&world, home);
     let strong = |device: &Device, id: u32| {
-        let devices = device.space.devices().unwrap();
+        let devices = device.space.read_devices().unwrap();
         devices
             .iter()
             .find(|device| device.id == id)
@@ -2054,4 +2055,176 @@ fn a_removed_phone_opens_a_restore_with_the_kit() {
         removed.space.status().unwrap().phase,
         Phase::Restoring { .. }
     ));
+}
+
+/// A claim's request at `home`.
+fn request(world: &World, home: u32, kit: KitKind) -> ClaimRequest {
+    ClaimRequest {
+        home: world.home_of(home),
+        kit,
+        label: "claimer".into(),
+    }
+}
+
+/// Whoever reads the status while the flow that holds the space asks its
+/// user is answered at once, on the flow's own thread too: the stage it
+/// reached, the claim held once its words are written down, each another
+/// version, which a wait on the version before sees. Ended, nothing is under
+/// way.
+#[test]
+fn the_status_answers_while_a_flow_asks() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x01);
+    let seen = std::cell::RefCell::new(Vec::new());
+    let at = |prompt| {
+        let status = first.space.status().unwrap();
+        assert_eq!(first.space.devices().unwrap(), status.devices);
+        seen.borrow_mut().push((prompt, status));
+        Ok(())
+    };
+    let asked = Asked {
+        phone: &first.phone,
+        at,
+    };
+    let before = first.space.status().unwrap();
+    assert_eq!((before.phase, before.under_way), (Phase::None, None));
+    let changed = first.space.changed(before.version);
+    first
+        .space
+        .claim(&asked, request(&world, home, KitKind::Phrase))
+        .unwrap();
+    let seen = seen.into_inner();
+    let said = |wanted| {
+        let (_, status) = seen.iter().find(|(prompt, _)| *prompt == wanted).unwrap();
+        status
+    };
+    let writing = said(Prompt::Phrase);
+    assert_eq!(writing.under_way, Some(Stage::Reaching));
+    assert_eq!(
+        (writing.phase, &writing.devices[..]),
+        (Phase::None, &[][..])
+    );
+    let proving = said(Prompt::Stage(Stage::Proving));
+    assert_eq!(proving.under_way, Some(Stage::Proving));
+    assert_eq!(proving.phase, Phase::Claiming);
+    assert_eq!(proving.home, Some(world.home_of(home)));
+    let joining = said(Prompt::Stage(Stage::Joining));
+    assert_eq!((joining.phase, joining.devices.len()), (Phase::Held, 1));
+    for pair in seen.windows(2) {
+        let same = |status: &Status| Status {
+            version: 0,
+            ..status.clone()
+        };
+        let (earlier, later) = (&pair[0].1, &pair[1].1);
+        assert_eq!(
+            earlier.version == later.version,
+            same(earlier) == same(later),
+            "one version, one status"
+        );
+    }
+    let after = first.space.status().unwrap();
+    assert_eq!((after.phase, after.under_way), (Phase::Held, None));
+    assert_eq!(wait(changed), Some(after.version));
+    assert_eq!(first.space.status().unwrap(), after, "read, not changed");
+}
+
+/// `future`'s output, waited for on this thread.
+fn wait<F: Future + Send + 'static>(future: F) -> F::Output {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    runtime.block_on(future)
+}
+
+/// The devices are read from the log the device keeps: on the opener while
+/// its user compares the check, on both once paired, and after a restart
+/// with no request, when one was last seen alone waiting for the agent's
+/// word.
+#[test]
+fn the_devices_are_listed_with_no_request() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x02);
+    first.claim(&world, home);
+    let second = device(&world, 0x03);
+    let code = first.space.pair_offer(&first.phone).unwrap();
+    let asked = Asked {
+        phone: &first.phone,
+        at: |prompt| {
+            if prompt == Prompt::Confirm {
+                let status = first.space.status().unwrap();
+                assert_eq!(status.under_way, Some(Stage::Scanned));
+                assert_eq!(status.devices.len(), 1);
+            }
+            Ok(())
+        },
+    };
+    std::thread::scope(|scope| {
+        let joined = scope.spawn(|| {
+            let joiner = &second.space;
+            joiner.pair_join(&second.phone, &code.code, "joiner")
+        });
+        first.space.pair_await(&asked).unwrap();
+        joined.join().unwrap().unwrap();
+    });
+    for (device, me) in [(&first, 0), (&second, 1)] {
+        let devices = device.space.devices().unwrap();
+        let [one, other] = &devices[..] else {
+            panic!("two devices: {devices:?}");
+        };
+        assert_eq!((one.id, one.me, one.removed), (0, me == 0, false));
+        assert_eq!((other.id, other.me, other.removed), (1, me == 1, false));
+        assert_eq!(one.standing, Standing::Active);
+        assert_eq!(other.standing, Standing::Probation);
+        assert_eq!((&other.label[..], other.adding), ("joiner", false));
+    }
+
+    let first = first.restarted(&world);
+    world.trace_from_now(0x02);
+    let kept = first.space.devices().unwrap();
+    assert_eq!((kept.len(), kept[0].seen), (2, 0));
+    assert!(world.trace(0x02).is_empty(), "no request");
+    let read = first.space.read_devices().unwrap();
+    assert!(read[0].seen > 0);
+    assert_eq!(first.space.devices().unwrap(), read);
+}
+
+/// A flow that fails leaves nothing under way, and a probation's end, which
+/// nothing says, is when the status says it reads otherwise: read then, it
+/// is another version.
+#[test]
+fn a_status_reads_otherwise_when_it_said_it_would() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x04);
+    first.phone.decline(1);
+    let refused = first
+        .space
+        .claim(&first.phone, request(&world, home, KitKind::Phrase));
+    assert_eq!(refused.unwrap_err(), Error::Declined);
+    assert_eq!(first.space.status().unwrap().under_way, None);
+    first.claim(&world, home);
+    first.pair(&device(&world, 0x05));
+    let status = first.space.status().unwrap();
+    assert_eq!(status.turns, status.newcomers[0].ends);
+    let ahead = status.turns.unwrap() - vos_light_testkit::wall();
+    let clock = &first.space.host().ahead;
+    clock.store(ahead, std::sync::atomic::Ordering::Relaxed);
+    let later = first.space.status().unwrap();
+    assert_ne!(later.version, status.version);
+    assert_eq!(later.newcomers, []);
+    assert_eq!(later.devices[1].standing, Standing::Active);
+}
+
+/// A wait for a change ends with the space.
+#[test]
+fn a_wait_for_a_change_ends_with_the_space() {
+    let world = world();
+    let first = device(&world, 0x06);
+    let version = first.space.status().unwrap().version;
+    assert!(!first.space.wait_changed(version, Duration::from_millis(1)));
+    let changed = first.space.changed(version);
+    drop(first);
+    assert_eq!(wait(changed), None);
 }

@@ -1948,7 +1948,11 @@ builds nothing of VOS.
   other stream.
 - **One engine:** every flow is `vos_light::space::Personal`'s over a
   `Host` (requests, routes, proofs, enrollments) and `Prompts` (the kit,
-  the source, the admin key); the facility is their adapter. The device's
+  the source, the admin key); the facility is their adapter. A flow holds
+  the space from its start to its end, its prompts' waits included; what
+  the space is (`status`, `devices`) is read without it, from what its
+  holder said last, under a version a reader waits past (`changed`). The
+  device's
   personal-space state is rows of the light store (`p/…`), each written in
   the batch of the group change it describes, nothing to reconcile at
   open; the facility's enrollments, routes, bridges and runs are rows of
