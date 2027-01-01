@@ -164,6 +164,10 @@ name = "store"
 harness = false
 
 [[bench]]
+name = "versions"
+harness = false
+
+[[bench]]
 name = "tree"
 harness = false
 
