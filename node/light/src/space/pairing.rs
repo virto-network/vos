@@ -6,7 +6,7 @@ use vos_agent_abi::Encode;
 use vos_chip::context::Message;
 use vos_credential_book::wire::DeviceHandle;
 use vos_personal::msg;
-use vos_personal::wire::{AdminClass, PersonalError};
+use vos_personal::wire::PersonalError;
 use zeroize::Zeroizing;
 
 use super::link::Signer;
@@ -16,7 +16,7 @@ use super::{
     CREDENTIAL_BOOK, Error, Host, KnownHome, Locked, POLL, Paired, Personal, Prompts, answered,
     failed, unreached,
 };
-use crate::group::{Course, DeviceGroup, Prepared};
+use crate::group::{Adds, Course, DeviceGroup, Prepared};
 use crate::memberships;
 use crate::pairing::{Code, Hello, Joined, Joiner, Offer, Opened, Opener};
 use crate::route::Purpose;
@@ -51,26 +51,49 @@ fn device_handle(secret: &crate::DeviceSecret, handle: [u8; 32]) -> DeviceHandle
     }
 }
 
+/// Why `group`'s device opens no pairing at `now`, if it does not: a
+/// delayed admin whose add the agent would not take at once. A strong
+/// admin's add waits for nothing but the commit's own checks.
+fn refused(group: &DeviceGroup, now: u64) -> Option<Error> {
+    if group.strong() {
+        return None;
+    }
+    match group.adds(now) {
+        Some(Adds::Now) => None,
+        Some(Adds::Probation { .. }) => Some(Error::AgentRefused(PersonalError::Probation)),
+        _ => Some(Error::DelayedAdmin),
+    }
+}
+
 impl<H: Host> Personal<H> {
     /// A pairing slot at the agent, and the QR code to show: the home, the
     /// agent, the slot and its one-time code. The offer names this
     /// device's memberships, which the new device is enrolled in.
-    pub fn pair_offer(&self) -> Result<PairCode, Error> {
+    ///
+    /// A delayed admin opens one only as its set's one device, a kit held
+    /// ([`Error::DelayedAdmin`]): its user is shown the kit's card first
+    /// ([`Prompts::show_card`]), since once the new device's probation is
+    /// over the kit alone settles a contest between the two.
+    pub fn pair_offer(&self, prompts: &dyn Prompts) -> Result<PairCode, Error> {
         let mut held = self.held();
+        let now = self.host.now();
+        let refuses = |held: &Locked| held.group.as_ref().and_then(|group| refused(group, now));
+        if refuses(&held).is_some() {
+            // On what the log says now: the other device's removal may have
+            // matured. Unreached, on what this device read.
+            let _ = self.follow(&mut held);
+        }
+        if let Some(error) = refuses(&held) {
+            return Err(error);
+        }
         let group = held.group.as_ref().ok_or(Error::NoSpace)?;
         let (kept, agent) = (
             held.state.home.clone().ok_or(Error::NoSpace)?,
             held.state.agent.ok_or(Error::NoSpace)?,
         );
         let me = group.id().ok_or(Error::NoSpace)?;
-        // A delayed admin's add waits as an operation first, past any
-        // pairing's slot: it opens none.
-        if held
-            .state
-            .admin
-            .is_some_and(|admin| admin.class() != AdminClass::Strong)
-        {
-            return Err(Error::DelayedAdmin);
+        if !group.strong() && !prompts.show_card(&kept.card(), None) {
+            return Err(Error::Declined);
         }
         let item_bytes = group.policy().inbox_item_bytes;
         let ttl = group.policy().slot_ttl_ms;
@@ -236,6 +259,11 @@ impl<H: Host> Personal<H> {
                     }
                     let now = self.host.now();
                     let group = held.group.as_mut().ok_or(Error::NoSpace)?;
+                    // Nothing is handed over for an add the agent would not
+                    // take.
+                    if let Some(error) = refused(group, now) {
+                        return Err(error);
+                    }
                     // The enrollments it is owed ride in the commit: owed
                     // once it is confirmed, by whichever process of this
                     // device's reads that.
@@ -260,6 +288,7 @@ impl<H: Host> Personal<H> {
                             Error::AgentRefused(PersonalError::EpochTaken) => {
                                 Error::CommittedMeanwhile
                             }
+                            Error::AgentRefused(PersonalError::Delayed) => Error::DelayedAdmin,
                             error => error,
                         })?;
                     return hello.take().ok_or_else(|| failed("no hello"));

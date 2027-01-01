@@ -59,6 +59,11 @@ impl Known {
         at < self.active_from
     }
 
+    /// When its probation ends: not known while a removal freezes it.
+    pub(crate) fn probation_ends(&self) -> Option<u64> {
+        self.frozen.is_none().then_some(self.active_from)
+    }
+
     /// Its leaf's credential.
     pub(crate) fn credential(&self) -> Vec<u8> {
         [&self.keys.sync[..], &self.leaf[..]].concat()

@@ -6,21 +6,25 @@
 //! resolution's posted after the maturity it made among it, so none of
 //! these honest flows raises `Unsigned`; a maturity asserted before its
 //! delay does, and a device that cannot follow regroups. A leave is held
-//! on its own evidence alone.
+//! on its own evidence alone. A delayed admin's add is taken at once while
+//! its device is alone in the set, as every device counts it from its log.
 
 use ed25519_dalek::SigningKey;
 use vos_agent_abi::Encode;
-use vos_light::group::{Alarm, Course, DeviceGroup, Event, GroupError, Remedy, Restored, Why};
-use vos_light::kit::KitKey;
+use vos_light::group::{
+    Adds, Alarm, Course, DeviceGroup, Event, GroupError, Newcomer, Other, Prepared, Remedy,
+    Restored, Why,
+};
+use vos_light::kit::{KitKey, Split};
 use vos_personal::wire::{
-    Attached, Body, DeviceView, Effect, Entry, OpState, Operation, Overview, PersonalError,
-    Recorded, RecoveryView, Woken, chain,
+    AdminCall, Attached, Body, DeviceView, Effect, Entry, OpState, Operation, Overview,
+    PersonalError, Recorded, RecoveryView, Vote, Woken, chain,
 };
 
 use crate::garble::{Anything, hostile};
 use crate::home::Home;
 use crate::phone::{Phone, kit, kit_key};
-use crate::{NOTES, agree, all, commit_as, confirm_as, household, policy, settle};
+use crate::{MIN, NOTES, agree, all, commit_as, confirm_as, household, policy, settle};
 
 /// A household of `count` phones, each seasoned and seen.
 fn seasoned(count: u8) -> (Home, Vec<Phone>) {
@@ -680,6 +684,262 @@ fn a_delayed_admins_add_waits_its_delay() {
     assert_eq!(new.group().id(), Some(2));
     let epoch = first.group().confirmed();
     agree(&mut [&mut first, &mut delayed, &mut new], epoch);
+}
+
+/// `phone`'s commit adding `new`, sent: what the agent answered, `new`
+/// holding no group.
+fn attempted(home: &mut Home, phone: &mut Phone, new: &Phone) -> Result<(), PersonalError> {
+    let package = DeviceGroup::key_package(&new.store, &new.keys, home.now()).unwrap();
+    let (prepared, _) = phone
+        .group()
+        .pair(new.keys.clone(), package, home.now(), Vec::new())
+        .unwrap();
+    phone.send(home, &prepared).map(|_| ())
+}
+
+/// A delayed admin alone in its set adds a phone at once, and each device
+/// decides so from its own replay of the log, whenever it reads it: the
+/// first one's process started again before it read its candidate, the
+/// newcomer's after it slept past the add's whole window. What the first
+/// says of its next add follows: it would wait while the newcomer is on
+/// its probation, a removal holding it there or not, and after; the
+/// newcomer's removal matured, one commit carries it and adds another.
+#[test]
+fn a_lone_delayed_admins_add_is_confirmed_by_each_replay() {
+    let mut home = Home::new(policy());
+    let mut first = Phone::delayed(1);
+    first.claim(&mut home);
+    first.read(&mut home);
+    let now = home.now();
+    assert_eq!(first.group().adds(now), Some(Adds::Now));
+    assert_eq!(first.group().newcomers(now), []);
+
+    let mut second = Phone::new(2);
+    let added = first.pair(&mut home, &mut second);
+    assert_eq!(added.set, vec![0]);
+    first.group = Some(DeviceGroup::open(&first.store).unwrap().unwrap());
+    let events = first.read(&mut home);
+    assert!(
+        events.contains(&Event::Confirmed { epoch: 1 }),
+        "{events:?}"
+    );
+    let ends = Some(added.at + policy().probation_ms);
+    let joined = Newcomer {
+        device: 1,
+        label: String::from_utf8_lossy(&second.keys.label).into_owned(),
+        ends,
+    };
+    let now = home.now();
+    assert_eq!(first.group().newcomers(now), [joined]);
+    let other = Other::Probation { ends };
+    let alone = |other| Some(Adds::NotAlone { device: 1, other });
+    assert_eq!(first.group().adds(now), alone(other));
+    let new = Phone::new(3);
+    assert_eq!(
+        attempted(&mut home, &mut first, &new),
+        Err(PersonalError::Delayed)
+    );
+
+    home.pass(policy().confirm_window_ms + MIN);
+    second.group = Some(DeviceGroup::open(&second.store).unwrap().unwrap());
+    let events = second.read(&mut home);
+    assert!(
+        events.contains(&Event::Confirmed { epoch: 1 }),
+        "{events:?}"
+    );
+    agree(&mut [&mut first, &mut second], 1);
+
+    first.alive(&mut home);
+    first.read(&mut home);
+    let now = home.now();
+    assert_eq!(first.group().newcomers(now), []);
+    assert_eq!(first.group().adds(now), alone(Other::NotRemoved));
+    assert_eq!(second.group().adds(now), Some(Adds::Now), "a strong admin");
+    operate(
+        &mut home,
+        &first.admin,
+        &first.sync,
+        "remove",
+        1u32.encode(),
+        None,
+    );
+    first.read(&mut home);
+    assert_eq!(
+        attempted(&mut home, &mut first, &new),
+        Err(PersonalError::Delayed),
+        "its removal pending"
+    );
+    home.pass(policy().operation_delay_ms);
+    first.alive(&mut home);
+    first.read(&mut home);
+    let now = home.now();
+    assert_eq!(first.group().adds(now), Some(Adds::Now));
+    let mut third = Phone::new(4);
+    first.pair(&mut home, &mut third);
+    let events = settle(&mut home, &mut [&mut first, &mut third]);
+    signed(&events);
+    for events in &events {
+        assert!(
+            events.contains(&Event::Confirmed { epoch: 2 }),
+            "{events:?}"
+        );
+    }
+    agree(&mut [&mut first, &mut third], 2);
+}
+
+/// A removal opened on a newcomer's probation holds the probation: the
+/// first device shows the newcomer with no end to it, and the newcomer
+/// itself adds no device meanwhile.
+#[test]
+fn a_removal_holds_a_newcomers_probation() {
+    let mut home = Home::new(policy());
+    let mut first = Phone::delayed(1);
+    first.claim(&mut home);
+    let mut second = Phone::new(2);
+    let added = first.pair(&mut home, &mut second);
+    settle(&mut home, &mut [&mut first, &mut second]);
+    let now = home.now();
+    let ends = Some(added.at + policy().probation_ms);
+    assert_eq!(second.group().adds(now), Some(Adds::Probation { ends }));
+    operate(
+        &mut home,
+        &first.admin,
+        &first.sync,
+        "remove",
+        1u32.encode(),
+        None,
+    );
+    settle(&mut home, &mut [&mut first, &mut second]);
+    home.pass(policy().probation_ms);
+    let now = home.now();
+    assert_eq!(first.group().newcomers(now)[0].ends, None);
+    let other = Other::Probation { ends: None };
+    let waits = Adds::NotAlone { device: 1, other };
+    assert_eq!(first.group().adds(now), Some(waits));
+    let held = Adds::Probation { ends: None };
+    assert_eq!(second.group().adds(now), Some(held));
+}
+
+/// What `phone` makes of a log in which the first device's `prepared`
+/// commit, signed by `admin` as it signs one, is the candidate of `epoch`
+/// over `set`, adding a device numbered `epoch`, whatever the agent would
+/// answer it: whether `phone` alarms that it is refused, and its vote.
+fn judged(
+    home: &mut Home,
+    phone: &mut Phone,
+    admin: &SigningKey,
+    prepared: &Prepared,
+    (epoch, set): (u64, Vec<u32>),
+) -> (bool, Option<Vote>) {
+    let signed = home.sign(admin, "commit", prepared.call().arguments);
+    // Held by its committer alone, as before it is sent.
+    let held = phone
+        .group()
+        .signed_commit(signed.message.clone(), signed.signature);
+    assert_eq!(held.is_ok(), phone.group().id() == Some(0));
+    let at = home.now();
+    let (cursor, before) = phone.group().view();
+    let mut entries = home.log(phone.sync_key(), cursor).unwrap();
+    assert!(entries.is_empty(), "read to its head");
+    let candidate = Body::Candidate {
+        call: AdminCall {
+            origin: admin.verifying_key().to_bytes(),
+            method: signed.call.method.0,
+            arguments: signed.call.arguments.clone(),
+        },
+        by: 0,
+        epoch,
+        added: Some(epoch as u32),
+        set,
+    };
+    entries.push((
+        cursor,
+        Entry {
+            at,
+            chain: chain(&before, cursor, at, &candidate),
+            body: candidate,
+        },
+    ));
+    let evidence = Body::Evidence {
+        index: cursor,
+        message: signed.message,
+        signature: signed.signature,
+        welcome: prepared.welcome.clone(),
+    };
+    append(&mut entries, before, at, evidence);
+    let events = phone.group().follow(entries).unwrap();
+    let refused = events.contains(&Event::Alarm(Alarm::Refused {
+        epoch,
+        committer: 0,
+    }));
+    let vote = events.iter().find_map(|event| match event {
+        Event::Vote { vote, .. } => Some(*vote),
+        _ => None,
+    });
+    (refused, vote)
+}
+
+/// A commit that adds at once beside another device with a voice is taken
+/// from a strong admin alone: each device takes the strong admin's, and
+/// refuses the delayed one's, its committer's own copy too.
+#[test]
+fn an_add_at_once_beside_another_device_is_a_strong_admins() {
+    for strong in [true, false] {
+        let mut home = Home::new(policy());
+        let mut first = if strong {
+            Phone::new(1)
+        } else {
+            Phone::delayed(1)
+        };
+        first.claim(&mut home);
+        let mut second = Phone::new(2);
+        first.pair(&mut home, &mut second);
+        settle(&mut home, &mut [&mut first, &mut second]);
+
+        let mut third = Phone::new(3);
+        let prepared = first.adding(&home, &mut third, Vec::new());
+        let admin = first.admin.clone();
+        for phone in [&mut first, &mut second] {
+            let (refused, vote) = judged(&mut home, phone, &admin, &prepared, (2, vec![0, 1]));
+            assert_eq!(refused, !strong);
+            let taken = matches!(vote, Some(Vote::Confirm(_)));
+            assert_eq!((taken, vote == Some(Vote::Nack)), (strong, !strong));
+        }
+    }
+}
+
+/// A delayed admin alone in a set that holds no kit adds no device at
+/// once, and refuses a commit of its own that does; with a kit it takes
+/// the same commit.
+#[test]
+fn a_lone_delayed_admins_add_at_once_needs_a_kit() {
+    for kit in [true, false] {
+        let mut home = Home::new(policy());
+        let mut first = Phone::delayed(1);
+        if kit {
+            first.claim(&mut home);
+        } else {
+            let split = Split::draw(&[kit_key(0)], &home.identity).unwrap();
+            let mut none = split.claim();
+            none.entries.clear();
+            home.claim(&first.keys, none);
+            let (agent, me) = (home.agent(), first.keys.clone());
+            let group = DeviceGroup::create(&first.store, agent, me, Vec::new(), home.now());
+            first.group = Some(group.unwrap());
+        }
+        first.read(&mut home);
+        let now = home.now();
+        let adds = if kit { Adds::Now } else { Adds::NoKit };
+        assert_eq!(first.group().adds(now), Some(adds));
+
+        let mut second = Phone::new(2);
+        let prepared = first.adding(&home, &mut second, Vec::new());
+        let admin = first.admin.clone();
+        let (refused, vote) = judged(&mut home, &mut first, &admin, &prepared, (1, vec![0]));
+        assert_eq!(refused, !kit);
+        let taken = matches!(vote, Some(Vote::Confirm(_)));
+        assert_eq!((taken, vote == Some(Vote::Nack)), (kit, !kit));
+    }
 }
 
 /// An admin key replaced (a biometric change): another seasoned device

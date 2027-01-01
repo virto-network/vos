@@ -414,6 +414,57 @@ fn an_open_operation_is_a_notice() {
     eprintln!("operation to notice: {latency} ms of the home's clock");
 }
 
+/// A phone paired is a notice at each other phone's every pass for as long
+/// as it is on its probation, with when that ends, and at the new phone's
+/// none of itself; a phone asleep past that end hears of it once, from the
+/// pass that reads its add.
+#[test]
+fn a_device_that_joined_is_a_notice() {
+    let (mut home, mut phones) = household(3);
+    let mut new = Phone::new(4);
+    let joined = |pass: &Pass| -> Vec<_> {
+        let notices = pass.notices().into_iter();
+        notices
+            .filter_map(|notice| match notice {
+                Notice::Joined(joined) => Some((joined.device, joined.ends)),
+                _ => None,
+            })
+            .collect()
+    };
+    let quiet = pass(&mut home, &mut phones[2]);
+    assert_eq!(joined(&quiet.pass), []);
+    // The third phone sleeps out of the confirming window, then on.
+    home.pass(policy().confirm_window_ms);
+    for phone in &mut phones[..2] {
+        phone.alive(&mut home);
+    }
+    let added = phones[0].pair(&mut home, &mut new);
+    assert_eq!(added.set, vec![0, 1]);
+    settle(&mut home, &mut phones[..2]);
+    new.read(&mut home);
+    let ends = added.at + policy().probation_ms;
+    for _ in 0..2 {
+        for phone in &mut phones[..2] {
+            let run = pass(&mut home, phone);
+            assert_eq!(joined(&run.pass), [(3, Some(ends))]);
+        }
+    }
+    assert_eq!(
+        joined(&pass_with(&mut home, &mut new, &[], None).unwrap().pass),
+        []
+    );
+    home.pass(policy().probation_ms);
+    phones[0].alive(&mut home);
+    assert_eq!(joined(&pass(&mut home, &mut phones[0]).pass), []);
+    let woken = pass(&mut home, &mut phones[2]);
+    assert_eq!(
+        joined(&woken.pass),
+        [(3, Some(ends))],
+        "the pass that read it"
+    );
+    assert_eq!(joined(&pass(&mut home, &mut phones[2]).pass), []);
+}
+
 /// The work a killed pass is given: phone 1 pushed two notes, phone 0 has
 /// three queued and reads phone 1's.
 fn killable() -> (Home, Vec<Phone>) {

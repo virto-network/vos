@@ -105,7 +105,9 @@ pub enum Error {
     /// pairs again from it.
     Regrouped { by: u32 },
     /// This device is a delayed admin (its admin key is not
-    /// hardware-backed): a pairing is opened on a strong admin's device.
+    /// hardware-backed) and not its set's only device, or the set holds no
+    /// kit ([`Status::adds`](super::Status::adds) says which): its add
+    /// would wait, so it opens no pairing.
     DelayedAdmin,
 
     // ----- other spaces -----
@@ -209,8 +211,9 @@ impl std::fmt::Display for Error {
                  from it"
             ),
             Error::DelayedAdmin => f.write_str(
-                "this device's admin key is not hardware-backed: open the pairing on a device \
-                 whose key is",
+                "this device's admin key is not hardware-backed, so it pairs a device only \
+                 while it is the only one of its personal space and there is a recovery kit: \
+                 pair from a device whose key is, or remove the other device first",
             ),
             Error::NotEnrolled => f.write_str("this device is not enrolled in that space here yet"),
             Error::NothingOwed => f.write_str("nothing is owed there"),

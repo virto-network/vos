@@ -412,6 +412,45 @@ pub struct Open {
     pub kit_only: bool,
 }
 
+/// Whether this device adds a device now, and why not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Adds {
+    /// It pairs a device at once.
+    Now,
+    /// It is on its own probation, which ends at `ends`: `None` while a
+    /// removal against it holds the probation.
+    Probation { ends: Option<u64> },
+    /// A delayed admin, and `device` is in the set too: its add would wait.
+    NotAlone { device: DeviceId, other: Other },
+    /// A delayed admin whose set holds no recovery kit: its add would wait.
+    NoKit,
+}
+
+/// How another device is in the set, which keeps a delayed admin from
+/// adding one at once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Other {
+    /// The commit adding it waits for its verdict.
+    Undecided,
+    /// It is on its probation, which ends at `ends`, and stays in the set
+    /// after: `None` while a removal against it holds the probation.
+    Probation { ends: Option<u64> },
+    /// It is active, and no removal of it has matured: a lost one counts
+    /// until then.
+    NotRemoved,
+}
+
+/// Another device of the set as it joined: on its probation, until which
+/// it changes no device.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Newcomer {
+    pub device: DeviceId,
+    pub label: String,
+    /// When its probation ends, by the agent's time: `None` while a removal
+    /// against it holds the probation.
+    pub ends: Option<u64>,
+}
+
 /// The devices an operation names as its target: those it removes, or
 /// whose admin key it replaces.
 fn targets(op: &Op) -> Vec<DeviceId> {
@@ -690,6 +729,80 @@ impl DeviceGroup {
             .pending
             .as_ref()
             .and_then(|pending| pending.effect.add.as_ref())
+    }
+
+    /// Whether this device's admin is a strong one, as the set records it.
+    pub(crate) fn strong(&self) -> bool {
+        let known = self.state.id.and_then(|me| self.state.known(me));
+        known.is_some_and(|known| known.strong)
+    }
+
+    /// Whether this device adds a device at `at` (the log's latest time, if
+    /// later), as the agent rules on the set this device read; `None` while
+    /// it is not in the set or does not follow it.
+    pub fn adds(&self, at: u64) -> Option<Adds> {
+        let state = &self.state;
+        let following = state.course == Course::Following;
+        let me = state.id.filter(|me| following && state.voiced(*me))?;
+        let (known, at) = (state.known(me)?, at.max(state.time));
+        if known.on_probation(at) {
+            let ends = known.probation_ends();
+            return Some(Adds::Probation { ends });
+        }
+        if known.strong {
+            return Some(Adds::Now);
+        }
+        if let Some((device, known)) = state.other(me).and_then(|id| Some((id, state.known(id)?))) {
+            let other = if known.on_probation(at) {
+                let ends = known.probation_ends();
+                Other::Probation { ends }
+            } else {
+                Other::NotRemoved
+            };
+            return Some(Adds::NotAlone { device, other });
+        }
+        if let Some(device) = state.pending.as_ref().and_then(|pending| pending.added) {
+            let other = Other::Undecided;
+            return Some(Adds::NotAlone { device, other });
+        }
+        Some(if state.adds_at_once(me) {
+            Adds::Now
+        } else {
+            Adds::NoKit
+        })
+    }
+
+    /// The set's other devices on their probation at `at` (the log's latest
+    /// time, if later).
+    pub fn newcomers(&self, at: u64) -> Vec<Newcomer> {
+        self.arrivals(&self.numbers(), at)
+    }
+
+    /// The numbers of the devices this device knows, removed ones' included.
+    pub(crate) fn numbers(&self) -> Vec<DeviceId> {
+        self.state.devices.iter().map(|(id, _)| *id).collect()
+    }
+
+    /// [`DeviceGroup::newcomers`], with those not in `before` whose
+    /// probation is over by `at`.
+    pub(crate) fn arrivals(&self, before: &[DeviceId], at: u64) -> Vec<Newcomer> {
+        let state = &self.state;
+        let Some(me) = state.id.filter(|_| state.course != Course::Out) else {
+            return Vec::new();
+        };
+        let at = at.max(state.time);
+        state
+            .devices
+            .iter()
+            .filter(|(id, known)| {
+                *id != me && state.voiced(*id) && (known.on_probation(at) || !before.contains(id))
+            })
+            .map(|(id, known)| Newcomer {
+                device: *id,
+                label: String::from_utf8_lossy(&known.keys.label).into_owned(),
+                ends: known.probation_ends(),
+            })
+            .collect()
     }
 
     /// The confirmed epoch: the one data is sealed under.

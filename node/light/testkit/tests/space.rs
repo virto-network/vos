@@ -17,8 +17,9 @@ use std::time::Duration;
 use vos_chip::context::Message;
 
 use vos_light::group::Alarm;
+use vos_light::job::Notice;
 use vos_light::space::{
-    ClaimRequest, Enrolled, Error, Host, Owed, Paired, Personal, Phase, Posted,
+    Adds, ClaimRequest, Enrolled, Error, Host, Other, Owed, Paired, Personal, Phase, Posted,
 };
 use vos_light_testkit::spaces::CREDENTIALS;
 use vos_light_testkit::{Death, Phone, Reach, Step, World, artifacts, policy};
@@ -85,7 +86,7 @@ impl Device {
 
     /// The same: what the opener is told.
     fn paired(&self, joiner: &Device) -> Paired {
-        let code = self.space.pair_offer().unwrap();
+        let code = self.space.pair_offer(&self.phone).unwrap();
         std::thread::scope(|scope| {
             let opener = scope.spawn(|| self.space.pair_await(&self.phone));
             let joined = joiner.space.pair_join(&joiner.phone, &code.code, "joiner");
@@ -180,7 +181,7 @@ fn a_space_is_claimed_and_paired_through_the_light_node() {
     assert_eq!(second.space.devices().unwrap().len(), 2);
     assert_eq!(first.standing(1), Some(Standing::Probation));
     // The joiner's code scanned again: it is in that space already.
-    let code = first.space.pair_offer().unwrap();
+    let code = first.space.pair_offer(&first.phone).unwrap();
     assert_eq!(
         second
             .space
@@ -282,7 +283,7 @@ fn a_phone_whose_removal_is_pending_pairs_no_more_than_a_live_one() {
     let id = first.pair(&second);
     first.space.remove(&first.phone, id).unwrap();
     second.pass();
-    let code = first.space.pair_offer().unwrap();
+    let code = first.space.pair_offer(&first.phone).unwrap();
     assert_eq!(
         second
             .space
@@ -620,7 +621,7 @@ fn a_pairing_killed_at_its_evidence_owes_its_enrollments_still() {
     let elsewhere = enrolled(&first.phone, 0xc0);
     *first.space.host().enrollments.lock().unwrap() = vec![elsewhere.clone()];
     let second = device(&world, 0x44);
-    let code = first.space.pair_offer().unwrap();
+    let code = first.space.pair_offer(&first.phone).unwrap();
     world.kill(0x43, Step::call(msg::Evidence::ID), 1, Death::Before);
     let first = std::thread::scope(|scope| {
         let joiner = scope.spawn(|| {
@@ -1355,7 +1356,7 @@ fn a_joiner_cut_short_pairs_again_on_the_same_phone() {
     let first = device(&world, 0x91);
     first.claim(&world, home);
     let joiner = device(&world, 0x92);
-    let code = first.space.pair_offer().unwrap();
+    let code = first.space.pair_offer(&first.phone).unwrap();
     // The joiner's puts: the handshake's second message, its hello, its
     // acknowledgement.
     world.kill(0x92, Step::call(msg::Put::ID), 3, Death::Before);
@@ -1390,7 +1391,7 @@ fn a_pairing_hands_nothing_over_until_its_check_is_confirmed() {
     // The user compares the two screens before declining: the new device
     // shows its check meanwhile.
     *first.phone.comparing.lock().unwrap() = Duration::from_secs(3);
-    let code = first.space.pair_offer().unwrap();
+    let code = first.space.pair_offer(&first.phone).unwrap();
     world.trace_from_now(0xa1);
     std::thread::scope(|scope| {
         let opener = scope.spawn(|| first.space.pair_await(&first.phone));
@@ -1470,8 +1471,7 @@ fn a_cosigns_lost_evidence_is_posted_after_the_maturity_it_caused() {
 
 /// A phone whose admin key is a software key (a keystore with no Ed25519
 /// in its TEE) is a delayed admin, as its own report says: the set
-/// records it so, claimed or paired, and it opens no pairing (a strong
-/// admin's phone pairs it).
+/// records it so, claimed or paired.
 #[test]
 fn a_software_admin_key_is_a_delayed_admin() {
     let world = world();
@@ -1491,8 +1491,6 @@ fn a_software_admin_key_is_a_delayed_admin() {
         !strong(&first, 0),
         "a software key claims as a delayed admin"
     );
-    // Its add would wait as an operation past any slot: it opens none.
-    assert_eq!(first.space.pair_offer().unwrap_err(), Error::DelayedAdmin);
 
     let other = world.home([0x62; 32], 2, 1);
     let opener = device(&world, 0xc2);
@@ -1505,6 +1503,74 @@ fn a_software_admin_key_is_a_delayed_admin() {
         !strong(&opener, id),
         "a software key joins as a delayed admin"
     );
+    // On its probation, and after it beside the opener, it opens no
+    // pairing.
+    assert!(matches!(
+        joiner.space.status().unwrap().adds,
+        Some(Adds::Probation { ends: Some(_) })
+    ));
+    assert_eq!(
+        joiner.space.pair_offer(&joiner.phone).unwrap_err(),
+        Error::AgentRefused(PersonalError::Probation)
+    );
+}
+
+/// A delayed admin alone in its set pairs a device at once, its user shown
+/// the kit's card before the code: one who goes on no further opens
+/// nothing. Then the first device shows the newcomer as new, with when its
+/// probation ends, and opens no other pairing, its user asked nothing;
+/// the newcomer removed, it is alone and pairs again.
+#[test]
+fn a_lone_delayed_admin_pairs_a_device_at_once() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0xc4);
+    *first.phone.software.lock().unwrap() = true;
+    assert_eq!(first.space.status().unwrap().adds, None);
+    first.claim(&world, home);
+    let cards = || first.phone.cards.lock().unwrap().len();
+    let adds = || first.space.status().unwrap().adds;
+    assert_eq!((cards(), adds()), (1, Some(Adds::Now)));
+
+    world.trace_from_now(0xc4);
+    first.phone.decline(1);
+    assert_eq!(
+        first.space.pair_offer(&first.phone).unwrap_err(),
+        Error::Declined
+    );
+    let opened = Step::call(msg::OpenSlot::ID);
+    assert!(!world.trace(0xc4).contains(&opened), "no slot opened");
+    assert_eq!(cards(), 2);
+
+    let second = device(&world, 0xc5);
+    let id = first.pair(&second);
+    assert_eq!(cards(), 3);
+    assert_eq!(first.phone.cards.lock().unwrap()[2].handle, HOME);
+    assert_eq!(first.standing(id), Some(Standing::Probation));
+    let newcomers = first.space.status().unwrap().newcomers;
+    let [newcomer] = &newcomers[..] else {
+        panic!("one newcomer: {newcomers:?}");
+    };
+    assert_eq!((newcomer.device, &newcomer.label[..]), (id, "joiner"));
+    let ends = newcomer.ends;
+    assert!(ends.is_some_and(|ends| ends > vos_light_testkit::wall()));
+    let other = Other::Probation { ends };
+    assert_eq!(adds(), Some(Adds::NotAlone { device: id, other }));
+    let raised = Notice::Joined(newcomer.clone());
+    assert!(first.pass().notices.contains(&raised));
+    assert_eq!(
+        first.space.pair_offer(&first.phone).unwrap_err(),
+        Error::DelayedAdmin
+    );
+    assert_eq!(cards(), 3, "refused before the card");
+
+    first.space.remove(&first.phone, id).unwrap();
+    after(suite().operation_delay_ms);
+    // The offer reads the log on: the removal matured since.
+    let third = device(&world, 0xc6);
+    let next = first.pair(&third);
+    assert_eq!(first.standing(id), Some(Standing::Removed));
+    assert_eq!(first.standing(next), Some(Standing::Probation));
 }
 
 /// The home's onion set is read again from its registrar by a pass: a

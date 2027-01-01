@@ -203,7 +203,10 @@ pub trait Prompts {
     /// user writes these in its place.
     fn show_phrase(&self, words: &str, card: &Card, void: Option<&str>) -> bool;
     /// A new security-key kit's `card`: whether the user wrote it down,
-    /// `void` as [`Prompts::show_phrase`]'s.
+    /// `void` as [`Prompts::show_phrase`]'s. In a pairing's offer
+    /// ([`Personal::pair_offer`](super::Personal::pair_offer)), the card of
+    /// the kit the set holds, which settles it if the two devices ever
+    /// contest each other: whether the user has that kit and goes on.
     fn show_card(&self, card: &Card, void: Option<&str>) -> bool;
     /// The kit's 24 words, entered; `None` when the user declined.
     fn enter_phrase(&self) -> Option<Zeroizing<String>>;

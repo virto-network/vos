@@ -75,6 +75,7 @@ use crate::{Light, memberships, wire};
 use link::{Agent, AgentLink, Signer};
 use state::State;
 
+pub use crate::group::{Adds, Newcomer, Other};
 pub use error::Error;
 pub(crate) use error::{answered, evidenced, failed, logged, store_failed, synced, unreached};
 pub use host::{AdminKey, Approval, Card, Enrolled, Host, Prompts, Proof, Stage};
@@ -656,7 +657,7 @@ impl<H: Host> Personal<H> {
     /// ([`Personal::follow_behind`]), and the state it leaves kept for the
     /// status read while they run.
     fn leave_behind(&self, held: &Locked, follows: usize) {
-        if let Ok(status) = status::read(held) {
+        if let Ok(status) = status::read(held, self.host.now()) {
             *self.last.lock().unwrap_or_else(|e| e.into_inner()) = Some(status);
         }
         self.behind.store(follows, Ordering::SeqCst);
