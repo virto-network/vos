@@ -8901,6 +8901,7 @@ dependencies = [
  "vos-chip",
  "vos-credentials",
  "vos-homes",
+ "vos-keeper",
  "vos-light",
  "vos-personal",
  "vos-pvm",

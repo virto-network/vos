@@ -12,14 +12,14 @@ use vos_agent_abi::result::Outcome;
 use vos_agent_abi::schema::CredentialGuard;
 use vos_agent_abi::{Decode, Encode, SpaceId};
 use vos_credentials::wire::{CredentialError, Onion};
-use vos_homes::wire::{HomesError, Terms};
-use vos_personal::wire::{PERSONAL, Policy};
+use vos_keeper::Opening;
+use vos_personal::wire::PERSONAL;
 use vos_testkit::ingress::{Ingress, Reply};
 use vos_testkit::programs::program_derived;
 use vos_wire::credentials::Bound;
 use vos_wire::ingress::{Call, Credentialed, QueryCall, Response};
 
-use crate::world::{Kernels, personal_package, program, wall};
+use crate::world::{Kernels, program, wall};
 
 /// The credential chip's instance in a space's agent.
 pub const CREDENTIALS: InstanceId = InstanceId(9);
@@ -27,12 +27,15 @@ pub const CREDENTIALS: InstanceId = InstanceId(9);
 pub const HOMES: InstanceId = InstanceId(3);
 
 /// The spaces' registrar and the homes' operator, and its role byte.
-const OPERATOR: Principal = Principal::Client([0x0a; 32]);
+pub(crate) const OPERATOR: Principal = Principal::Client([0x0a; 32]);
 const ROLE: u8 = 1;
 
-/// The open claim's terms: its difficulty, its claims a period and the
-/// period.
-const OPENING: (u8, u32, u64) = (2, 16, 86_400_000);
+/// The open claim's terms.
+pub(crate) const OPENING: Opening = Opening {
+    difficulty: 2,
+    cap: 16,
+    period_ms: 86_400_000,
+};
 
 /// A space as a phone names it: its id and handle, its agent's identity.
 #[derive(Clone, Copy, Debug)]
@@ -69,6 +72,29 @@ impl Spaces {
         self.spaces[&agent]
     }
 
+    /// `agent` is made, its requests taken from now on.
+    pub fn made(&mut self, agent: u32, identity: [u8; 32]) {
+        let ingress = Ingress::new(AgentId(agent), identity);
+        self.ingress.insert(agent, ingress);
+    }
+
+    /// `agent` is `space`'s.
+    pub fn of(&mut self, agent: u32, space: Space) {
+        self.spaces.insert(agent, space);
+    }
+
+    /// The id of the space of `agent`: a pool's agents are of none here.
+    pub fn space_id(&self, agent: u32) -> SpaceId {
+        self.spaces
+            .get(&agent)
+            .map_or(SpaceId::NONE, |space| SpaceId(space.space))
+    }
+
+    /// `agent` is of the pool of the home at `home`.
+    pub fn pooled(&mut self, agent: u32, home: u32) {
+        self.homes.insert(agent, home);
+    }
+
     /// `space` founded at `agent` at `now`, its claims open and its onions
     /// `onions`.
     pub fn found(&mut self, agent: u32, space: Space, onions: Vec<Onion>, now: u64) {
@@ -82,49 +108,12 @@ impl Spaces {
                 &[("registrar", ROLE)],
             )
             .grant(OPERATOR, ROLE);
-        let ingress = Ingress::new(AgentId(agent), space.identity);
-        self.ingress.insert(agent, ingress);
-        self.spaces.insert(agent, space);
+        self.made(agent, space.identity);
+        self.of(agent, space);
         self.registrar::<()>(agent, "found", space.handle, now);
-        self.registrar::<()>(agent, "open", OPENING, now);
+        let opening = (OPENING.difficulty, OPENING.cap, OPENING.period_ms);
+        self.registrar::<()>(agent, "open", opening, now);
         self.registrar::<()>(agent, "set_onions", onions, now);
-    }
-
-    /// The space at `agent` made a home, whose claims configure `Personal`
-    /// with `policy`: `pool`, agents by their id and identity, stocked.
-    pub fn home(&mut self, agent: u32, policy: Policy, pool: &[(u32, [u8; 32])]) {
-        let space = SpaceId(self.space(agent).space);
-        self.agents.agent(AgentId(agent)).install_in(
-            space,
-            HOMES,
-            &program_derived("vos-homes"),
-            &[("operator", ROLE)],
-        );
-        let terms = Terms {
-            instance: PERSONAL.0,
-            policy,
-        };
-        self.operator::<(), HomesError>(agent, HOMES, "configure", terms);
-        let package = personal_package();
-        let checked = package.checked().expect("a checked package");
-        let programs: Vec<&[u8]> = checked.iter().map(|(_, program)| *program).collect();
-        for (id, identity) in pool {
-            self.agents
-                .agent(AgentId(*id))
-                .install_derivation(
-                    SpaceId::NONE,
-                    PERSONAL,
-                    package.derivation.clone(),
-                    &programs,
-                    &[("homes", ROLE)],
-                )
-                .grant(Principal::Agent(AgentId(agent)), ROLE);
-            self.ingress
-                .insert(*id, Ingress::new(AgentId(*id), *identity));
-            self.homes.insert(*id, agent);
-        }
-        let ids: Vec<u32> = pool.iter().map(|(id, _)| *id).collect();
-        self.operator::<u32, HomesError>(agent, HOMES, "stock", ids);
     }
 
     /// The registrar's call of the credential chip's `name` at `agent` at
@@ -137,19 +126,9 @@ impl Spaces {
         now: u64,
     ) -> T {
         self.agents.now = self.agents.now.max(now);
-        self.operator::<T, CredentialError>(agent, CREDENTIALS, name, arguments)
-    }
-
-    fn operator<T: Decode, E: Decode + std::fmt::Debug>(
-        &mut self,
-        agent: u32,
-        instance: InstanceId,
-        name: &str,
-        arguments: impl Encode,
-    ) -> T {
         let mut on = self.agents.agent(AgentId(agent));
-        let run = on.call(OPERATOR, instance, name, arguments);
-        vos_testkit::answer::<T, E>(&run.outcome)
+        let run = on.call(OPERATOR, CREDENTIALS, name, arguments);
+        vos_testkit::answer::<T, CredentialError>(&run.outcome)
             .unwrap_or_else(|error| panic!("{name}: {error:?}"))
     }
 

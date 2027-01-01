@@ -21,7 +21,8 @@ vos-agent-abi = { workspace = true }
 vos-api = { workspace = true }
 vos-chip = { workspace = true }
 vos-credentials = { workspace = true }
-vos-homes = { workspace = true }
+# Founds the homes, as an operator does.
+vos-keeper = { path = "../../../tools/keeper" }
 vos-personal = { workspace = true }
 vos-pvm = { workspace = true }
 vos-wire = { workspace = true }
@@ -35,6 +36,7 @@ russh = { version = "0.65", default-features = false, features = ["ring", "flate
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "time", "sync"] }
 
 [dev-dependencies]
+vos-homes = { workspace = true }
 # The circuit isolation each dial is given.
 arti-client = { version = "=0.48.0", default-features = false }
 libc = "0.2"
