@@ -20,6 +20,7 @@ mod workflows;
 
 use alloc::collections::BTreeMap;
 use alloc::vec::Vec;
+use core::mem::ManuallyDrop;
 
 use vos_agent_abi::abi::Kind;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal};
@@ -46,15 +47,18 @@ struct Call<'a> {
     arguments: &'a [u8],
 }
 
+/// The output of a refine of `arguments`. What it read and kept is not freed
+/// at the end: the program ends with it, and its heap with the program.
 pub fn run(arguments: &[u8]) -> Vec<u8> {
     let arguments = RefineArgs::decode(arguments).expect("refine arguments");
     let (work, _) = Work::decode(&arguments.payload).expect("a work item");
     let agent = AgentId(arguments.service as u32);
     match work {
         Work::Batch(batch) => {
-            let mut base = Base::new(agent, Source::Node, batch.time, batch.seed, batch.budget);
+            let base = Base::new(agent, Source::Node, batch.time, batch.seed, batch.budget);
+            let mut base = ManuallyDrop::new(base);
             let result = run_batch(&mut base, batch);
-            result.finish(base.section.into_inner())
+            result.finish(base.section.take())
         }
         Work::Query(query) => run_query(agent, query).encode(),
         Work::Package(package) => jam::run(agent, package),
@@ -65,7 +69,8 @@ pub fn run(arguments: &[u8]) -> Vec<u8> {
 fn run_query(agent: AgentId, query: Query) -> Outcome {
     // One invocation, within its handler's limit: nothing to dispatch.
     let base = Base::new(agent, Source::Node, query.time, query.seed, u64::MAX);
-    let mut invocation = Invocation::new(&base, 0, Kind::Query);
+    let base = ManuallyDrop::new(base);
+    let mut invocation = ManuallyDrop::new(Invocation::new(&base, 0, Kind::Query));
     invocation.top(Call {
         caller: &query.caller,
         instance: query.instance,
