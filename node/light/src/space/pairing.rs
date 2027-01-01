@@ -51,17 +51,20 @@ fn device_handle(secret: &crate::DeviceSecret, handle: [u8; 32]) -> DeviceHandle
     }
 }
 
-/// Why `group`'s device opens no pairing at `now`, if it does not: a
-/// delayed admin whose add the agent would not take at once. A strong
-/// admin's add waits for nothing but the commit's own checks.
+/// Why `group`'s device opens no pairing at `now`, if it does not: it is not
+/// in a set it follows, or it is a delayed admin whose add the agent would
+/// not take at once. A strong admin's add waits for nothing but the commit's
+/// own checks, and a commit undecided is waited for at the hello.
 fn refused(group: &DeviceGroup, now: u64) -> Option<Error> {
-    if group.strong() {
-        return None;
-    }
-    match group.adds(now) {
-        Some(Adds::Now) => None,
-        Some(Adds::Probation { .. }) => Some(Error::AgentRefused(PersonalError::Probation)),
-        _ => Some(Error::DelayedAdmin),
+    let Some(adds) = group.adds(now) else {
+        return Some(Error::NoSpace);
+    };
+    match adds {
+        _ if group.strong() => None,
+        Adds::Now | Adds::Undecided => None,
+        Adds::Probation { .. } => Some(Error::AgentRefused(PersonalError::Probation)),
+        Adds::Lapsed => Some(Error::AgentRefused(PersonalError::Lapsed)),
+        Adds::NotAlone { .. } | Adds::NoKit => Some(Error::DelayedAdmin),
     }
 }
 

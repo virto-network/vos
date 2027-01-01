@@ -144,6 +144,25 @@ impl Device {
         self.phone.phrase()
     }
 
+    /// What one pass raises that no device's joining is.
+    fn raised(&self) -> Vec<Notice> {
+        let notices = self.pass().notices.into_iter();
+        notices
+            .filter(|notice| !matches!(notice, Notice::Alarm(Alarm::Joined { .. })))
+            .collect()
+    }
+
+    /// The devices it says joined, by one pass.
+    fn joined(&self) -> Vec<u32> {
+        let alarms = self.pass().alarms.into_iter();
+        alarms
+            .filter_map(|alarm| match alarm {
+                Alarm::Joined { device } => Some(device),
+                _ => None,
+            })
+            .collect()
+    }
+
     /// One pass of the background job.
     fn pass(&self) -> vos_light::space::Passed {
         self.space.pass(vos_light_testkit::wall()).unwrap()
@@ -364,7 +383,7 @@ fn a_lost_evidence_post_is_made_again_by_the_next_pass() {
     after(suite().operation_delay_ms);
     first.space.update(&first.phone).unwrap();
     assert_eq!(first.standing(id), Some(Standing::Removed));
-    assert!(first.pass().notices.is_empty(), "nothing owed");
+    assert_eq!(first.raised(), [], "nothing owed");
 }
 
 /// An evidence refused, by refusals the route made up, fails its flow and
@@ -391,7 +410,7 @@ fn an_evidence_refused_is_posted_until_the_log_holds_it() {
     first.pass();
     first.pass();
     assert_eq!(first.standing(id), Some(Standing::Removed));
-    assert!(first.pass().notices.is_empty(), "nothing owed");
+    assert_eq!(first.raised(), [], "nothing owed");
 }
 
 /// A call answered as logged at another place than the log holds it at, an
@@ -1154,8 +1173,7 @@ fn a_restore_follows_the_homes_policy_and_time() {
     after(suite().operation_delay_ms);
     restoring.space.update(&restoring.phone).unwrap();
     assert_eq!(restoring.standing(id), Some(Standing::Removed));
-    let passed = restoring.pass();
-    assert!(passed.alarms.is_empty(), "{:?}", passed.alarms);
+    assert_eq!(restoring.raised(), []);
     assert_eq!(restoring.space.status().unwrap().phase, Phase::Held);
 }
 
@@ -1546,6 +1564,7 @@ fn an_approved_add_refused_is_named() {
         first.claim(&world, home);
         let joiner = device(&world, 0xda + n);
         joiner.space.set_wait(1_000);
+        *joiner.phone.software.lock().unwrap() = n == 0;
         world.refuse(tag, Step::call(msg::Commit::ID), refusal, 1);
         let code = first.space.pair_offer(&first.phone).unwrap();
         std::thread::scope(|scope| {
@@ -1554,6 +1573,12 @@ fn an_approved_add_refused_is_named() {
             assert_eq!(opener.join().unwrap().unwrap_err(), named);
             assert_eq!(joined.unwrap_err(), Error::NotJoinedYet);
         });
+        // Never added, whatever its class it is in no set to add to.
+        assert_eq!(joiner.space.status().unwrap().adds, None);
+        assert_eq!(
+            joiner.space.pair_offer(&joiner.phone).unwrap_err(),
+            Error::NoSpace
+        );
     }
 }
 
@@ -1630,8 +1655,9 @@ fn a_cosigns_lost_evidence_is_posted_after_the_maturity_it_caused() {
     second.pass();
     first.space.update(&first.phone).unwrap();
     assert_eq!(first.standing(target), Some(Standing::Removed));
-    let passed = second.pass();
-    assert!(passed.alarms.is_empty(), "{:?}", passed.alarms);
+    let raised = second.raised();
+    let alarm = |notice: &Notice| matches!(notice, Notice::Alarm(_));
+    assert!(!raised.iter().any(alarm), "{raised:?}");
     // The removed phone reads the log through the cosign's evidence, past
     // its removal's entry, and is out on it.
     let removed = third.pass();
@@ -1640,6 +1666,10 @@ fn a_cosigns_lost_evidence_is_posted_after_the_maturity_it_caused() {
         "{removed:?}"
     );
     assert_eq!(third.space.status().unwrap().phase, Phase::Removed);
+    assert_eq!(
+        third.space.pair_offer(&third.phone).unwrap_err(),
+        Error::NoSpace
+    );
 }
 
 /// A phone whose admin key is a software key (a keystore with no Ed25519
@@ -1729,8 +1759,12 @@ fn a_lone_delayed_admin_pairs_a_device_at_once() {
     assert!(ends.is_some_and(|ends| ends > vos_light_testkit::wall()));
     let other = Other::Probation { ends };
     assert_eq!(adds(), Some(Adds::NotAlone { device: id, other }));
-    let raised = Notice::Joined(newcomer.clone());
-    assert!(first.pass().notices.contains(&raised));
+    // Said at every pass until the user acknowledges it, and no more after.
+    assert_eq!((first.joined(), first.joined()), (vec![id], vec![id]));
+    let shown = [Alarm::Joined { device: id }];
+    first.space.acknowledge_alarms(&shown).unwrap();
+    assert!(first.joined().is_empty());
+    assert_eq!(first.space.status().unwrap().newcomers, newcomers);
     assert_eq!(
         first.space.pair_offer(&first.phone).unwrap_err(),
         Error::DelayedAdmin
@@ -1744,6 +1778,94 @@ fn a_lone_delayed_admin_pairs_a_device_at_once() {
     let next = first.pair(&third);
     assert_eq!(first.standing(id), Some(Standing::Removed));
     assert_eq!(first.standing(next), Some(Standing::Probation));
+}
+
+/// A phone asleep past a newcomer's probation, whose first act is a flow,
+/// says at its next pass that it joined; acknowledged, it is said no more,
+/// by the next process either.
+#[test]
+fn a_device_that_joined_is_said_whichever_flow_read_it() {
+    let world = world_of(Policy {
+        probation_ms: 1_000,
+        ..suite()
+    });
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0xe0);
+    first.claim(&world, home);
+    let second = device(&world, 0xe1);
+    first.pair(&second);
+    after(1_000);
+    let id = first.pair(&device(&world, 0xe2));
+    after(1_000);
+    second.space.update(&second.phone).unwrap();
+    assert_eq!(second.space.status().unwrap().newcomers, []);
+    assert_eq!(second.joined(), [id]);
+    let shown = [Alarm::Joined { device: id }];
+    second.space.acknowledge_alarms(&shown).unwrap();
+    let second = second.restarted(&world);
+    assert!(second.joined().is_empty());
+}
+
+/// A delayed admin restored with the kit is alone in its set: it pairs a
+/// device at once, and not another beside it.
+#[test]
+fn a_restored_delayed_admin_pairs_a_device_at_once() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let words = device(&world, 0xe3).claim_phrase(&world, home);
+    let fresh = device(&world, 0xe4);
+    *fresh.phone.software.lock().unwrap() = true;
+    fresh.phone.will_enter(words);
+    restore(&world, home, &fresh).unwrap();
+    after(suite().kit_delay_ms);
+    fresh.space.restored(&fresh.phone).unwrap();
+    assert_eq!(fresh.space.status().unwrap().adds, Some(Adds::Now));
+    let id = fresh.pair(&device(&world, 0xe5));
+    assert_eq!(fresh.standing(id), Some(Standing::Probation));
+    assert_eq!(
+        fresh.space.pair_offer(&fresh.phone).unwrap_err(),
+        Error::DelayedAdmin
+    );
+}
+
+/// A lease that lapses while a pairing runs: the delayed admin asks again
+/// whether it adds a device before its key is asked and anything is handed
+/// over, and opens no other pairing while the lease is over.
+#[test]
+fn a_delayed_admin_asks_again_before_the_handover() {
+    let world = world_of(Policy {
+        lease_ms: 300_000,
+        slot_ttl_ms: 600_000,
+        ..suite()
+    });
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0xe6);
+    *first.phone.software.lock().unwrap() = true;
+    first.claim(&world, home);
+    let joiner = device(&world, 0xe7);
+    let code = first.space.pair_offer(&first.phone).unwrap();
+    *first.phone.signed.lock().unwrap() = None;
+    world.trace_from_now(0xe6);
+    let ahead = &first.space.host().ahead;
+    ahead.store(400_000, std::sync::atomic::Ordering::Relaxed);
+    let lapsed = Error::AgentRefused(PersonalError::Lapsed);
+    std::thread::scope(|scope| {
+        let opener = scope.spawn(|| first.space.pair_await(&first.phone));
+        let joined = scope.spawn(|| joiner.space.pair_join(&joiner.phone, &code.code, "joiner"));
+        assert_eq!(opener.join().unwrap().unwrap_err(), lapsed);
+        joiner
+            .space
+            .host()
+            .ahead
+            .store(700_000, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(joined.join().unwrap().unwrap_err(), Error::SlotExpired);
+    });
+    assert_eq!(asked(&world, 0xe6, Step::call(msg::Put::ID)), 2);
+    assert_eq!(*first.phone.signed.lock().unwrap(), None, "no prompt");
+    assert_eq!(first.space.status().unwrap().adds, Some(Adds::Lapsed));
+    assert_eq!(first.space.pair_offer(&first.phone).unwrap_err(), lapsed);
+    ahead.store(0, std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(first.space.status().unwrap().adds, Some(Adds::Now));
 }
 
 /// The home's onion set is read again from its registrar by a pass: a
@@ -1842,7 +1964,7 @@ fn a_phone_leaves_and_the_other_commits_its_removal() {
     );
     assert_eq!(staying.space.update(&staying.phone).unwrap(), vec![id]);
     let passed = staying.pass();
-    assert!(passed.alarms.is_empty(), "{:?}", passed.alarms);
+    assert_eq!(passed.alarms, [Alarm::Joined { device: id }]);
     assert!(
         !passed.notices.contains(&vos_light::job::Notice::Commit(
             vos_light::job::Commit::Removals

@@ -32,14 +32,15 @@
 //! back what it had found ([`Stopped`]), its alarms with it.
 //!
 //! **What the chrome raises** ([`Pass::notices`]): the device set's open
-//! operations, each a local notification while it can be vetoed; each
-//! other device that joined, while it is on its probation and by the pass
-//! that read its add; a pending restore; this device's removal, and that it cannot follow, for
-//! as long as either holds; a commit owed, for the matured removals it
-//! carries or the kit it re-seals, until one is taken; and every alarm kept,
-//! from the batch that consumed its evidence until the chrome, its user
-//! having seen it, acknowledges it ([`DeviceGroup::acknowledge`]): a pass
-//! killed or stopped after an alarm loses none.
+//! operations, each a local notification while it can be vetoed; a pending
+//! restore; this device's removal, and that it cannot follow, for as long
+//! as either holds; a commit owed, for the matured removals it
+//! carries or the kit it re-seals, until one is taken; and every alarm kept
+//! (a device that joined is one, [`Alarm::Joined`]), from the batch that
+//! consumed its evidence until the chrome, its user having seen it,
+//! acknowledges it ([`DeviceGroup::acknowledge`]): a pass killed or stopped
+//! after an alarm loses none.
+//!
 //! No push-notification token is given to any space (§3.10, L3).
 
 use ed25519_dalek::Signer as _;
@@ -47,7 +48,7 @@ use vos_agent_abi::ids::InstanceId;
 use vos_personal::msg;
 use vos_personal::wire::{Body, DeviceId, Entry, Op, Overview, PersonalError, Signer, Vote};
 
-use crate::group::{self, Alarm, DeviceGroup, Event, Evidence, Newcomer, Open};
+use crate::group::{self, Alarm, DeviceGroup, Event, Evidence, Open};
 use crate::light::Light;
 use crate::route::Route;
 use crate::sealed_sync::{AgentAnswer, Link, SealedSync, SyncError, WAKES, Waiting};
@@ -130,10 +131,6 @@ pub enum Notice {
         cannot_resolve: bool,
         kit_only: bool,
     },
-    /// Another device joined the set: raised for as long as it is on its
-    /// probation, when a removal of it cannot be vetoed by it, and by the
-    /// pass that read its add if that is later.
-    Joined(Newcomer),
     /// The kit opened a restore, at `index`, which asserts every device
     /// lost: this device's `alive` stopped it, and its user rotates the
     /// kit unless they made it.
@@ -217,9 +214,6 @@ pub struct Pass {
     pub alarms: Vec<Alarm>,
     /// The device set's operations open after the pass.
     pub operations: Vec<Open>,
-    /// The other devices on their probation after the pass, and those whose
-    /// add it read.
-    pub joined: Vec<Newcomer>,
     /// When the log took each operation this pass read, by index.
     pub taken: Vec<(u64, u64)>,
     /// The nodes this device's pushes delivered, and the envelopes read
@@ -263,7 +257,6 @@ impl Pass {
                     .map(|(_, at)| *at),
             })
             .collect();
-        notices.extend(self.joined.iter().cloned().map(Notice::Joined));
         if self.alive {
             notices.push(Notice::Restore {
                 index: self.restore.unwrap_or(0),
@@ -306,7 +299,6 @@ pub fn run<L: Control>(
     instances: &[InstanceId],
     now: u64,
 ) -> Result<Pass, Stopped<L::Error>> {
-    let before = group.numbers();
     let mut running = Running {
         light,
         group,
@@ -320,7 +312,6 @@ pub fn run<L: Control>(
     } = running;
     pass.course = group.course();
     pass.operations = group.operations();
-    pass.joined = group.arrivals(&before, pass.at);
     pass.commit = owed_commit(group);
     // Every alarm raised was kept in the batch that consumed its evidence;
     // the rest (the clock's) are kept now, and the pass reports every one
@@ -455,6 +446,7 @@ impl<L: Control> Running<'_, L> {
         for alarm in self.group.head(overview.next, overview.chain)? {
             self.pass.raise(alarm);
         }
+        self.group.leased(overview.lease_until)?;
         Ok(())
     }
 

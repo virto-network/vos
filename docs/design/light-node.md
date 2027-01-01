@@ -700,10 +700,11 @@ at the agent is about 15 ms for three devices on a quiet host, before Tor
   admin rather than a reason for a P-256 ingress path.
 - **Delayed admins:** a device without a hardware Ed25519 key or a Class 3
   biometric administers under a delay, its key a software Ed25519 key
-  wrapped under a per-use-authenticated AES keystore key: every operation
-  it signs waits 72 h and can be contested (A18). Its add alone is at once
-  while its device is the set's only one and a kit exists (rule 1); beside
-  another device it opens no pairing (`Error::DelayedAdmin`).
+  wrapped under a per-use-authenticated AES keystore key: the operations
+  it signs wait 72 h and can be contested (A18). One exception: while its
+  device is the set's only one and a kit exists, it adds a device at once
+  (rule 1); beside another device it opens no pairing
+  (`Error::DelayedAdmin`).
   `Status::adds` says which holds, and why not.
 - **The class as built** is the device's own report of `KeyInfo`'s
   security level; every device records `verified_boot: false`.
@@ -758,7 +759,7 @@ nothing), **active**, or **removed** (with its frontier). A device is
 **seasoned** after 7 days active.
 
 **The rules** (`agent/system-chips/personal/src/devices.rs`; each device
-checks the same in `node/light/src/group/set.rs`):
+checks the same in `node/light/src/group/{set,state,follow}.rs`):
 1. **Add** (pairing, §3.8): by an active strong admin, immediate, the new
    device on probation; by a delayed admin, the same while its device is
    the set's only live one and the kit has an entry, else after 72 h. A
@@ -825,10 +826,11 @@ restore matures 7 days later (A3; `Personal::remove_by_kit`,
 before a paired device's probation ends removes every thief device within
 the delay of its first move. The same is conceded of one approval on a lone
 delayed device (A19): it adds a device at once, which the first device
-alone removes while it is on its probation, and the kit after. So the first
-device shows a newcomer, and when its probation ends, until it does
-(`Status::newcomers`, `Notice::Joined`), and the kit's card before the
-pairing.
+alone removes while it is on its probation, and the kit after. So each
+device says another joined until its user acknowledges it, whichever flow
+read the add and however late (`Alarm::Joined`), shows when the newcomer's
+probation ends (`Status::newcomers`), and the first shows the kit's card
+before the pairing.
 
 **The removal frontier:** at maturity the agent records, per scope, the
 removed device's last accepted envelope; later ones are invalid. It is the
@@ -1049,9 +1051,8 @@ next (H4). After 7 days without the agent the chrome offers to move home
   evidence and `alive` it asks; wake a quiet home; check the head and the
   clock; push and read each scope; keep the archive and recovery
   envelopes; audit. It leaves (`Pass::notices`) the verified open
-  operations, each other device on its probation or whose add it read, a
-  pending restore, the device's removal, and every alarm not yet
-  acknowledged.
+  operations, a pending restore, the device's removal, and every alarm not
+  yet acknowledged, a device that joined (`Alarm::Joined`) among them.
 - **Removed on the log, never on a refusal** [E41]: an agent's answer is
   signed by nobody, so a gateway could make up `NotAdmitted`; a refusal
   only stops a pass. The agent serves a removed device's key the log
@@ -1093,10 +1094,10 @@ last 10 minutes and are single-use (C7).
    slot grants nothing; only the add does): a slot id and a slot key the
    agent admits for that slot alone, 10 minutes. A delayed admin opens one
    only where its add is at once (§3.5, rule 1), its user shown the kit's
-   card first; it checks the rule again before the handover. A shows a QR code
-   (`VOSPAIR1:`): the home's handle and onions with their SSH host keys,
-   the agent, its identity and `Personal`'s instance, the slot and its
-   key's seed, the expiry, A's first Noise message and a 128-bit code.
+   card first; it checks the rule again before the handover. A shows a QR
+   code (`VOSPAIR1:`): the home's handle and onions with their SSH host
+   keys, the agent, its identity and `Personal`'s instance, the slot and
+   its key's seed, the expiry, A's first Noise message and a 128-bit code.
 2. **The new device** (B) scans it, makes its admin key in its keystore,
    draws its sync key and a KeyPackage, and runs
    `Noise_XXpsk3_25519_ChaChaPoly_BLAKE2b` with A through the slot's inbox

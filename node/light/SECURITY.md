@@ -368,10 +368,12 @@ explained where `light-node.md` §8 places its label; the home's side is
 - **A thief who passes the biometric** can always contest (A4). The owner
   wins with one device and the kit, or two other seasoned devices with
   strong admins; a thief holding only a sync key loses to the kit alone.
-- **One approval on a device alone in its set** adds a device at once, a
-  delayed admin's too (A19). On its 72 h probation the new device changes
-  nothing and cannot veto its removal; after it, the kit settles a contest.
-  The first device shows the new one until its probation ends.
+- **One approval of a strong admin** adds a device at once, and so does one
+  of a delayed admin while its device is alone in its set (A19). On its
+  72 h probation the new device changes nothing and cannot veto its
+  removal; after it, the kit settles a contest between two devices. Every
+  device says another joined until its user acknowledges it. A new device's
+  label is its own text.
 - **The kit** with the operators, or with a phone and its biometric, reads
   everything (D3). It holds keys, not data: with every device lost and the
   home gone or withholding, the restore has nothing to read (D1). With every

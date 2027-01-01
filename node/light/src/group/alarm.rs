@@ -118,6 +118,15 @@ pub enum Alarm {
     /// is removing it (`light-node.md` §2.1, C1).
     #[codec(index = 20)]
     Garbage { device: DeviceId },
+    /// `device` joined the set, its add confirmed: nothing is wrong, and the
+    /// user knows of it or removes it ([`DeviceGroup::newcomers`] until its
+    /// probation ends, which is the time to). Kept by whichever flow read
+    /// the add, on every device in the set then, the one that added it
+    /// included.
+    ///
+    /// [`DeviceGroup::newcomers`]: super::DeviceGroup::newcomers
+    #[codec(index = 21)]
+    Joined { device: DeviceId },
 }
 
 /// What a device that cannot follow does.

@@ -414,25 +414,18 @@ fn an_open_operation_is_a_notice() {
     eprintln!("operation to notice: {latency} ms of the home's clock");
 }
 
-/// A phone paired is a notice at each other phone's every pass for as long
-/// as it is on its probation, with when that ends, and at the new phone's
-/// none of itself; a phone asleep past that end hears of it once, from the
-/// pass that reads its add.
+/// A phone paired is a notice at each other phone's every pass, a restart
+/// between them, until its user acknowledges it, and at the new phone's
+/// none of itself. A phone asleep past the newcomer's probation, whose
+/// first reading of the log is no pass, raises it at its next one all the
+/// same, a flood of another alarm kept beside it; acknowledged, it is gone
+/// across a restart.
 #[test]
-fn a_device_that_joined_is_a_notice() {
+fn a_device_that_joined_is_a_notice_until_acknowledged() {
     let (mut home, mut phones) = household(3);
     let mut new = Phone::new(4);
-    let joined = |pass: &Pass| -> Vec<_> {
-        let notices = pass.notices().into_iter();
-        notices
-            .filter_map(|notice| match notice {
-                Notice::Joined(joined) => Some((joined.device, joined.ends)),
-                _ => None,
-            })
-            .collect()
-    };
-    let quiet = pass(&mut home, &mut phones[2]);
-    assert_eq!(joined(&quiet.pass), []);
+    let joined = Alarm::Joined { device: 3 };
+    let raised = |pass: &Pass| pass.notices().contains(&Notice::Alarm(joined));
     // The third phone sleeps out of the confirming window, then on.
     home.pass(policy().confirm_window_ms);
     for phone in &mut phones[..2] {
@@ -442,27 +435,32 @@ fn a_device_that_joined_is_a_notice() {
     assert_eq!(added.set, vec![0, 1]);
     settle(&mut home, &mut phones[..2]);
     new.read(&mut home);
-    let ends = added.at + policy().probation_ms;
     for _ in 0..2 {
         for phone in &mut phones[..2] {
-            let run = pass(&mut home, phone);
-            assert_eq!(joined(&run.pass), [(3, Some(ends))]);
+            assert!(raised(&pass(&mut home, phone).pass));
+            restart(phone);
         }
     }
-    assert_eq!(
-        joined(&pass_with(&mut home, &mut new, &[], None).unwrap().pass),
-        []
-    );
+    let own = pass_with(&mut home, &mut new, &[], None).unwrap();
+    assert_eq!(own.pass.alarms, []);
     home.pass(policy().probation_ms);
-    phones[0].alive(&mut home);
-    assert_eq!(joined(&pass(&mut home, &mut phones[0]).pass), []);
-    let woken = pass(&mut home, &mut phones[2]);
-    assert_eq!(
-        joined(&woken.pass),
-        [(3, Some(ends))],
-        "the pass that read it"
-    );
-    assert_eq!(joined(&pass(&mut home, &mut phones[2]).pass), []);
+    let (now, late) = (home.now(), &mut phones[2]);
+    late.read(&mut home);
+    assert_eq!(late.group().newcomers(now), []);
+    restart(late);
+    let scope = scope_of(late, NOTES);
+    let flood = (0..100).map(|position| Alarm::Withheld { scope, position });
+    let earlier = Alarm::Joined { device: 1 };
+    let alarms: Vec<Alarm> = [earlier].into_iter().chain(flood).collect();
+    late.group().keep(&[joined]).unwrap();
+    late.group().keep(&alarms).unwrap();
+    assert!(late.group().alarms().unwrap().contains(&earlier));
+    assert!(raised(&pass(&mut home, late).pass));
+    for phone in &mut phones {
+        phone.group().acknowledge(&[joined]).unwrap();
+        restart(phone);
+        assert!(!raised(&pass(&mut home, phone).pass));
+    }
 }
 
 /// The work a killed pass is given: phone 1 pushed two notes, phone 0 has

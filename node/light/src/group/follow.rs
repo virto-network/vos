@@ -796,6 +796,8 @@ impl DeviceGroup {
                     || known.keys.admin == add.admin
                     || known.admin == add.admin
             });
+            // The agent's rule whole, though this device is itself another
+            // live device: here only a strong admin's add is at once.
             let delayed = !state.adds_at_once(pending.by) && !state.set.adds.contains(add);
             if delayed || known || add.sync == add.admin {
                 return None;
@@ -925,6 +927,10 @@ impl DeviceGroup {
                 .devices
                 .push((id, Known::new(keys.clone(), active_from)));
             self.state.set.adds.retain(|add| add != keys);
+            // Kept by the batch that confirms the add.
+            if self.state.id.is_some_and(|me| me != id) {
+                self.raised.push(Alarm::Joined { device: id });
+            }
         }
         self.carried(pending.epoch, &pending.effect.remove);
     }

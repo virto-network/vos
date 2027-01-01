@@ -820,6 +820,24 @@ fn a_removal_holds_a_newcomers_probation() {
     assert_eq!(second.group().adds(now), Some(held));
 }
 
+/// A commit waiting for its verdict, an update's that adds no device, is no
+/// time to add one; decided, it is again.
+#[test]
+fn a_strong_admin_adds_no_device_beside_an_undecided_commit() {
+    let (mut home, mut phones) = household(2);
+    let now = home.now();
+    let [first, second] = &mut phones[..] else {
+        panic!("two phones");
+    };
+    assert_eq!(first.group().adds(now), Some(Adds::Now));
+    let prepared = first.group().commit(None, now).unwrap();
+    first.send(&mut home, &prepared).unwrap();
+    first.read(&mut home);
+    assert_eq!(first.group().adds(now), Some(Adds::Undecided));
+    settle(&mut home, &mut [first, second]);
+    assert_eq!(first.group().adds(now), Some(Adds::Now));
+}
+
 /// What `phone` makes of a log in which the first device's `prepared`
 /// commit, signed by `admin` as it signs one, is the candidate of `epoch`
 /// over `set`, adding a device numbered `epoch`, whatever the agent would

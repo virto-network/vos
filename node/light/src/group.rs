@@ -105,6 +105,8 @@ const ALARMS: &[u8] = b"g/alarms";
 const KEPT_ALARMS: usize = 64;
 /// The devices named for their garbage in an alarm acknowledged.
 const NAMED: &[u8] = b"g/named";
+/// Until when the agent's lease runs, as its overview answered last.
+const LEASE: &[u8] = b"g/lease";
 
 fn chain_key(next: u64) -> Vec<u8> {
     [CHAINS, &next.to_be_bytes()[..]].concat()
@@ -412,7 +414,10 @@ pub struct Open {
     pub kit_only: bool,
 }
 
-/// Whether this device adds a device now, and why not.
+/// Whether this device adds a device now, and why not, as the log it read
+/// says. The agent decides by its own time: the end of a probation or of the
+/// lease is told here by the device's clock, or the log's latest time if
+/// later, and may be off by what the two clocks differ.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Adds {
     /// It pairs a device at once.
@@ -420,6 +425,11 @@ pub enum Adds {
     /// It is on its own probation, which ends at `ends`: `None` while a
     /// removal against it holds the probation.
     Probation { ends: Option<u64> },
+    /// The agent's lease lapsed, by the end its overview named last: it takes no add until a re-proof renews it.
+    Lapsed,
+    /// Another commit waits for its verdict: it adds one once that is
+    /// decided.
+    Undecided,
     /// A delayed admin, and `device` is in the set too: its add would wait.
     NotAlone { device: DeviceId, other: Other },
     /// A delayed admin whose set holds no recovery kit: its add would wait.
@@ -445,6 +455,7 @@ pub enum Other {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Newcomer {
     pub device: DeviceId,
+    /// What it calls itself: its own text, which nothing vouches for.
     pub label: String,
     /// When its probation ends, by the agent's time: `None` while a removal
     /// against it holds the probation.
@@ -749,8 +760,16 @@ impl DeviceGroup {
             let ends = known.probation_ends();
             return Some(Adds::Probation { ends });
         }
+        if self.lease().is_some_and(|until| until < at) {
+            return Some(Adds::Lapsed);
+        }
+        let undecided = state.pending.is_some();
         if known.strong {
-            return Some(Adds::Now);
+            return Some(if undecided {
+                Adds::Undecided
+            } else {
+                Adds::Now
+            });
         }
         if let Some((device, known)) = state.other(me).and_then(|id| Some((id, state.known(id)?))) {
             let other = if known.on_probation(at) {
@@ -765,44 +784,48 @@ impl DeviceGroup {
             let other = Other::Undecided;
             return Some(Adds::NotAlone { device, other });
         }
-        Some(if state.adds_at_once(me) {
-            Adds::Now
-        } else {
+        Some(if !state.adds_at_once(me) {
             Adds::NoKit
+        } else if undecided {
+            Adds::Undecided
+        } else {
+            Adds::Now
         })
     }
 
     /// The set's other devices on their probation at `at` (the log's latest
     /// time, if later).
     pub fn newcomers(&self, at: u64) -> Vec<Newcomer> {
-        self.arrivals(&self.numbers(), at)
-    }
-
-    /// The numbers of the devices this device knows, removed ones' included.
-    pub(crate) fn numbers(&self) -> Vec<DeviceId> {
-        self.state.devices.iter().map(|(id, _)| *id).collect()
-    }
-
-    /// [`DeviceGroup::newcomers`], with those not in `before` whose
-    /// probation is over by `at`.
-    pub(crate) fn arrivals(&self, before: &[DeviceId], at: u64) -> Vec<Newcomer> {
         let state = &self.state;
         let Some(me) = state.id.filter(|_| state.course != Course::Out) else {
             return Vec::new();
         };
         let at = at.max(state.time);
-        state
+        let new = state
             .devices
             .iter()
-            .filter(|(id, known)| {
-                *id != me && state.voiced(*id) && (known.on_probation(at) || !before.contains(id))
-            })
-            .map(|(id, known)| Newcomer {
-                device: *id,
-                label: String::from_utf8_lossy(&known.keys.label).into_owned(),
-                ends: known.probation_ends(),
-            })
-            .collect()
+            .filter(|(id, known)| *id != me && state.voiced(*id) && known.on_probation(at));
+        new.map(|(id, known)| Newcomer {
+            device: *id,
+            label: String::from_utf8_lossy(&known.keys.label).into_owned(),
+            ends: known.probation_ends(),
+        })
+        .collect()
+    }
+
+    /// The agent's lease runs until `until`, as it answered: kept for
+    /// [`DeviceGroup::adds`].
+    pub(crate) fn leased(&mut self, until: u64) -> Result<(), GroupError> {
+        if self.lease() != Some(until) {
+            let row = (LEASE.to_vec(), Some(until.encode()));
+            self.store.write_group_rows(vec![row])?;
+        }
+        Ok(())
+    }
+
+    fn lease(&self) -> Option<u64> {
+        let row = self.store.group_row(LEASE).ok().flatten()?;
+        u64::decode_exact(&row)
     }
 
     /// The confirmed epoch: the one data is sealed under.
@@ -1649,7 +1672,7 @@ fn named(store: &Store) -> Result<Vec<DeviceId>, StoreError> {
 /// alarm in the place of the one kept (its skew the latest); none when
 /// `raised` adds nothing. Past [`KEPT_ALARMS`], the oldest of a kind of
 /// which a later one is kept goes first, so a flood of one kind evicts no
-/// other.
+/// other; a device that joined goes only while no other kind has two.
 pub(crate) fn raised_row(store: &Store, raised: &[Alarm]) -> Result<Option<Write>, StoreError> {
     let mut kept = stored_alarms(store)?;
     let before = kept.clone();
@@ -1666,12 +1689,15 @@ pub(crate) fn raised_row(store: &Store, raised: &[Alarm]) -> Result<Option<Write
     }
     while kept.len() > KEPT_ALARMS {
         let kind = |alarm: &Alarm| core::mem::discriminant(alarm);
+        let joined = |at: &usize| matches!(kept[*at], Alarm::Joined { .. });
         let oldest = (0..kept.len())
+            .filter(|at| !joined(at))
             .find(|at| {
                 kept[at + 1..]
                     .iter()
                     .any(|later| kind(later) == kind(&kept[*at]))
             })
+            .or_else(|| (0..kept.len()).find(joined))
             .unwrap_or(0);
         kept.remove(oldest);
     }
