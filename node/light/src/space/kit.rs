@@ -187,7 +187,6 @@ impl<H: Host> Personal<H> {
         // and drops the others.
         let mut hold = |message: &[u8], signature: &[u8; 64]| {
             self.keep_kit_call(identity, None, Some((message, signature)))
-                .map_err(|error| error.to_string())
         };
         // Placed at the log's head as the agent answers it: the log just
         // read, then its overview for a call signed again.
@@ -203,9 +202,7 @@ impl<H: Host> Personal<H> {
             },
             &mut hold,
         )?;
-        let Recorded { index, .. } = answer(&called.outcome)
-            .map_err(super::failed)?
-            .map_err(Error::AgentRefused)?;
+        let Recorded { index, .. } = answer(&called.outcome)?.map_err(Error::AgentRefused)?;
         let evidence = Evidence {
             index,
             message: called.message.clone(),

@@ -14,7 +14,7 @@ use super::prompts::secret;
 use super::state::Acked;
 use super::{
     CREDENTIAL_BOOK, Error, Host, KnownHome, Locked, POLL, Paired, Personal, Prompts, answered,
-    failed, unreached,
+    failed,
 };
 use crate::group::{Adds, Course, DeviceGroup, Prepared};
 use crate::memberships;
@@ -453,7 +453,7 @@ impl<H: Host> Personal<H> {
             }
             let items = {
                 let mut link = self.link(&kept, Purpose::Personal, agent, &slot, &mut slot_signer);
-                match link.query(&msg::Inbox { after: None }).map_err(unreached)? {
+                match link.query(&msg::Inbox { after: None })? {
                     Ok(items) => items,
                     // The slot's key admitted no more: closed, or a word
                     // nobody signed. Only the opener's decline over the
@@ -607,10 +607,7 @@ impl<H: Host> Personal<H> {
             let slot = ed25519_dalek::SigningKey::from_bytes(&acked.slot);
             let mut signer = Signer::new(slot.verifying_key().to_bytes());
             let mut link = self.link(&kept, Purpose::Personal, acked.agent, &slot, &mut signer);
-            match link
-                .call_encoded::<u64>(msg::Put::ID, acked.ack.clone())
-                .map_err(unreached)?
-            {
+            match link.call_encoded::<u64>(msg::Put::ID, acked.ack.clone())? {
                 Ok(_) => Ok(()),
                 Err(error) => Err(Error::AgentRefused(error)),
             }

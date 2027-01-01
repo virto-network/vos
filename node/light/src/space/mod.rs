@@ -77,6 +77,7 @@ use vos_personal::wire::{KitKind, NewDevice};
 use crate::group::{Alarm, DeviceGroup};
 use crate::home::Home;
 use crate::route::{OnionSet, Purpose};
+use crate::sealed_sync::SyncError;
 use crate::{Light, memberships, wire};
 use link::{Agent, AgentLink, Signer};
 use state::State;
@@ -507,7 +508,10 @@ impl<H: Host> Personal<H> {
         let pass = match crate::job::run(light, group, &mut link, &instances, now) {
             Ok(pass) => pass,
             Err(stopped) => {
-                failures.push(stopped.error.to_string());
+                failures.push(match stopped.error {
+                    SyncError::Link(error) => format!("the link: {error}"),
+                    error => error.to_string(),
+                });
                 *stopped.pass
             }
         };
@@ -679,7 +683,10 @@ impl<H: Host> Personal<H> {
                         let left = left(&pass) || group.left();
                         (crate::job::complete(group, &pass), left)
                     })
-                    .map_err(|stopped| unreached(stopped.error))
+                    .map_err(|stopped| match stopped.error {
+                        SyncError::Link(error) => error,
+                        error => unreached(error),
+                    })
             })
             .inspect_err(|_| self.say(held))?;
         if left {

@@ -30,7 +30,8 @@ pub enum Error {
     NeedsRepair(String),
 
     // ----- the user -----
-    /// The user declined a prompt.
+    /// The user declined a prompt: what every flow answers then, whatever it
+    /// was under way at, the admin key's prompt among them.
     Declined,
     /// The user cancelled the pairing.
     Cancelled,
@@ -52,7 +53,8 @@ pub enum Error {
     OwnKey,
     /// The device named is not in the set as this device read it.
     NotInSet,
-    /// The secret source, a security key or the keystore failed.
+    /// The secret source, a security key or the keystore failed: no decline,
+    /// and nothing of the network's.
     Source(String),
 
     // ----- the home -----
@@ -238,15 +240,15 @@ pub(crate) fn unreached(error: impl std::fmt::Display) -> Error {
 
 /// A link's answer as a flow names it: the link's failure, then the
 /// agent's refusal.
-pub(crate) fn answered<T>(answer: crate::sealed_sync::AgentAnswer<T, String>) -> Result<T, Error> {
-    answer.map_err(unreached)?.map_err(Error::AgentRefused)
+pub(crate) fn answered<T>(answer: crate::sealed_sync::AgentAnswer<T, Error>) -> Result<T, Error> {
+    answer?.map_err(Error::AgentRefused)
 }
 
 /// The control log from `from` to its head over `link`, read as a pass
 /// reads it ([`crate::job::log`]: each page through the onion, past the
 /// one before): the agent's refusal, or the link's failure.
 pub(crate) fn logged(
-    link: &mut impl crate::job::Control<Error = String>,
+    link: &mut impl crate::job::Control<Error = Error>,
     from: u64,
 ) -> Result<Vec<(u64, vos_personal::wire::Entry)>, Error> {
     crate::job::log(link, from).map_err(synced)
@@ -261,10 +263,10 @@ pub(crate) fn evidenced(entries: &[(u64, vos_personal::wire::Entry)], index: u64
 
 /// What stopped a pass's read or post as a flow names it: the agent's
 /// refusal, or the link's failure.
-pub(crate) fn synced(error: crate::sealed_sync::SyncError<String>) -> Error {
+pub(crate) fn synced(error: crate::sealed_sync::SyncError<Error>) -> Error {
     match error {
         crate::sealed_sync::SyncError::Refused(error) => Error::AgentRefused(error),
-        crate::sealed_sync::SyncError::Link(error) => Error::Unreachable(error),
+        crate::sealed_sync::SyncError::Link(error) => error,
         error => unreached(error),
     }
 }

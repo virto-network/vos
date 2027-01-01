@@ -10,10 +10,10 @@ use vos_personal::wire::{
 };
 
 use super::link::{AgentLink, Called, Hold, Key, Signer, Unsent, answer};
-use super::prompts::{AdminPrompt, admin_sign, entered_kit, new_kit};
+use super::prompts::{entered_kit, new_kit};
 use super::{
     AdminKey, Approval, Error, Host, Locked, Personal, Posted, Prompts, answered, failed, logged,
-    synced, unreached,
+    store_failed, synced,
 };
 use crate::group::{Evidence, GroupError, Prepared, Unplaced};
 use crate::job::{Post, post_settled};
@@ -129,10 +129,11 @@ pub struct Device {
 
 impl<H: Host> Personal<H> {
     /// The device set as the agent holds it, at its batch time now, asked
-    /// over the network: a home whose batch time is older than [`crate::job::STALE_MS`] is woken
-    /// first, as a pass wakes it, since its reads are at its last batch's
-    /// time. What it answers of when each device was last seen is what
-    /// [`Personal::devices`] says from then on.
+    /// over the network: a home whose batch time is older than
+    /// [`crate::job::STALE_MS`] is woken first, as a pass wakes it, since
+    /// its reads are at its last batch's time. What it answers of when
+    /// each device was last seen is what [`Personal::devices`] says from
+    /// then on.
     pub fn read_devices(&self) -> Result<Vec<Device>, Error> {
         let mut held = self.held();
         let me = held.group.as_ref().and_then(crate::group::DeviceGroup::id);
@@ -562,7 +563,7 @@ impl<H: Host> Personal<H> {
         self.settle(held)?;
         let admin = held.state.admin.ok_or(Error::NoSpace)?.key;
         let mut signer = held.admin;
-        let sign = admin_sign(prompts, admin);
+        let sign = |message: &[u8]| prompts.sign_admin(&admin, message);
         let recorded = self.with_link(held, Purpose::Personal, |link, held| {
             let group = held.group.as_mut().ok_or(Error::NoSpace)?;
             let read = read_to_head(link, group)?;
@@ -584,7 +585,7 @@ impl<H: Host> Personal<H> {
                 group
                     .borrow_mut()
                     .sending(message.to_vec(), *signature, r2)
-                    .map_err(|error| error.to_string())
+                    .map_err(store_failed)
             };
             let called = call_placed(
                 link,
@@ -594,9 +595,7 @@ impl<H: Host> Personal<H> {
                 &mut head,
                 &mut hold,
             )?;
-            let recorded = answer::<Recorded>(&called.outcome)
-                .map_err(failed)?
-                .map_err(Error::AgentRefused)?;
+            let recorded = answer::<Recorded>(&called.outcome)?.map_err(Error::AgentRefused)?;
             group
                 .into_inner()
                 .made(recorded.index, &called.message)
@@ -639,15 +638,13 @@ impl<H: Host> Personal<H> {
     ) -> Result<Unsent, Error> {
         let admin = held.state.admin.ok_or(Error::NoSpace)?.key;
         let mut signer = held.admin;
-        let prompt = AdminPrompt::new(prompts, admin);
-        let sign = |message: &[u8]| prompt.sign(message);
+        let sign = |message: &[u8]| prompts.sign_admin(&admin, message);
         let signed = self.with_link(held, Purpose::Personal, |link, held| {
             let group = held.group.as_mut().ok_or(Error::NoSpace)?;
             let place = read_to_head(link, group)?;
             let call = prepared.call();
             let key = &mut Key::Lent(&mut signer, &sign);
             link.sign(key, call.method, call.at(place))
-                .map_err(|error| prompt.why(unreached(error)))
         });
         held.admin = signer;
         signed
@@ -668,8 +665,7 @@ impl<H: Host> Personal<H> {
     ) -> Result<Candidacy, Error> {
         let admin = held.state.admin.ok_or(Error::NoSpace)?.key;
         let mut signer = held.admin;
-        let prompt = AdminPrompt::new(prompts, admin);
-        let group_sign = |message: &[u8]| prompt.sign(message);
+        let sign = |message: &[u8]| prompts.sign_admin(&admin, message);
         let result = self.with_link(held, Purpose::Personal, |link, held| {
             let group = std::cell::RefCell::new(held.group.as_mut().ok_or(Error::NoSpace)?);
             let mut head =
@@ -680,19 +676,18 @@ impl<H: Host> Personal<H> {
                 group
                     .borrow_mut()
                     .signed_commit(message.to_vec(), *signature)
-                    .map_err(|error| error.to_string())
+                    .map_err(store_failed)
             };
             let called = call_placed(
                 link,
-                &mut Key::Lent(&mut signer, &group_sign),
+                &mut Key::Lent(&mut signer, &sign),
                 &prepared.call(),
                 approved,
                 &mut head,
                 &mut hold,
-            )
-            .map_err(|error| prompt.why(error))?;
+            )?;
             let group = group.into_inner();
-            match answer::<Candidacy>(&called.outcome).map_err(failed)? {
+            match answer::<Candidacy>(&called.outcome)? {
                 Ok(candidacy) => {
                     group.called(candidacy.at);
                     // The evidence is the call the log holds: the one
@@ -747,8 +742,7 @@ pub(super) fn call_placed<H: Host>(
                 let place = head(link)?;
                 link.signed(key, call.method, call.at(place), &mut *hold)
             }
-        }
-        .map_err(unreached)?;
+        }?;
         let again = match answer::<()>(&called.outcome) {
             Ok(Err(PersonalError::Settling)) => {
                 answered(link.settle())?;

@@ -19,8 +19,8 @@ use vos_chip::context::Message;
 use vos_light::group::Alarm;
 use vos_light::job::Notice;
 use vos_light::space::{
-    Adds, ClaimRequest, Enrolled, Error, Host, Other, Owed, Paired, Personal, Phase, Posted, Stage,
-    Status,
+    Adds, ClaimRequest, Enrolled, Error, Host, Other, Owed, Paired, Personal, Phase, Posted,
+    Prompts, Stage, Status,
 };
 use vos_light_testkit::spaces::CREDENTIALS;
 use vos_light_testkit::{Asked, Death, Phone, Prompt, Reach, Step, World, artifacts, policy};
@@ -2227,4 +2227,126 @@ fn a_wait_for_a_change_ends_with_the_space() {
     let changed = first.space.changed(version);
     drop(first);
     assert_eq!(wait(changed), None);
+}
+
+/// A flow run with the prompts given, whatever it answers.
+type Flow<'a> = Box<dyn Fn(&dyn Prompts) -> Result<(), Error> + 'a>;
+
+/// Each operation of the device set answers what stopped it: the person who
+/// declined the admin key's prompt, the keystore that failed it, or the
+/// network that took the signed call nowhere. The first two send no call at
+/// all, and none of the three leaves one a later flow sends unasked. The
+/// prompts before the admin key's answer alike.
+#[test]
+fn a_decline_a_failed_key_and_a_lost_call_are_three_errors() {
+    const TAG: u8 = 0x07;
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, TAG);
+    first.claim(&world, home);
+    let second = device(&world, 0x08);
+    let id = first.pair(&second);
+    let (space, kind) = (&first.space, KitKind::SecurityKey);
+    let offer = second.space.admin_offer(&second.phone).unwrap();
+    let signed: Vec<(_, Flow<'_>)> = vec![
+        (
+            msg::Remove::ID,
+            Box::new(|prompts| space.remove(prompts, id).map(drop)),
+        ),
+        (
+            msg::Veto::ID,
+            Box::new(|prompts| space.veto(prompts, 99).map(drop)),
+        ),
+        (
+            msg::Cosign::ID,
+            Box::new(|prompts| space.cosign(prompts, 99).map(drop)),
+        ),
+        (
+            msg::Resolve::ID,
+            Box::new(|prompts| space.resolve(prompts, 99, true).map(drop)),
+        ),
+        (
+            msg::Rotate::ID,
+            Box::new(|prompts| space.rotate_kit(prompts, kind).map(drop)),
+        ),
+        (
+            msg::Regroup::ID,
+            Box::new(|prompts| space.regroup(prompts).map(drop)),
+        ),
+        (
+            msg::Replace::ID,
+            Box::new(|prompts| space.replace_admin_of(prompts, &offer).map(drop)),
+        ),
+        (
+            msg::Commit::ID,
+            Box::new(|prompts| space.update(prompts).map(drop)),
+        ),
+        (msg::Remove::ID, Box::new(|prompts| space.leave(prompts))),
+    ];
+    let broken = Error::Source("the key store failed".into());
+    for (n, (method, flow)) in signed.iter().enumerate() {
+        let call = Step::call(*method);
+        for refusal in [Error::Declined, broken.clone()] {
+            let prompts = Asked {
+                phone: &first.phone,
+                at: |prompt| match prompt {
+                    Prompt::Sign => Err(refusal.clone()),
+                    _ => Ok(()),
+                },
+            };
+            world.trace_from_now(TAG);
+            assert_eq!(flow(&prompts), Err(refusal.clone()), "flow {n}");
+            assert_eq!(asked(&world, TAG, call), 0, "flow {n}: no call");
+        }
+        let prompts = Asked {
+            phone: &first.phone,
+            at: |prompt| {
+                if prompt == Prompt::Sign {
+                    world.kill(TAG, call, 1, Death::Before);
+                }
+                Ok(())
+            },
+        };
+        let lost = flow(&prompts);
+        assert!(matches!(lost, Err(Error::Unreachable(_))), "{n}: {lost:?}");
+        world.revive(TAG);
+    }
+
+    let before: [(_, Flow<'_>); 3] = [
+        (
+            Prompt::MakeKitKey,
+            Box::new(|prompts| space.rotate_kit(prompts, kind).map(drop)),
+        ),
+        (
+            Prompt::KitSecret,
+            Box::new(|prompts| space.replace_admin(prompts, kind).map(drop)),
+        ),
+        (
+            Prompt::MakeAdmin,
+            Box::new(|prompts| space.admin_offer(prompts).map(drop)),
+        ),
+    ];
+    for (asked, flow) in &before {
+        for refusal in [Error::Declined, broken.clone()] {
+            let prompts = Asked {
+                phone: &first.phone,
+                at: |prompt| {
+                    if prompt == *asked {
+                        return Err(refusal.clone());
+                    }
+                    Ok(())
+                },
+            };
+            assert_eq!(flow(&prompts), Err(refusal.clone()), "{asked:?}");
+        }
+    }
+
+    // Nothing of them stands, and none goes out with a pass.
+    world.trace_from_now(TAG);
+    assert_eq!(first.pass().stopped, None);
+    for (method, _) in &signed {
+        assert_eq!(asked(&world, TAG, Step::call(*method)), 0);
+    }
+    assert_eq!(first.space.operations().unwrap(), []);
+    first.space.remove(&first.phone, id).unwrap();
 }
