@@ -2568,9 +2568,9 @@ fn the_network_is_said_in_the_status() {
     let waited = first.space.wait_changed(off.version, Duration::ZERO);
     assert_eq!(waited, Waited::Unchanged);
     for network in [
-        Network::Connecting,
+        Network::Starting,
         Network::Failed(NetworkError::Clock),
-        Network::Connected,
+        Network::Started,
     ] {
         let before = first.space.status().unwrap();
         said.say(network);

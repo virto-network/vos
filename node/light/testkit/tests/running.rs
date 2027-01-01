@@ -40,6 +40,15 @@ fn all_threads() -> usize {
     STARTED.into_iter().map(threads).sum()
 }
 
+/// Waits for those named `name` to end: one that says it is done ends after.
+fn end(name: &str) {
+    let began = Instant::now();
+    while threads(name) > 0 {
+        assert!(began.elapsed() < BOUND, "{name}");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 /// Those named `name`.
 fn threads(name: &str) -> usize {
     let tasks = std::fs::read_dir("/proc/self/task").unwrap();
@@ -146,14 +155,6 @@ fn about(minutes: u32) -> impl Fn(Duration) -> bool {
 /// with no thread, no network and no Tor directory, whatever its clock says.
 #[test]
 fn a_device_with_no_space_starts_nothing() {
-    // The threads of the stores it lets go end too, if not at once.
-    fn stores_end() {
-        let began = Instant::now();
-        while threads("fjall:worker") > 0 {
-            assert!(began.elapsed() < BOUND);
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
     let device = Device::new();
     let open = Running::open(
         device.directory.path(),
@@ -167,7 +168,8 @@ fn a_device_with_no_space_starts_nothing() {
     assert!(!device.directory.path().join(TOR).exists());
     assert!(threads("fjall:worker") > 0);
     device.close(space);
-    stores_end();
+    // The threads of the store it lets go end too, if not at once.
+    end("fjall:worker");
 
     let space = device.open();
     device.near.advance(MINUTE * 60 * 24);
@@ -197,12 +199,12 @@ fn a_claim_starts_what_it_needs() {
         },
     };
     device.claim(&space, &prompts).unwrap();
-    assert_eq!(*first.lock().unwrap(), Some(Network::Connected));
+    assert_eq!(*first.lock().unwrap(), Some(Network::Started));
     assert_eq!((*proving.lock().unwrap(), threads("vos-prove")), (0, 0));
     let status = space.status().unwrap();
     assert_eq!(
         (status.phase, status.network),
-        (Phase::Held, Network::Connected)
+        (Phase::Held, Network::Started)
     );
     assert_eq!(device.near.connects(), 1);
     // The world's own blocking calls may add one of the runtime's.
@@ -308,6 +310,7 @@ fn a_pass_starts_the_network_once() {
     for (passes, minutes) in [(1, 1), (2, 2)] {
         device.near.waits(about(minutes));
         assert_eq!(device.near.connects() - began, passes);
+        end("vos-net");
         device.near.advance(MINUTE * minutes);
     }
     device.near.waits(about(4));
@@ -371,8 +374,8 @@ fn a_schedule_turned_off_runs_nothing() {
     device.close(space);
 }
 
-/// A network that does not start fails what needed it, says why, and is
-/// started again by what needs it next.
+/// A network that does not start fails what needed it, says why, leaves no
+/// thread of its own, and is started again by what needs it next.
 #[test]
 fn a_network_that_fails_is_started_again() {
     let device = Device::new();
@@ -387,6 +390,7 @@ fn a_network_that_fails_is_started_again() {
         let claimed = device.claim(&space, &device.phone);
         assert_eq!(claimed, Err(Error::Unreachable(why)));
         assert_eq!(space.status().unwrap().network, Network::Failed(kind));
+        end("vos-net");
     }
     device.claim(&space, &device.phone).unwrap();
     assert_eq!(device.near.connects(), 4);
@@ -463,7 +467,7 @@ fn a_close_ends_a_claim_while_the_network_starts() {
     let device = Device::new();
     device.near.start(Start::Stalls);
     close_during_a_claim(&device, |space| {
-        space.status().unwrap().network == Network::Connecting
+        space.status().unwrap().network == Network::Starting
     });
 }
 
@@ -475,7 +479,7 @@ fn a_close_ends_a_claim_s_request() {
         ..Delays::default()
     });
     close_during_a_claim(&device, |space| {
-        space.status().unwrap().network == Network::Connected
+        space.status().unwrap().network == Network::Started
     });
 }
 
@@ -533,7 +537,7 @@ fn a_close_ends_a_pass() {
         ..Delays::default()
     });
     let space = device.open();
-    while space.status().unwrap().network != Network::Connected {
+    while space.status().unwrap().network != Network::Started {
         std::thread::sleep(Duration::from_millis(1));
     }
     std::thread::sleep(Duration::from_millis(50));

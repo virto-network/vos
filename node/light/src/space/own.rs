@@ -3,17 +3,24 @@
 //!
 //! - **Nothing before it is needed.** The runtime, its threads and Tor start
 //!   at the first request; a home pinned before is kept and waits for it.
-//!   Requests made while Tor starts wait for the one start; one that failed
-//!   is tried again by the next request.
+//!   Requests made while Tor starts wait for the one start.
+//! - **Nothing after a start that failed.** Tor and the runtime are shut down
+//!   before whoever waits is told, arti's own tasks with them, and the next
+//!   request starts both anew.
 //! - **At rest.** With no request for [`LINGER`], or as a pass that ran by
-//!   itself ends, the client is dormant: no connection, no circuit, no timer.
+//!   itself ends, the client is dormant: its connections to homes are closed
+//!   and its timers and arti's periodic tasks stopped. arti closes neither its
+//!   connection to its guard nor the circuits it has idle then, and no longer
+//!   expires them: they last until the relay or the network ends them, or Tor
+//!   is shut down.
 //! - **The prover** is made for a proof and dropped after it.
-//! - **Closed**, it ends its requests, waits for a proof begun, shuts Tor
-//!   down and joins its threads.
+//! - **Closed**, it ends its requests, waits for a proof begun and shuts Tor
+//!   and the runtime down, for [`SHUTDOWN`] at most.
 
 use std::collections::BTreeMap;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, OnceLock};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use tokio::runtime::{Builder, Handle, Runtime};
@@ -39,18 +46,16 @@ const WORKERS: usize = 2;
 /// How long a close waits for the runtime's threads at most.
 const SHUTDOWN: Duration = Duration::from_secs(5);
 
-/// The start of a network: the dialer, or why there is none.
-pub type Connecting = Pin<Box<dyn Future<Output = Result<Arc<dyn Dial>, BootstrapError>> + Send>>;
+/// The start of a network: the dialer, or why there is none. What it started
+/// on the runtime ends with the runtime.
+pub type Starting = Pin<Box<dyn Future<Output = Result<Arc<dyn Dial>, BootstrapError>> + Send>>;
 
 /// What the own host takes from the system, which tests replace: the way
 /// to Tor, and the clocks.
 #[doc(hidden)]
 pub trait Around: Send + Sync + 'static {
     /// The network started, on the current tokio runtime.
-    fn connect(&self) -> Connecting;
-
-    /// What [`Around::connect`] made let go, as the host closes.
-    fn disconnect(&self) {}
+    fn connect(&self) -> Starting;
 
     /// [`Host::now`].
     fn now(&self) -> u64;
@@ -66,8 +71,6 @@ pub trait Around: Send + Sync + 'static {
 /// arti over its directory, and the system's clocks.
 pub(super) struct System {
     config: TorConfig,
-    /// Kept from one start to the next: it holds its directory's lock.
-    tor: Mutex<Option<Tor>>,
     began: Instant,
 }
 
@@ -75,33 +78,19 @@ impl System {
     pub(super) fn new(config: TorConfig) -> Self {
         Self {
             config,
-            tor: Mutex::new(None),
             began: Instant::now(),
         }
-    }
-
-    fn tor(&self) -> Result<Tor, BootstrapError> {
-        let mut tor = self.tor.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(tor) = &*tor {
-            return Ok(tor.clone());
-        }
-        Ok(tor.insert(Tor::new(&self.config)?).clone())
     }
 }
 
 impl Around for System {
-    fn connect(&self) -> Connecting {
-        let tor = self.tor();
+    fn connect(&self) -> Starting {
+        let tor = Tor::new(&self.config);
         Box::pin(async move {
             let tor = tor?;
             tor.bootstrap().await?;
             Ok(Arc::new(tor) as Arc<dyn Dial>)
         })
-    }
-
-    fn disconnect(&self) {
-        let tor = self.tor.lock().unwrap_or_else(|e| e.into_inner()).take();
-        drop(tor);
     }
 
     fn now(&self) -> u64 {
@@ -120,14 +109,20 @@ impl Around for System {
 /// The client's state.
 enum Way {
     Off,
-    Connecting,
+    Starting,
     Up(Client),
+    /// A start failed, and what it left on the runtime is shut down.
+    Ending,
+    /// It is, and there is no runtime.
     Failed(String),
 }
 
 struct Net {
+    /// None unless the client starts or is up.
     runtime: Option<Runtime>,
     way: Way,
+    /// The thread that shut a failed start down, last.
+    ending: Option<JoinHandle<()>>,
     /// The routes told so far, which a client starts with.
     pins: BTreeMap<[u8; 32], Routes>,
     /// The requests and the proof under way.
@@ -140,6 +135,20 @@ struct Net {
 }
 
 impl Net {
+    /// The runtime, started if it is not.
+    fn runtime(&mut self) -> Result<Handle, String> {
+        if self.runtime.is_none() {
+            let built = Builder::new_multi_thread()
+                .worker_threads(WORKERS)
+                .thread_name("vos-net")
+                .enable_all()
+                .build();
+            self.runtime = Some(built.map_err(|error| format!("no runtime: {error}"))?);
+        }
+        let runtime = self.runtime.as_ref().expect("started above");
+        Ok(runtime.handle().clone())
+    }
+
     fn set_dormant(&self, dormant: bool) {
         if let (Some(runtime), Way::Up(client)) = (&self.runtime, &self.way) {
             let _entered = runtime.enter();
@@ -217,6 +226,7 @@ impl Own {
             net: Watch::new(Net {
                 runtime: None,
                 way: Way::Off,
+                ending: None,
                 pins: BTreeMap::new(),
                 users: 0,
                 rest: None,
@@ -247,46 +257,38 @@ impl Own {
         }
     }
 
-    /// The runtime, started if nothing ran on it yet.
-    fn runtime(&self) -> Result<Handle, String> {
-        let started = self.net.turn(|net| {
-            if net.runtime.is_none() {
-                let built = Builder::new_multi_thread()
-                    .worker_threads(WORKERS)
-                    .thread_name("vos-net")
-                    .enable_all()
-                    .build();
-                match built {
-                    Ok(runtime) => net.runtime = Some(runtime),
-                    Err(error) => return (false, Err(format!("no runtime: {error}"))),
-                }
-            }
-            let runtime = net.runtime.as_ref().expect("started above");
-            (false, Ok(runtime.handle().clone()))
-        });
-        started.1
-    }
-
-    /// The client, waited for while it starts and until `stop` is told:
-    /// started unless it is, and again if its last start failed before
-    /// this was asked, but once for all a pass asks.
-    fn client(&self, runtime: &Handle, stop: &Stop) -> Result<Client, String> {
+    /// The client and its runtime, waited for while it starts and until
+    /// `stop` is told: started unless it is, and again if its last start
+    /// failed before this was asked, but once for all a pass asks. Closed,
+    /// nothing starts.
+    fn client(&self, stop: &Stop) -> Result<(Handle, Client), String> {
         let mut asked = false;
         loop {
-            let (number, client) = self.net.turn(|net| match &net.way {
-                Way::Up(client) => (false, Some(Ok(client.clone()))),
-                Way::Failed(why) if asked || net.pass == Some(true) => {
-                    (false, Some(Err(why.clone())))
+            let (number, client) = self.net.turn(|net| {
+                if net.closed {
+                    return (false, Some(Err(CLOSED.into())));
                 }
-                Way::Connecting => (false, None),
-                Way::Off | Way::Failed(_) => {
-                    net.way = Way::Connecting;
-                    runtime.spawn(connect(
-                        Arc::clone(&self.around),
-                        Arc::clone(&self.net),
-                        Arc::clone(&self.said),
-                    ));
-                    (true, None)
+                match &net.way {
+                    Way::Up(client) => {
+                        let client = client.clone();
+                        (false, Some(net.runtime().map(|runtime| (runtime, client))))
+                    }
+                    Way::Failed(why) if asked || net.pass == Some(true) => {
+                        (false, Some(Err(why.clone())))
+                    }
+                    Way::Starting | Way::Ending => (false, None),
+                    Way::Off | Way::Failed(_) => match net.runtime() {
+                        Ok(runtime) => {
+                            net.way = Way::Starting;
+                            runtime.spawn(connect(
+                                Arc::clone(&self.around),
+                                Arc::clone(&self.net),
+                                Arc::clone(&self.said),
+                            ));
+                            (true, None)
+                        }
+                        Err(why) => (false, Some(Err(why))),
+                    },
                 }
             });
             if let Some(client) = client {
@@ -306,8 +308,7 @@ impl Own {
         let _user = self.begin()?;
         let stop = stop.or(&self.stops.begin());
         self.schedule.start();
-        let runtime = self.runtime()?;
-        let client = self.client(&runtime, &stop)?;
+        let (runtime, client) = self.client(&stop)?;
         // The future's timers are the runtime's, the thread that waits for
         // it the caller's, which may be another runtime's.
         let _entered = runtime.enter();
@@ -337,18 +338,23 @@ impl Own {
         });
         self.stops.end();
         loop {
-            let (number, users) = self.net.turn(|net| (false, net.users));
-            if users == 0 {
+            let (number, ended) = self.net.turn(|net| {
+                let ending = matches!(net.way, Way::Ending);
+                (false, net.users == 0 && !ending)
+            });
+            if ended {
                 break;
             }
             wait(self.net.past(number), Duration::MAX);
         }
-        let (_, (runtime, way)) = self.net.turn(|net| {
+        let (_, (runtime, way, ending)) = self.net.turn(|net| {
             let way = std::mem::replace(&mut net.way, Way::Off);
-            (false, (net.runtime.take(), way))
+            (false, (net.runtime.take(), way, net.ending.take()))
         });
+        if let Some(ending) = ending {
+            let _ = ending.join();
+        }
         drop(way);
-        self.around.disconnect();
         if let Some(runtime) = runtime {
             // Not on the caller's thread: a runtime is not shut down inside
             // another.
@@ -395,44 +401,80 @@ fn say(said: &OnceLock<NetworkSaid>, network: Network) {
 }
 
 /// The client started over `around` and given the routes told so far,
-/// each step said before whoever waits for it is woken.
+/// each step said before whoever waits for it is woken; a start that failed
+/// shut down before it is.
 async fn connect(around: Arc<dyn Around>, net: Arc<Watch<Net>>, said: Arc<OnceLock<NetworkSaid>>) {
-    say(&said, Network::Connecting);
+    say(&said, Network::Starting);
     // On a task of its own: one that panics is a start that failed.
     let started = tokio::spawn(async move { around.connect().await });
     let started = match started.await {
         Ok(started) => started,
         Err(error) => Err(BootstrapError::Tor(error.to_string())),
     };
-    let way = match started {
-        Ok(dial) => {
-            say(&said, Network::Connected);
-            Way::Up(Client::new(dial, tor::Config::default()))
-        }
-        Err(error) => {
-            say(&said, Network::Failed(kind(&error)));
-            Way::Failed(error.to_string())
-        }
+    let client = match started {
+        Ok(dial) => Client::new(dial, tor::Config::default()),
+        Err(error) => return end(&net, &said, &error),
     };
+    say(&said, Network::Started);
     net.turn(|net| {
         if net.closed {
-            return (false, Some(way));
+            return (false, Some(client));
         }
-        if let Way::Up(client) = &way {
-            for (home, routes) in &net.pins {
-                client.set_space(*home, routes.clone());
-            }
+        for (home, routes) in &net.pins {
+            client.set_space(*home, routes.clone());
         }
-        if let (Way::Failed(_), Some(failed)) = (&way, &mut net.pass) {
-            *failed = true;
-        }
-        net.way = way;
+        net.way = Way::Up(client);
         // Whoever asked may have given up since.
         if net.users == 0 {
             net.set_dormant(true);
         }
         (true, None)
     });
+}
+
+/// A start that failed for `error` ended, from a task of its runtime: the
+/// runtime shut down by a thread of its own, as it is not from inside it,
+/// and then whoever waits told. A close meanwhile shuts it down itself.
+fn end(net: &Arc<Watch<Net>>, said: &Arc<OnceLock<NetworkSaid>>, error: &BootstrapError) {
+    let (_, closed) = net.turn(|net| {
+        if !net.closed {
+            net.way = Way::Ending;
+        }
+        (false, net.closed)
+    });
+    if closed {
+        return;
+    }
+    let failed = {
+        let (net, said) = (Arc::clone(net), Arc::clone(said));
+        let (kind, why) = (kind(error), error.to_string());
+        move || {
+            say(&said, Network::Failed(kind));
+            net.turn(|net| {
+                net.way = Way::Failed(why);
+                net.pass = net.pass.map(|_| true);
+                (true, ())
+            });
+        }
+    };
+    let ending = {
+        let (net, failed) = (Arc::clone(net), failed.clone());
+        move || {
+            let (_, runtime) = net.turn(|net| (false, net.runtime.take()));
+            if let Some(runtime) = runtime {
+                runtime.shutdown_timeout(SHUTDOWN);
+            }
+            failed();
+        }
+    };
+    let named = std::thread::Builder::new().name("vos-net".into());
+    match named.spawn(ending) {
+        // Kept before that thread is done: it waits for this task.
+        Ok(ending) => {
+            net.turn(|net| (false, net.ending = Some(ending)));
+        }
+        Err(_) => failed(),
+    }
 }
 
 fn kind(error: &BootstrapError) -> NetworkError {
@@ -570,6 +612,7 @@ impl Host for Own {
 mod tests {
     use super::*;
     use crate::space::stop::Stop;
+    use vos_agent_abi::Encode;
 
     /// The lock on one of the files `name` under `directory` held.
     fn held(directory: &std::path::Path, name: &str) -> bool {
@@ -585,25 +628,83 @@ mod tests {
         })
     }
 
-    /// Tor's directory is let go with the runtime it ran on, so a space
-    /// closed and opened again keeps to it. No network: it is not
-    /// bootstrapped, so the lock it holds is its cache's.
+    /// Tor's directory is let go with the runtime it ran on, so the next start
+    /// keeps to it, in this opening of the space or another. No network: it is
+    /// not bootstrapped, so the lock it holds is its cache's.
     #[test]
     fn tor_s_state_is_let_go_once_disconnected() {
         let directory = tempfile::tempdir().unwrap();
-        let system = System::new(TorConfig::new(directory.path().join("tor")));
+        let config = TorConfig::new(directory.path().join("tor"));
         let locked = || held(directory.path(), "dir.lock");
         for _ in 0..2 {
             let runtime = Builder::new_multi_thread().enable_all().build().unwrap();
-            {
+            let tor = {
                 let _entered = runtime.enter();
-                drop(system.tor().unwrap());
-            }
+                Tor::new(&config).unwrap()
+            };
             assert!(locked());
-            system.disconnect();
+            drop(tor);
             runtime.shutdown_timeout(SHUTDOWN);
             assert!(!locked());
         }
+    }
+
+    /// A network whose starts are counted, and never end.
+    #[derive(Default)]
+    struct Counted(std::sync::atomic::AtomicUsize);
+
+    impl Around for Counted {
+        fn connect(&self) -> Starting {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Box::pin(std::future::pending())
+        }
+
+        fn now(&self) -> u64 {
+            0
+        }
+
+        fn ticks(&self) -> Duration {
+            Duration::ZERO
+        }
+
+        fn wait(&self, woken: Pin<&mut dyn Future<Output = ()>>, _: Duration) {
+            wait(woken, Duration::MAX);
+        }
+    }
+
+    /// A request begun before a close, and come to the network after it,
+    /// starts neither a runtime nor Tor; the close waits for it.
+    #[test]
+    fn a_request_a_close_overtook_starts_nothing() {
+        let release = Release {
+            elf: [0; 32],
+            method: vos_agent_abi::ids::MethodId(0),
+            kernel: Vec::new(),
+            format: 0,
+            units: 0,
+            log_sizes: Vec::new(),
+            id: [0; 32],
+        };
+        let around = Arc::new(Counted::default());
+        let own = Own::new(
+            Arc::clone(&around) as Arc<dyn Around>,
+            &release.encode(),
+            true,
+        );
+        let own = own.unwrap();
+        let begun = own.begin().unwrap();
+        let stop = own.stops.begin();
+        std::thread::scope(|scope| {
+            let closing = scope.spawn(|| own.close());
+            assert!(stop.wait(Duration::MAX));
+            // Asked with no stop told, so nothing but the close refuses it.
+            assert_eq!(own.client(&Stop::never()).err(), Some(CLOSED.into()));
+            assert!(!closing.is_finished());
+            drop(begun);
+        });
+        assert!(own.net.turn(|net| (false, net.runtime.is_none())).1);
+        assert_eq!(around.0.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert_eq!(own.begin().err(), Some(CLOSED.into()));
     }
 
     /// A wait for an answer ends as it is told to stop, on a thread of no

@@ -8,7 +8,7 @@ use std::task::{Context, Poll, Wake, Waker};
 use std::thread::Thread;
 use std::time::{Duration, Instant};
 
-use vos_light::space::{Around, Connecting};
+use vos_light::space::{Around, Starting};
 use vos_light::tor::{BootstrapError, Circuit, Dial, Dialing, Target};
 
 use crate::{World, wall};
@@ -129,7 +129,7 @@ impl Near {
 }
 
 impl Around for Near {
-    fn connect(&self) -> Connecting {
+    fn connect(&self) -> Starting {
         self.connects.fetch_add(1, Ordering::SeqCst);
         let dial = Resting(self.world.dial_as(self.tag), Arc::clone(&self.dormant));
         let start = self.starts.lock().unwrap().pop();

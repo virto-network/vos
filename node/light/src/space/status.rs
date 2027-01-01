@@ -60,11 +60,13 @@ pub enum Network {
     #[default]
     Off,
     /// Starting, for the first request that needs it.
-    Connecting,
-    /// Started. A home that does not answer is a flow's or a pass's
-    /// [`Error::Unreachable`], and leaves this as it is.
-    Connected,
-    /// It did not start; what needs it next starts it again.
+    Starting,
+    /// It started, and is ready for a request: not that the device is online
+    /// now. A network lost since, or a home that does not answer, is a
+    /// flow's or a pass's [`Error::Unreachable`] and leaves this as it is.
+    Started,
+    /// It did not start, and nothing of it runs. This stands until a flow or a
+    /// pass needs the network, which starts it again.
     Failed(NetworkError),
 }
 
