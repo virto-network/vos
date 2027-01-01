@@ -1203,7 +1203,10 @@ but the agent. As built (the facility's `move_home`; tested in its
   a new store, new sync and admin keys), and claims at the new home as a
   first claim does: its open claim, a new kit split at the new agent, its
   own group. Each other device leaves and pairs again by QR, keeping its
-  handles in other spaces, and writes its book rows again.
+  handles in other spaces, and writes its book rows again. It leaves
+  through the old home: one whose old home no longer answers, or the last
+  one in the set there, has no way to the new space yet, since a device in
+  a set joins no other (§7.3).
 - **Valid only while** the personal space holds the two books, which
   every device writes again; the scopes' history stays at the old home.
 - An interrupted move is called again: killed before its leave, it leaves
@@ -1980,8 +1983,10 @@ builds nothing of VOS.
   open. The leave flow [E34]: one confirm, one biometric, the removal
   posted, the log read through to `Out`, the store made anew
   (`Event::Left`); a leave cut short is finished by the next pass
-  (`State.leaving`). A pairing leaves first when the device holds another
-  personal space and is refused while it is in the set. A store of an
+  (`State.leaving`). A device in a personal space joins no other: the
+  pairing is refused before anything is asked, and the device leaves first.
+  Out of its set it pairs as a fresh install, what it kept forgotten once
+  its user answered the last prompt. A store of an
   earlier layout is cleared, and the phone claims or pairs again.
 - **One test double:** `vos_light_testkit` (`Phone`, `World`, `Reach`)
   and `vos_testkit::personal::Agent`.

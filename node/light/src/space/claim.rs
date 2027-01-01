@@ -671,8 +671,8 @@ impl<H: Host> Personal<H> {
     /// carrying nothing but the device's label: once that home answers with
     /// an agent to give, this device leaves the space it holds, with no call
     /// to its old home (`Personal::forget`), and claims an agent there with
-    /// a new kit, as a first claim does; the other devices leave and pair
-    /// again from this one. Called again after a claim cut short, it
+    /// a new kit, as a first claim does; each other device leaves, through the
+    /// old home, and pairs again from this one. Called again after a claim cut short, it
     /// finishes that claim.
     pub fn move_home(
         &self,

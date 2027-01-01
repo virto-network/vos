@@ -21,14 +21,14 @@
 //!   with a phrase or a security-key kit; pairing, as the device that shows
 //!   the code ([`Personal::pair_offer`], [`Personal::pair_await`]) and as the
 //!   one that scans it ([`Personal::pair_join`], which also pairs again a
-//!   device that holds another personal space, or a removed one, leaving it
-//!   first); the memberships a pairing leaves; the device set's
-//!   operations; a restore from the kit; a move home.
+//!   removed device; one in a personal space leaves it first); the
+//!   memberships a pairing leaves; the device set's operations; a restore
+//!   from the kit; a move home.
 //! - **Forgetting** (`Personal::forget`): a device gives up the personal
 //!   space it holds with no call to its agent: its light node's store made
 //!   anew, as at a fresh install. A move home is a leave of this kind and a
-//!   claim at the new home, a device paired again after a move or a regroup
-//!   one and a pairing: nothing is carried, since the personal space holds
+//!   claim at the new home, a removed device paired again one and a
+//!   pairing: nothing is carried, since the personal space holds
 //!   the credential book and the device book alone, which each device
 //!   writes again from what it holds ([`Artifacts`]).
 //! - **Leaving** ([`Personal::leave`]): the device's own removal, signed by
@@ -821,6 +821,13 @@ impl<H: Host> Personal<H> {
         self.behind.store(0, Ordering::SeqCst);
     }
 
+    /// `admin`, made for this device, its admin key from now on.
+    fn keep_admin(&self, held: &mut Locked, admin: AdminKey) -> Result<(), Error> {
+        held.state.admin = Some(admin);
+        held.admin = Signer::new(admin.key);
+        self.keep(&held.light, &held.state)
+    }
+
     /// The device's keys at `home`: its sync key, its admin key (made now
     /// unless kept), its "home" nullifier from `secret`, its label.
     fn device(
@@ -835,9 +842,7 @@ impl<H: Host> Personal<H> {
             Some(admin) => admin,
             None => {
                 let made = prompts.create_admin()?;
-                held.state.admin = Some(made);
-                held.admin = Signer::new(made.key);
-                self.keep(&held.light, &held.state)?;
+                self.keep_admin(held, made)?;
                 made
             }
         };

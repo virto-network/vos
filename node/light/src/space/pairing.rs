@@ -406,11 +406,13 @@ impl<H: Host> Personal<H> {
     /// The code scanned, the device joined through the slot: its hello (its
     /// keys, its "home" nullifier, its key package, its handle in each
     /// offered space, each from its source at its prompt), the handover,
-    /// its group joined; the acknowledgement left. A device that holds
-    /// another personal space, or this one's once out of it (its removal
-    /// matured), leaves it once the opener's offer is read
-    /// (`Personal::forget`); one the set still holds live is refused. The
-    /// label is the caller's to check.
+    /// its group joined; the acknowledgement left. A device that is in a
+    /// personal space is refused before anything is asked or sent, and keeps
+    /// it: [`Error::InSetAlready`] for the code's own, [`Error::AlreadyHeld`]
+    /// for another, which it leaves first. What one out of its space still
+    /// keeps, or a claim or a restore under way, which its kit restores, is
+    /// forgotten (`Personal::forget`) once the user has answered this
+    /// device's last prompt. The label is the caller's to check.
     pub fn pair_join(
         &self,
         prompts: &dyn Prompts,
@@ -435,28 +437,32 @@ impl<H: Host> Personal<H> {
     ) -> Result<Paired, Error> {
         let code = Code::from_bytes(code).ok_or(Error::NotAPairingCode)?;
         let stop = &held.stop.clone();
-        // A device of that personal space pairs again only once out of it
-        // on the log it verifies (its removal read through: the agent
-        // serves a removed device's key that far), or if never added (its
-        // add's candidate void), or named by a removal whose maturity its
-        // log asserted and its evidence never supported (a cosign's
-        // evidence never posted): while in the set it is refused, whatever
-        // a refusal says, a removal pending its delay too. Out, it leaves
-        // at the offer.
-        let in_set = |held: &Locked| {
-            held.group.as_ref().is_some_and(|group| {
-                group.agent().identity == code.identity
-                    && group.id().is_some_and(|me| {
-                        group.course() != Course::Out && !group.removal_unsupported(me)
-                    })
+        // A device that is in a set joins no other, its own again included:
+        // what it holds would be lost, and the person leaves it first. It is
+        // in none once out of it on the log it verifies (its removal read
+        // through: the agent serves a removed device's key that far), or if
+        // never added (its add's candidate void), or named by a removal
+        // whose maturity its log asserted and its evidence never supported
+        // (a cosign's evidence never posted). A removal pending its delay
+        // leaves it in, whatever a refusal says.
+        let holds = |held: &Locked| {
+            let group = held.group.as_ref()?;
+            let me = group.id()?;
+            if group.course() == Course::Out || group.removal_unsupported(me) {
+                return None;
+            }
+            Some(if group.agent().identity == code.identity {
+                Error::InSetAlready
+            } else {
+                Error::AlreadyHeld
             })
         };
-        if in_set(held) {
+        if holds(held).is_some() {
             // Unreached, it stays as it was: in the set.
             let _ = self.follow(held);
             stop.check()?;
-            if in_set(held) {
-                return Err(Error::InSetAlready);
+            if let Some(error) = holds(held) {
+                return Err(error);
             }
         }
         // The rest of the home comes in the offer.
@@ -517,25 +523,30 @@ impl<H: Host> Personal<H> {
                 }
                 Joined::Declined => return Err(Error::PairingDeclined),
                 Joined::Offer(offer) => {
-                    // The code is the opener's: the space this device holds
-                    // is left, and it pairs as a fresh install.
-                    if held.group.is_some()
+                    // What is left here of a space it is out of, or of a
+                    // claim or a restore under way, goes, and it pairs as a
+                    // fresh install: once this device's user has answered
+                    // every prompt, so a decline loses nothing.
+                    let leaves = held.group.is_some()
                         || crate::home::holds_archive(held.light.store()).map_err(failed)?
                         || held.state.restoring.is_some()
                         || crate::home::Claim::pending(held.light.store())
                             .map_err(failed)?
-                            .is_some()
-                    {
-                        self.forget(held)?;
-                    }
+                            .is_some();
                     let source = self.source(prompts, held)?;
                     let secret = secret(prompts, &source, &offer.home.handle)?;
-                    let device = self.device(held, prompts, &offer.home, &secret, label)?;
                     let mut handles = Vec::new();
                     for membership in &offer.memberships {
                         let there = super::prompts::secret(prompts, &source, &membership.handle)?;
                         handles.push((membership.space, device_handle(&there, membership.handle)));
                     }
+                    if leaves {
+                        let admin = prompts.create_admin()?;
+                        stop.check()?;
+                        self.forget(held)?;
+                        self.keep_admin(held, admin)?;
+                    }
+                    let device = self.device(held, prompts, &offer.home, &secret, label)?;
                     let key_package =
                         DeviceGroup::key_package(held.light.store(), &device, self.host.now())
                             .map_err(failed)?;

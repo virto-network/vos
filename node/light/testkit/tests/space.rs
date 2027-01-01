@@ -2678,3 +2678,78 @@ fn a_restore_stops_anywhere_and_goes_on() {
     fresh.space.update(&fresh.phone).unwrap();
     assert_eq!(fresh.pass().stopped, None);
 }
+
+/// A device in a personal space joins no other: refused before it asks its
+/// user anything or puts anything in the slot, its space held as it was.
+/// One out of its space joins, and a prompt declined on the way, the last
+/// one among them, leaves what it kept where it was.
+#[test]
+fn joining_loses_no_space_held() {
+    let world = world_of(Policy {
+        probation_ms: 3_000,
+        operation_delay_ms: 3_000,
+        ..suite()
+    });
+    let home = world.home(HOME, 2, 1);
+    let elsewhere = world.home([0x62; 32], 3, 1);
+    let first = device(&world, 0x12);
+    first.claim(&world, home);
+    let other = device(&world, 0x14);
+    other.claim(&world, elsewhere);
+    let nothing = Asked {
+        phone: &other.phone,
+        at: |prompt| panic!("asked {prompt:?}"),
+    };
+    let code = first.space.pair_offer(&first.phone).unwrap();
+    world.trace_from_now(0x14);
+    let refused = other.space.pair_join(&nothing, &code.code, "joiner");
+    assert_eq!(refused, Err(Error::AlreadyHeld));
+    assert_eq!(asked(&world, 0x14, Step::call(msg::Put::ID)), 0);
+    let status = other.space.status().unwrap();
+    assert_eq!(
+        (status.phase, status.home),
+        (Phase::Held, Some(world.home_of(elsewhere)))
+    );
+    assert_eq!(other.pass().stopped, None);
+
+    // Removed from the one, it joins the other.
+    let removed = device(&world, 0x15);
+    let id = first.pair(&removed);
+    after(3_000);
+    first.space.remove(&first.phone, id).unwrap();
+    after(3_000);
+    assert_eq!(first.space.update(&first.phone).unwrap(), vec![id]);
+    removed.pass();
+    let kept = removed.space.status().unwrap();
+    assert_eq!(kept.phase, Phase::Removed);
+    for declined in [Prompt::Check, Prompt::Source, Prompt::MakeAdmin] {
+        let code = other.space.pair_offer(&other.phone).unwrap();
+        let declines = Asked {
+            phone: &removed.phone,
+            at: |prompt| {
+                if prompt == declined {
+                    return Err(Error::Declined);
+                }
+                Ok(())
+            },
+        };
+        std::thread::scope(|scope| {
+            let opened = scope.spawn(|| other.space.pair_await(&other.phone));
+            let joined = removed.space.pair_join(&declines, &code.code, "joiner");
+            assert_eq!(joined, Err(Error::Declined), "{declined:?}");
+            while !opened.is_finished() {
+                other.space.stop();
+                std::thread::yield_now();
+            }
+            assert_eq!(opened.join().unwrap(), Err(Error::Stopped));
+        });
+        let status = removed.space.status().unwrap();
+        assert_eq!((status.phase, status.agent), (kept.phase, kept.agent));
+    }
+    other.pair(&removed);
+    let status = removed.space.status().unwrap();
+    assert_eq!(
+        (status.phase, status.home),
+        (Phase::Held, Some(world.home_of(elsewhere)))
+    );
+}
