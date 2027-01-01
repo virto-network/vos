@@ -1,6 +1,7 @@
 //! What the light node's own host takes from the system ([`Around`]), in
 //! process: its network the [`World`], its clocks under the test's control.
 
+use std::collections::HashMap;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -27,6 +28,10 @@ pub struct Near {
     /// How the next starts end, the last first; the world's network after.
     starts: Mutex<Vec<Start>>,
     dormant: Arc<AtomicBool>,
+    /// The next reading of the clock by the thread of this name panics.
+    panics: Mutex<Option<&'static str>>,
+    /// The readings of the clock by each thread name.
+    readings: Mutex<HashMap<String, usize>>,
 }
 
 /// The world's network, which says whether it is dormant.
@@ -77,11 +82,28 @@ impl Near {
             connects: AtomicUsize::new(0),
             starts: Mutex::default(),
             dormant: Arc::default(),
+            panics: Mutex::default(),
+            readings: Mutex::default(),
         })
     }
 
     pub fn connects(&self) -> usize {
         self.connects.load(Ordering::SeqCst)
+    }
+
+    /// The next reading of the device's clock by the thread `name` panics.
+    pub fn panic_on(&self, name: &'static str) {
+        *self.panics.lock().unwrap() = Some(name);
+    }
+
+    /// How often threads named `name` read the device's clock.
+    pub fn readings(&self, name: &str) -> usize {
+        self.readings
+            .lock()
+            .unwrap()
+            .get(name)
+            .copied()
+            .unwrap_or(0)
     }
 
     /// Whether the network was last told to be dormant.
@@ -123,6 +145,11 @@ impl Near {
         }
     }
 
+    /// Whether a thread waits on the clocks.
+    pub fn sleeps(&self) -> bool {
+        self.clock.lock().unwrap().waiting.is_some()
+    }
+
     pub fn woken(&self) -> usize {
         self.clock.lock().unwrap().woken
     }
@@ -143,11 +170,25 @@ impl Around for Near {
     }
 
     fn now(&self) -> u64 {
+        let here = std::thread::current();
+        let name = here.name().unwrap_or_default();
+        *self
+            .readings
+            .lock()
+            .unwrap()
+            .entry(name.into())
+            .or_default() += 1;
+        let panics = self.panics.lock().unwrap().take_if(|on| *on == name);
+        assert!(panics.is_none(), "a clock that panics, as the test asks");
         wall() + self.clock.lock().unwrap().ahead.as_millis() as u64
     }
 
     fn ticks(&self) -> Duration {
         self.began.elapsed() + self.clock.lock().unwrap().ahead
+    }
+
+    fn draw(&self, mean: Duration) -> Duration {
+        mean
     }
 
     fn wait(&self, mut woken: Pin<&mut dyn Future<Output = ()>>, until: Duration) {

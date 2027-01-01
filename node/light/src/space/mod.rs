@@ -642,15 +642,17 @@ impl<H: Host> Personal<H> {
     /// that holds no space finds nothing, and the pass that reads its own
     /// leave through answers nothing: what it found was the space's it left.
     pub fn pass(&self, now: u64) -> Result<Passed, Error> {
-        self.pass_at(|| now)
+        self.pass_at(|| (now, ()))
     }
 
-    /// [`Personal::pass`] at the time `now` reads once the space is held: a
-    /// flow it waits for may take long.
-    fn pass_at(&self, now: impl FnOnce() -> u64) -> Result<Passed, Error> {
+    /// [`Personal::pass`] begun by `begin` once the space is held, as a flow
+    /// it waits for may take long: the time it is made at, and what is
+    /// dropped as it ends, the space held still. A pass refused before, told
+    /// to stop or called from inside a flow, never begins.
+    fn pass_at<G>(&self, begin: impl FnOnce() -> (u64, G)) -> Result<Passed, Error> {
         let stop = self.stops.begin();
         let mut held = self.hold(&stop)?;
-        let now = now();
+        let (now, _begun) = begin();
         let mut failures = Vec::new();
         failures.extend(self.acknowledge(&mut held).err());
         failures.extend(self.close_stopped(&mut held).err());

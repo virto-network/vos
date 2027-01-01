@@ -49,6 +49,28 @@ fn end(name: &str) {
     }
 }
 
+/// Waits for the thread named `name` to sleep, and to sleep on: one that is
+/// only slow runs, or waits to.
+fn asleep(name: &str) {
+    let state = || {
+        let tasks = std::fs::read_dir("/proc/self/task").unwrap();
+        let stats =
+            tasks.filter_map(|task| std::fs::read_to_string(task.ok()?.path().join("stat")).ok());
+        // `tid (name) state …`.
+        let named = format!("({name}) ");
+        stats
+            .filter_map(|stat| Some(stat.split_once(&named)?.1.as_bytes()[0]))
+            .next()
+    };
+    let began = Instant::now();
+    let mut slept = 0;
+    while slept < 50 {
+        slept = if state() == Some(b'S') { slept + 1 } else { 0 };
+        assert!(began.elapsed() < BOUND, "{name}");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 /// Those named `name`.
 fn threads(name: &str) -> usize {
     let tasks = std::fs::read_dir("/proc/self/task").unwrap();
@@ -346,15 +368,109 @@ fn a_pass_reads_the_time_as_it_begins() {
         });
         asking.recv().unwrap();
         device.near.waits(about(15));
+        let read = device.near.readings("vos-pass");
         device.near.advance(MINUTE * 15);
-        // Due, it waits for the space; no clock says when it does.
-        std::thread::sleep(Duration::from_millis(300));
+        // It read that it is due, for the status and for the schedule, and
+        // then sleeps where the space is held: nothing else holds it up.
+        while device.near.readings("vos-pass") < read + 2 {
+            std::thread::yield_now();
+        }
+        asleep("vos-pass");
+        assert!(!device.near.sleeps());
         device.near.advance(MINUTE * 120);
         answer.send(()).unwrap();
         let _ = moving.join().unwrap();
     });
     device.near.waits(about(15));
     assert_eq!(space.found().unwrap().alarms, []);
+    device.close(space);
+}
+
+/// A pass that panics is one that failed: it is found as such, and the next
+/// runs by the schedule.
+#[test]
+fn a_pass_that_panics_is_made_again() {
+    let device = Device::new();
+    let space = device.claimed();
+    device.near.waits(about(15));
+    for minutes in [1, 2] {
+        device.near.panic_on("vos-pass");
+        device.near.advance(MINUTE * 15);
+        device.near.waits(about(minutes));
+        let found = space.found().unwrap();
+        assert!(matches!(found.stopped, Some(Error::Failed(_))), "{found:?}");
+    }
+    assert!(device.asked(|| device.near.advance(MINUTE * 2)) > 0);
+    assert_eq!(space.found().unwrap().stopped, None);
+    device.close(space);
+}
+
+/// A pass asked for inside a flow, or told to stop as it waits for one, is
+/// refused and leaves the schedule as it was.
+#[test]
+fn a_pass_refused_leaves_the_schedule() {
+    let device = Device::new();
+    let space = device.claimed();
+    device.near.waits(about(15));
+    device.near.advance(MINUTE * 5);
+    device.near.waits(about(10));
+    let prompts = Asked {
+        phone: &device.phone,
+        at: |prompt| {
+            if prompt == Prompt::Phrase {
+                assert_eq!(space.sync(), Err(Error::InsideFlow));
+                std::thread::scope(|scope| {
+                    let waiting = scope.spawn(|| space.sync());
+                    while !waiting.is_finished() {
+                        space.stop();
+                        std::thread::yield_now();
+                    }
+                    assert_eq!(waiting.join().unwrap(), Err(Error::Stopped));
+                });
+            }
+            Ok(())
+        },
+    };
+    let rotated = space.rotate_kit(&prompts, KitKind::Phrase);
+    assert_eq!(rotated, Err(Error::Stopped));
+    device.near.waits(about(10));
+    assert_eq!(space.found(), None);
+    device.close(space);
+}
+
+/// A space closed from inside a prompt of its own flow closes, and the flow
+/// is stopped.
+#[test]
+fn a_prompt_may_close_the_space() {
+    let device = Device::new();
+    let space = device.open();
+    let prompts = Asked {
+        phone: &device.phone,
+        at: |prompt| {
+            if prompt == Prompt::Phrase {
+                let began = Instant::now();
+                space.close();
+                assert!(began.elapsed() < BOUND);
+                assert_eq!(all_threads(), 0);
+            }
+            Ok(())
+        },
+    };
+    assert_eq!(device.claim(&space, &prompts), Err(Error::Stopped));
+    drop(space);
+    device.close(device.claimed());
+}
+
+/// A space let go without a close is closed by it, and its store is free.
+#[test]
+fn a_drop_closes_the_space() {
+    let device = Device::new();
+    let space = device.claimed();
+    assert!(all_threads() > 0);
+    drop(space);
+    assert_eq!(all_threads(), 0);
+    let space = device.open();
+    assert_eq!(space.status().unwrap().phase, Phase::Held);
     device.close(space);
 }
 

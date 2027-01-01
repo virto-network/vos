@@ -1,10 +1,12 @@
-//! When a pass runs by itself: [`EVERY_MS`] after the last, at the time the
-//! status turns by the clock ([`Status::turns`](super::Status::turns)), and
-//! sooner after one that failed; at once for a space held as it opens. One
-//! thread runs them, started with the first thing there is to follow, and
-//! sleeps until the next is due or the space changes: with no space it
-//! waits for one.
+//! When a pass runs by itself: about [`EVERY_MS`] after the last, at the time
+//! the status turns by the clock ([`Status::turns`](super::Status::turns)),
+//! and sooner after one that failed; at once for a space held as it opens.
+//! The time between two is drawn ([`Around::draw`]). One thread runs them,
+//! started with the first thing there is to follow, and sleeps until the next
+//! is due or the space changes: with no space it waits for one. A pass that
+//! panics is one that failed.
 
+use std::panic::AssertUnwindSafe;
 use std::pin::pin;
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::thread::JoinHandle;
@@ -12,14 +14,15 @@ use std::time::Duration;
 
 use super::own::{Around, Own};
 use super::watch::Watch;
-use super::{Error, Host, Passed, Personal};
+use super::{Changed, Error, Host, Passed, Personal, failed};
 
-/// How long after a pass the next one runs.
+/// How long after a pass the next one runs, in the mean: between half and
+/// one and a half of it.
 pub const EVERY_MS: u64 = 15 * 60_000;
 const EVERY: Duration = Duration::from_millis(EVERY_MS);
-/// How long after a pass that failed the next one runs, twice as long after
-/// each that fails again, [`EVERY_MS`] at most; and the least time between two
-/// passes the clock asks for.
+/// How long after a pass that failed the next one runs, in the mean: twice as
+/// long after each that fails again, [`EVERY_MS`] at most. And the least time
+/// between two passes the clock asks for.
 const AGAIN: Duration = Duration::from_secs(60);
 
 pub(super) struct Schedule {
@@ -61,9 +64,15 @@ impl Times {
         Some(turn.map_or(next, |turn| turn.min(next)))
     }
 
-    /// A pass ended at `ticks`, well or not (`None`: told to stop).
-    fn passed(&mut self, ticks: Duration, well: Option<bool>) {
-        let long = match well {
+    /// A pass ended at `ticks`, well or not (`None`: told to stop), the
+    /// time to the next drawn by `draw`.
+    fn passed(
+        &mut self,
+        ticks: Duration,
+        well: Option<bool>,
+        draw: impl FnOnce(Duration) -> Duration,
+    ) {
+        let mean = match well {
             Some(true) => {
                 self.failed = 0;
                 EVERY
@@ -75,7 +84,7 @@ impl Times {
             }
             None => AGAIN,
         };
-        self.next = Some(ticks + long);
+        self.next = Some(ticks + draw(mean));
         self.last = Some(ticks);
         self.turns = None;
     }
@@ -143,28 +152,44 @@ impl Schedule {
     }
 }
 
-/// A pass of `space` now, the next one due by how it ended.
+/// A pass of `space` now, the next one due by how it ended. One refused
+/// before it began leaves the schedule, and the follows a flow left, as they
+/// were.
 pub(super) fn pass(space: &Personal<Own>) -> Result<Passed, Error> {
-    // It makes the follows a flow left.
-    space.drop_behind();
+    begin(space).1
+}
+
+/// [`pass`], and whether it began.
+fn begin(space: &Personal<Own>) -> (bool, Result<Passed, Error>) {
+    let mut begun = false;
     let passed = space.pass_at(|| {
-        space.host.pass_begins();
-        space.host.now()
+        begun = true;
+        // It makes the follows a flow left.
+        space.drop_behind();
+        let one = space.host.pass_begins();
+        (space.host.now(), one)
     });
-    space.host.pass_ended();
+    if !begun {
+        return (false, passed);
+    }
     ended(space, passed.as_ref().map(|passed| passed.stopped.as_ref()));
     if let Ok(found) = &passed {
-        let (_, news) = space.host.schedule.times.turn(|times| {
-            let news = times.found.as_ref() != Some(found);
-            times.found = Some(found.clone());
-            (false, news)
-        });
-        if news {
-            // Another version, so whoever shows the status reads it too.
-            space.said.turn(|_| (true, ()));
-        }
+        keep(space, found);
     }
-    passed
+    (true, passed)
+}
+
+/// `found` what the last pass found.
+fn keep(space: &Personal<Own>, found: &Passed) {
+    let (_, news) = space.host.schedule.times.turn(|times| {
+        let news = times.found.as_ref() != Some(found);
+        times.found = Some(found.clone());
+        (false, news)
+    });
+    if news {
+        // Another version, so whoever shows the status reads it too.
+        space.said.turn(|_| (true, ()));
+    }
 }
 
 /// A pass, or the follows a flow left, ended: why it stopped short, if it
@@ -172,14 +197,15 @@ pub(super) fn pass(space: &Personal<Own>) -> Result<Passed, Error> {
 fn ended(space: &Personal<Own>, stopped: Result<Option<&Error>, &Error>) {
     let well = match stopped {
         Ok(None) => Some(true),
-        Ok(Some(Error::Stopped)) | Err(Error::Stopped | Error::InsideFlow) => None,
+        Ok(Some(Error::Stopped)) | Err(Error::Stopped) => None,
         Ok(Some(_)) | Err(_) => Some(false),
     };
     let schedule = &space.host.schedule;
     let ticks = schedule.around.ticks();
+    let draw = |mean| schedule.around.draw(mean);
     schedule
         .times
-        .turn(|times| (true, times.passed(ticks, well)));
+        .turn(|times| (true, times.passed(ticks, well, draw)));
 }
 
 /// The schedule's thread: whatever is due done, then a sleep until the next
@@ -193,51 +219,93 @@ fn run(space: &Weak<Personal<Own>>, around: &dyn Around, times: &Arc<Watch<Times
             if space.host.schedule.closed() {
                 return;
             }
-            // Their numbers before they are read: a change after wakes it.
+            // Its number before anything is read: a change after wakes it.
             let turned = times.past(times.number());
-            let said = space.said.number();
-            let status = space.status();
-            let version = status.as_ref().map_or(said, |status| status.version);
-            if space.behind() {
-                if let Err(error) = space.follow_behind() {
-                    ended(&space, Err(&error));
+            // What a panic leaves is what one in a flow leaves: the space's
+            // lock is taken again, and the store holds whole batches.
+            let due = AssertUnwindSafe(|| due(&space, around, times));
+            match std::panic::catch_unwind(due) {
+                Ok(None) => continue,
+                Ok(Some((changed, until))) => (Some(changed), turned, until),
+                // Nothing is read until the next is due: what panicked may
+                // be the reading.
+                Err(_) => {
+                    let found = Passed {
+                        stopped: Some(panic()),
+                        failures: vec![panic()],
+                        ..Passed::default()
+                    };
+                    ended(&space, Ok(found.stopped.as_ref()));
+                    keep(&space, &found);
+                    let (number, next) = times.turn(|times| (false, times.next));
+                    (None, times.past(number), next.unwrap_or(Duration::MAX))
                 }
-                continue;
             }
-            let (ticks, now) = (around.ticks(), around.now());
-            let (_, left) = times.turn(|times| {
-                if !space.grouped() {
-                    (times.next, times.turns, times.failed) = (None, None, 0);
-                    return (false, None);
-                }
-                times.next.get_or_insert(ticks + EVERY);
-                // One whose time came stands until a pass answers it.
-                if times.turns.is_none_or(|turns| turns > now) {
-                    times.turns = status.as_ref().ok().and_then(|status| status.turns);
-                }
-                (false, times.left(ticks, now))
-            });
-            if left == Some(Duration::ZERO) {
-                let _ = pass(&space);
-                if space
-                    .status()
-                    .is_ok_and(|status| status.under_way.is_none())
-                {
-                    space.host.rest();
-                }
-                continue;
-            }
-            let until = left.map_or(Duration::MAX, |left| ticks + left);
-            (space.changed(version), turned, until)
         };
         let woken = pin!(async {
+            let changed = async {
+                match changed {
+                    Some(changed) => drop(changed.await),
+                    None => std::future::pending().await,
+                }
+            };
             tokio::select! {
-                _ = changed => {}
+                () = changed => {}
                 _ = turned => {}
             }
         });
         around.wait(woken, until);
     }
+}
+
+fn panic() -> Error {
+    failed("the pass panicked")
+}
+
+/// What is due done, and then none; else what the thread waits for, and
+/// until when.
+fn due(
+    space: &Personal<Own>,
+    around: &dyn Around,
+    times: &Watch<Times>,
+) -> Option<(Changed, Duration)> {
+    let said = space.said.number();
+    let status = space.status();
+    let version = status.as_ref().map_or(said, |status| status.version);
+    if space.behind() {
+        if let Err(error) = space.follow_behind() {
+            ended(space, Err(&error));
+        }
+        return None;
+    }
+    let (ticks, now) = (around.ticks(), around.now());
+    let (_, left) = times.turn(|times| {
+        if !space.grouped() {
+            (times.next, times.turns, times.failed) = (None, None, 0);
+            return (false, None);
+        }
+        times.next.get_or_insert_with(|| ticks + around.draw(EVERY));
+        // One whose time came stands until a pass answers it.
+        if times.turns.is_none_or(|turns| turns > now) {
+            times.turns = status.as_ref().ok().and_then(|status| status.turns);
+        }
+        (false, times.left(ticks, now))
+    });
+    if left == Some(Duration::ZERO) {
+        if let (false, Err(refused)) = begin(space) {
+            // Told to stop as it waited for the space.
+            ended(space, Err(&refused));
+        }
+        if space
+            .status()
+            .is_ok_and(|status| status.under_way.is_none())
+        {
+            space.host.rest();
+        }
+        return None;
+    }
+    let until = left.map_or(Duration::MAX, |left| ticks + left);
+    Some((space.changed(version), until))
 }
 
 #[cfg(test)]
@@ -256,17 +324,18 @@ mod tests {
             ..Times::default()
         };
         assert_eq!(times.left(MINUTE, 10), None);
-        times.passed(MINUTE, Some(true));
+        let mean = |mean| mean;
+        times.passed(MINUTE, Some(true), mean);
         assert_eq!(times.left(MINUTE, 10), Some(EVERY));
         times.turns = Some(300_010);
         assert_eq!(times.left(MINUTE, 10), Some(MINUTE * 5));
         assert_eq!(times.left(MINUTE * 2, 300_010), Some(Duration::ZERO));
         times.turns = Some(20);
         assert_eq!(times.left(MINUTE, 10), Some(MINUTE));
-        times.passed(MINUTE, Some(false));
-        times.passed(MINUTE, None);
+        times.passed(MINUTE, Some(false), mean);
+        times.passed(MINUTE, None, mean);
         assert_eq!(times.left(MINUTE, 10), Some(MINUTE));
-        times.passed(MINUTE, Some(false));
+        times.passed(MINUTE, Some(false), mean);
         assert_eq!(times.left(MINUTE, 10), Some(MINUTE * 2));
     }
 }

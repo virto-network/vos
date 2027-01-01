@@ -63,6 +63,10 @@ pub trait Around: Send + Sync + 'static {
     /// A clock that is never set back, from any start.
     fn ticks(&self) -> Duration;
 
+    /// How long a wait of about `mean` is: drawn, so no one who watches the
+    /// network tells the next from the last.
+    fn draw(&self, mean: Duration) -> Duration;
+
     /// The calling thread blocked until `woken` is done, and until
     /// [`Around::ticks`] reads `until` at most.
     fn wait(&self, woken: Pin<&mut dyn Future<Output = ()>>, until: Duration);
@@ -99,6 +103,10 @@ impl Around for System {
 
     fn ticks(&self) -> Duration {
         self.began.elapsed()
+    }
+
+    fn draw(&self, mean: Duration) -> Duration {
+        tor::about(mean)
     }
 
     fn wait(&self, woken: Pin<&mut dyn Future<Output = ()>>, until: Duration) {
@@ -192,6 +200,15 @@ impl Drop for User {
             // A close waits for the last.
             (net.closed, ())
         });
+    }
+}
+
+/// A pass under way.
+pub(super) struct OnePass(Arc<Watch<Net>>);
+
+impl Drop for OnePass {
+    fn drop(&mut self) {
+        self.0.turn(|net| (false, net.pass = None));
     }
 }
 
@@ -315,13 +332,11 @@ impl Own {
         stopped(&stop, asked(client))?.map_err(|error| error.to_string())
     }
 
-    /// What is asked from now on is one pass's, which holds the space.
-    pub(super) fn pass_begins(&self) {
+    /// What is asked until this is dropped is one pass's, which holds the
+    /// space.
+    pub(super) fn pass_begins(&self) -> OnePass {
         self.net.turn(|net| (false, net.pass = Some(false)));
-    }
-
-    pub(super) fn pass_ended(&self) {
-        self.net.turn(|net| (false, net.pass = None));
+        OnePass(Arc::clone(&self.net))
     }
 
     /// The client dormant now, unless something uses it.
@@ -667,9 +682,29 @@ mod tests {
             Duration::ZERO
         }
 
+        fn draw(&self, mean: Duration) -> Duration {
+            mean
+        }
+
         fn wait(&self, woken: Pin<&mut dyn Future<Output = ()>>, _: Duration) {
             wait(woken, Duration::MAX);
         }
+    }
+
+    /// The system's waits are drawn between half and one and a half of their
+    /// mean.
+    #[test]
+    fn a_wait_is_drawn() {
+        let system = System::new(TorConfig::new("unused"));
+        let mean = Duration::from_secs(900);
+        let drawn: Vec<Duration> = (0..1_000).map(|_| system.draw(mean)).collect();
+        assert!(
+            drawn
+                .iter()
+                .all(|long| (mean / 2..mean * 3 / 2).contains(long))
+        );
+        assert!(drawn.iter().any(|long| *long < mean * 3 / 4));
+        assert!(drawn.iter().any(|long| *long > mean * 5 / 4));
     }
 
     /// A request begun before a close, and come to the network after it,
