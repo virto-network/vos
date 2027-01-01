@@ -1985,7 +1985,8 @@ builds nothing of VOS.
   (`Event::Left`); a leave cut short is finished by the next pass
   (`State.leaving`). A device in a personal space joins no other: the
   pairing is refused before anything is asked, and the device leaves first.
-  Out of its set it pairs as a fresh install, what it kept forgotten once
+  One paired and not yet read as added asks its agent first, and joins
+  another only if the agent holds no device of its key. Out of its set it pairs as a fresh install, what it kept forgotten once
   its user answered the last prompt. A store of an
   earlier layout is cleared, and the phone claims or pairs again.
 - **One test double:** `vos_light_testkit` (`Phone`, `World`, `Reach`)

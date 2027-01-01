@@ -2815,3 +2815,76 @@ fn joining_loses_no_space_held() {
         (Phase::Held, Some(world.home_of(elsewhere)))
     );
 }
+
+/// A device paired and not yet read as added joins another space only once
+/// its agent holds no device of it: while its add is undecided, or the agent
+/// is not reached, it is refused and stays as it was; its add confirmed
+/// meanwhile, it reads so and is in a set. Never added, it joins.
+#[test]
+fn a_device_not_yet_added_looks_before_it_joins_another_space() {
+    const OPENER: u8 = 0x18;
+    const ADDED: u8 = 0x19;
+    const NEVER: u8 = 0x1a;
+    let world = world_of(Policy {
+        slot_ttl_ms: 15_000,
+        ..suite()
+    });
+    let home = world.home(HOME, 2, 1);
+    let elsewhere = world.home([0x62; 32], 3, 1);
+    let first = device(&world, OPENER);
+    first.claim(&world, home);
+    let other = device(&world, 0x1b);
+    other.claim(&world, elsewhere);
+    let cut_short = |joiner: &Device| {
+        let code = first.space.pair_offer(&first.phone).unwrap();
+        std::thread::scope(|scope| {
+            let opened = scope.spawn(|| first.space.pair_await(&first.phone));
+            let joined = joiner.space.pair_join(&joiner.phone, &code.code, "joiner");
+            joined.unwrap_err();
+            opened.join().unwrap().unwrap_err();
+        });
+        assert_eq!(joiner.space.status().unwrap().phase, Phase::Joining);
+    };
+    let puts = |tag| asked(&world, tag, Step::call(msg::Put::ID));
+
+    // The opener cut off before its vote: the add is taken and undecided.
+    let added = device(&world, ADDED);
+    added.space.set_wait(1_000);
+    world.kill(OPENER, Step::call(msg::Confirm::ID), 1, Death::Before);
+    cut_short(&added);
+    let code = other.space.pair_offer(&other.phone).unwrap().code;
+    let nothing = Asked {
+        phone: &added.phone,
+        at: |prompt| panic!("asked {prompt:?}"),
+    };
+    let join = || added.space.pair_join(&nothing, &code, "joiner");
+    world.trace_from_now(ADDED);
+    assert_eq!(join(), Err(Error::NotJoinedYet));
+    world.kill(ADDED, Step::query(msg::Log::ID), 1, Death::Before);
+    let unreached = join();
+    assert!(
+        matches!(unreached, Err(Error::Unreachable(_))),
+        "{unreached:?}"
+    );
+    world.revive(ADDED);
+    assert_eq!(added.space.status().unwrap().phase, Phase::Joining);
+    world.revive(OPENER);
+    assert_eq!(first.pass().stopped, None);
+    assert_eq!(join(), Err(Error::AlreadyHeld));
+    assert_eq!(puts(ADDED), 0, "nothing put in the slot");
+    let status = added.space.status().unwrap();
+    assert_eq!((status.phase, status.device), (Phase::Held, Some(1)));
+
+    // Its acknowledgement never left, so its add was never made.
+    let never = device(&world, NEVER);
+    world.kill(NEVER, Step::call(msg::Put::ID), 3, Death::Before);
+    cut_short(&never);
+    world.revive(NEVER);
+    other.pair(&never);
+    let status = never.space.status().unwrap();
+    assert_eq!(
+        (status.phase, status.home),
+        (Phase::Held, Some(world.home_of(elsewhere)))
+    );
+    assert_eq!(first.space.read_devices().unwrap().len(), 2);
+}

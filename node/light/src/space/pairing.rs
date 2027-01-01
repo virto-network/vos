@@ -409,7 +409,9 @@ impl<H: Host> Personal<H> {
     /// its group joined; the acknowledgement left. A device that is in a
     /// personal space is refused before anything is asked or sent, and keeps
     /// it: [`Error::InSetAlready`] for the code's own, [`Error::AlreadyHeld`]
-    /// for another, which it leaves first. What one out of its space still
+    /// for another, which it leaves first. So is one paired and not yet read
+    /// as added, unless the agent it paired at holds no device of its key:
+    /// [`Error::NotJoinedYet`] while its add is undecided. What one out of its space still
     /// keeps, or a claim or a restore under way, which its kit restores, is
     /// forgotten (`Personal::forget`) once the user has answered this
     /// device's last prompt. The label is the caller's to check.
@@ -437,34 +439,7 @@ impl<H: Host> Personal<H> {
     ) -> Result<Paired, Error> {
         let code = Code::from_bytes(code).ok_or(Error::NotAPairingCode)?;
         let stop = &held.stop.clone();
-        // A device that is in a set joins no other, its own again included:
-        // what it holds would be lost, and the person leaves it first. It is
-        // in none once out of it on the log it verifies (its removal read
-        // through: the agent serves a removed device's key that far), or if
-        // never added (its add's candidate void), or named by a removal
-        // whose maturity its log asserted and its evidence never supported
-        // (a cosign's evidence never posted). A removal pending its delay
-        // leaves it in, whatever a refusal says.
-        let holds = |held: &Locked| {
-            let group = held.group.as_ref()?;
-            let me = group.id()?;
-            if group.course() == Course::Out || group.removal_unsupported(me) {
-                return None;
-            }
-            Some(if group.agent().identity == code.identity {
-                Error::InSetAlready
-            } else {
-                Error::AlreadyHeld
-            })
-        };
-        if holds(held).is_some() {
-            // Unreached, it stays as it was: in the set.
-            let _ = self.follow(held);
-            stop.check()?;
-            if let Some(error) = holds(held) {
-                return Err(error);
-            }
-        }
+        self.in_no_set(held, &code.identity)?;
         // The rest of the home comes in the offer.
         let kept = KnownHome::reached(code.handle, code.onions.clone());
         self.pin(&kept);
@@ -542,6 +517,8 @@ impl<H: Host> Personal<H> {
                     }
                     if leaves {
                         let admin = prompts.create_admin()?;
+                        // Its add may be taken while the user answers.
+                        self.in_no_set(held, &code.identity)?;
                         stop.check()?;
                         self.forget(held)?;
                         self.keep_admin(held, admin)?;
@@ -608,6 +585,56 @@ impl<H: Host> Personal<H> {
             device,
             memberships: offer.memberships.len() as u32,
         })
+    }
+
+    /// Refused unless the device is in no set, to join the one of the agent
+    /// `identity`. One in a set joins no other, its own again included: what
+    /// it holds would be lost, and the person leaves it first. It is in none
+    /// once out of it on the log it verifies (its removal read through: the
+    /// agent serves a removed device's key that far), or named by a removal
+    /// whose maturity its log asserted and its evidence never supported (a
+    /// cosign's evidence never posted). A removal pending its delay leaves it
+    /// in, whatever a refusal says. One paired whose add it has not read is
+    /// in none only as the agent says so now, its key no device's there:
+    /// added, or its add undecided, it is refused, and unreached it stays as
+    /// it was.
+    fn in_no_set(&self, held: &mut Locked, identity: &[u8; 32]) -> Result<(), Error> {
+        let holds = |held: &Locked| {
+            let group = held.group.as_ref()?;
+            let me = group.id()?;
+            if group.course() == Course::Out || group.removal_unsupported(me) {
+                return None;
+            }
+            Some(if group.agent().identity == *identity {
+                Error::InSetAlready
+            } else {
+                Error::AlreadyHeld
+            })
+        };
+        let joining = |held: &Locked| {
+            let group = held.group.as_ref();
+            group.is_some_and(|group| group.id().is_none() && group.course() != Course::Out)
+        };
+        if holds(held).is_none() && !joining(held) {
+            return Ok(());
+        }
+        // Unreached, it stays as it was: in the set.
+        let _ = self.follow(held);
+        held.stop.check()?;
+        if let Some(error) = holds(held) {
+            return Err(error);
+        }
+        if !joining(held) {
+            return Ok(());
+        }
+        let admitted = self.with_link(held, Purpose::Personal, |link, _| {
+            answered(link.query(&msg::Overview {}))
+        });
+        match admitted {
+            Err(Error::AgentRefused(PersonalError::NotAdmitted)) => Ok(()),
+            Ok(_) => Err(Error::NotJoinedYet),
+            Err(error) => Err(error),
+        }
     }
 
     /// The log followed until the opener's commit adding this device is
