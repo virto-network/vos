@@ -20,7 +20,9 @@ use super::prompts::entered_kit;
 use super::set::{Device, call_placed, post_logged};
 use super::state::KitCall;
 use super::stop::Stop;
-use super::{Error, Host, KnownHome, Personal, Posted, Prompts, answered, evidenced, logged};
+use super::{
+    Error, Host, KnownHome, Personal, Posted, Prompts, answered, evidenced, logged, store_failed,
+};
 use crate::archive::Archive;
 use crate::group::{Evidence, Unplaced, admin_call, signs};
 use crate::home::Home;
@@ -44,7 +46,8 @@ impl<H: Host> Personal<H> {
     /// The device set and its open operations at the agent `home`'s
     /// `Homes` names for the kit of `kind` entered: what a fresh install
     /// shows before the kit removes a device or resolves a contest. A label
-    /// opens on a device of that space alone: the kit opens none.
+    /// opens on a device of that space alone: the kit opens none. It waits
+    /// for no flow under way but another of the kit's.
     pub fn kit_view(
         &self,
         prompts: &dyn Prompts,
@@ -65,7 +68,15 @@ impl<H: Host> Personal<H> {
             let open = answered(link.query(&msg::Operations { after: None }))?;
             Ok((views, open))
         })?;
-        let archive = self.hold(stop)?.archive()?;
+        // From the store, read beside whatever holds the space: the view
+        // waits for no flow, and a flow's prompt may ask it.
+        let store = self
+            .owed
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let archive = store.archive().map_err(store_failed)?;
         Ok(KitView {
             devices: views
                 .into_iter()

@@ -77,6 +77,7 @@ mod stop;
 mod stores;
 mod watch;
 
+use std::borrow::Cow;
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -261,18 +262,22 @@ struct Locked {
 
 impl Locked {
     /// The key archive whose naming secret the space's labels are sealed
-    /// under: the group's, or the store's before it has one.
-    fn archive(&self) -> Result<Archive, Error> {
+    /// under: the group's, lent, or the store's before it has one.
+    fn archive(&self) -> Result<Cow<'_, Archive>, Error> {
         match &self.group {
-            Some(group) => Ok(group.archive().clone()),
-            None => self.light.store().archive().map_err(store_failed),
+            Some(group) => Ok(Cow::Borrowed(group.archive())),
+            None => {
+                let archive = self.light.store().archive().map_err(store_failed)?;
+                Ok(Cow::Owned(archive))
+            }
         }
     }
 
     /// `label` of the device whose sync key is `sync`, sealed to the
     /// devices of the space ([`mod@label`]).
     fn sealed(&self, sync: &[u8; 32], label: &str) -> Result<Vec<u8>, Error> {
-        label::seal(&self.archive()?, sync, label)
+        let archive = self.archive()?;
+        label::seal(&archive, sync, label)
             .ok_or_else(|| failed("the operating system gives no randomness"))
     }
 
@@ -401,8 +406,8 @@ pub struct Personal<H: Host> {
     flows: AtomicU64,
     /// Where every flow under way is told to stop ([`Personal::stop`]).
     stops: Stops,
-    /// The light node's store and the source kept, as an enrollment asks
-    /// them while a flow holds the rest.
+    /// The light node's store and the source kept, as an enrollment and a
+    /// kit's view ask them while a flow holds the rest.
     owed: (Mutex<crate::Store>, Mutex<Option<Vec<u8>>>),
     /// The home kept, as an enrollment asks it while a flow holds the rest.
     home: Mutex<Option<(KnownHome, OnionSet)>>,
