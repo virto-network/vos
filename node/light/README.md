@@ -16,7 +16,10 @@ let space = Running::open(directory, &parts, &Settings::default())?;
 let claimed = space.claim(&prompts, request)?;
 ```
 
-[`examples/open.rs`](examples/open.rs) is a whole program.
+[`examples/open.rs`](examples/open.rs) is a whole program. An app that holds
+agents of its own with `vos-embed` opens the space through that crate, its
+feature `personal`, with values in place of the prompts
+([its guide](../embed/README.md#the-persons-space)).
 
 - **The directory** holds the device's keys and Tor's state: private to the app,
   and out of the system's backup.
@@ -46,7 +49,8 @@ let claimed = space.claim(&prompts, request)?;
   quarter of an hour after the last (drawn between half and one and a half of
   it), as the status turns by the clock, and after a failure in about one minute,
   then two, four, eight. The time counted is the time the device is awake.
-  `Running::pass` makes one now; `Running::last_pass` is what the last one found.
+  `Running::pass` makes one now; `Running::last_pass` is what the last one found,
+  and `Status::synced` when the home was last read through.
   Where the system has its own job, as Android does, turn `Settings::scheduled`
   off and call `pass` from it, and after a flow that leaves something to follow
   (`behind`).

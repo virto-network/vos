@@ -404,6 +404,8 @@ impl Prompts for Phone {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Prompt {
     Stage(Stage),
+    /// Another kit, after the home refused the one shown.
+    AnotherKit,
     /// A new kit's words, or its card alone.
     Phrase,
     Card,
@@ -445,6 +447,10 @@ impl<F: Fn(Prompt) -> Result<(), Error>> Prompts for Asked<'_, F> {
     fn stage(&self, stage: Stage) {
         let _ = (self.at)(Prompt::Stage(stage));
         self.phone.stage(stage);
+    }
+
+    fn another_kit(&self, _: &Error) -> bool {
+        self.goes_on(Prompt::AnotherKit)
     }
 
     fn show_phrase(&self, words: &str, card: &Card, void: Option<&str>) -> bool {

@@ -368,6 +368,13 @@ build-program package:
     if "{{package}}" not-in (open programs.toml | get program.name) { error make { msg: "{{package}} is no program of programs.toml" } }
     just _program agent/system-chips {{package}}
 
+# The file of programs an app ships for the person's space
+# (`vos_embed::personal`), written to `file`.
+personal-parts file: build-programs
+    cargo run --release --quiet -p vos-embed --features parts --example parts -- \
+        {{program_elf}}vos-agent.elf {{program_elf}}vos-credential-book.elf \
+        {{program_elf}}vos-device-book.elf {{program_elf}}vos-credentials.elf "{{file}}"
+
 # How cargo builds a guest program, and what its own crate alone is given
 # (`_program`).
 _program_options := "--release --lib --crate-type bin --target ../../pvm/guest/riscv64em-vos.json -Zbuild-std=core,alloc,compiler_builtins -Zbuild-std-features=compiler-builtins-mem"
@@ -611,6 +618,16 @@ test-light-tor: build-programs
     with-env { RUSTDOCFLAGS: "-D warnings" } { cargo doc -p vos-light-testkit --no-deps --quiet }
     cargo test -p vos-light-testkit
 
+# `vos-embed` with the person's space (its features `personal` and `parts`),
+# which no other recipe builds: clippy with each, the docs, its own tests and
+# the doc tests, the guide's among them. What needs a home is the testkit's
+# (`test-light-tor`, `embed`).
+test-embed-personal: build-test-chips build-programs
+    cargo clippy -p vos-embed --features personal --all-targets --quiet -- -D warnings
+    cargo clippy -p vos-embed --features parts --all-targets --quiet -- -D warnings
+    with-env { RUSTDOCFLAGS: "-D warnings" } { cargo doc -p vos-embed --features parts --no-deps --quiet }
+    cargo test -p vos-embed --features parts
+
 # The gateway's SSH port and its `vos-api` subsystem (`vos-gateway`'s
 # `ssh` feature), on s4-server, a dependency built apart from the default
 # workspace build.
@@ -705,6 +722,7 @@ _forbidden +gates:
         [seeded-masks "--workspace"] \
         [seeded-masks "-p vos-cli --features prover"] \
         [seeded-masks "-p vos-light"] \
+        [seeded-masks "-p vos-embed --features personal"] \
         [seeded-masks "--manifest-path agent/system-chips/Cargo.toml --workspace"] \
         [seeded-masks "--manifest-path proof/fuzz/Cargo.toml --locked"] \
         [seeded-masks "--manifest-path proof/wrap-verifier/wasm/run/Cargo.toml"] \
@@ -718,6 +736,7 @@ _forbidden +gates:
         [test-device-format "--workspace"] \
         [test-device-format "-p vos-cli --features prover"] \
         [light-app "-p vos-light"] \
+        [light-app "-p vos-embed --features personal"] \
         [store-dump "-p vos-cli"] \
         [store-dump "-p vos-cli --features prover"] \
         [store-dump "-p vos-node"] \
@@ -1201,7 +1220,8 @@ check base="origin/master": fmt-check
 # tests, its native verifier's and its doc tests; the guests' heap peak;
 # the doc tests; a chip crate's own tests; then the suites outside the
 # workspace's default build (the gateway's onion and SSH ports, the light
-# node's Tor client), the reads at a cut and the slow fault runs.
+# node's Tor client, the person's space in `vos-embed`), the reads at a cut
+# and the slow fault runs.
 gate: fmt-check check-scripts clippy doc-check deny check-locks check-layers check-device-verifier check-embed check-embed-stable check-programs check-no-std check-no-leaks check-no-faults check-kit fuzz-replay fuzz-reach test-bench build-test-chips build-programs check-programs-lock
     cargo nextest run --profile gate --workspace --exclude vos-light-testkit --exclude vos-pvm-prover --exclude vos-pvm-bench --exclude vos-kernel-tests --features vos-anchor/vectors,vos-statement/fixtures
     cargo test -p vos-node --test crash --test raft_crash --test blob_crash --test snapshot_crash --test tree_crash --test cut_crash
@@ -1214,6 +1234,7 @@ gate: fmt-check check-scripts clippy doc-check deny check-locks check-layers che
     just test-chips
     just test-gateway-onion
     just test-light-tor
+    just test-embed-personal
     just test-gateway-ssh
     just test-reads
     just test-faults

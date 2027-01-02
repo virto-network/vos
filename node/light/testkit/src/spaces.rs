@@ -16,8 +16,8 @@ use vos_keeper::Opening;
 use vos_personal::wire::PERSONAL;
 use vos_testkit::ingress::{Ingress, Reply};
 use vos_testkit::programs::program_derived;
-use vos_wire::credentials::Bound;
-use vos_wire::ingress::{Call, Credentialed, QueryCall, Response};
+use vos_wire::credentials::{self, Bound};
+use vos_wire::ingress::{Call, CredentialRefusal, Credentialed, QueryCall, Rejection, Response};
 
 use crate::world::{Kernels, program, wall};
 
@@ -205,6 +205,23 @@ impl Spaces {
         };
         let program = program(kernel);
         let id = program.id().0;
+        let binding = Bound {
+            space: &SpaceId(space),
+            agent: AgentId(agent),
+            instance: request.instance,
+            method: request.method,
+            program: &id,
+            arguments: &request.arguments,
+            nonce: &request.nonce,
+            expires_ms: request.expires_ms,
+        }
+        .digest();
+        // As a node refuses a proof of a program its window does not hold.
+        if credentials::claim_binding(&request.claim) != Some(&credentials::binding(&binding)) {
+            return Err(Response::Rejected(Rejection::Credential(
+                CredentialRefusal::Binding,
+            )));
+        }
         let proof = vos_light::Proven {
             format: request.format,
             claim: request.claim.clone(),
@@ -221,17 +238,6 @@ impl Spaces {
         };
         vos_light::verify(&proof, &call, &program, name)
             .expect("the proof verifies against its call");
-        let binding = Bound {
-            space: &SpaceId(space),
-            agent: AgentId(agent),
-            instance: request.instance,
-            method: request.method,
-            program: &id,
-            arguments: &request.arguments,
-            nonce: &request.nonce,
-            expires_ms: request.expires_ms,
-        }
-        .digest();
         let ingress = self.ingress.get_mut(&agent).expect("an agent");
         let reply = ingress.proven(&mut self.agents, now, CREDENTIALS, (binding, id), request);
         self.delivered(agent, reply)

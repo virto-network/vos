@@ -219,6 +219,9 @@ pub enum Stage {
     Approving = 8,
     /// This device's leave taken by the agent: read through, the space forgotten.
     Leaving = 9,
+    /// A claim's new kit shown, for the user to write down; the home is asked
+    /// meanwhile.
+    Words = 10,
 }
 
 /// The user's prompts, each blocking until they answer. A prompt is asked
@@ -239,10 +242,17 @@ pub trait Prompts {
     /// is answered.
     fn stage(&self, _stage: Stage) {}
 
+    /// The home refused the claim after its kit was shown, for `refused`, so
+    /// that kit is void: whether the claim shows another and goes on. Otherwise
+    /// it ends with `refused`.
+    fn another_kit(&self, _refused: &Error) -> bool {
+        true
+    }
+
     /// A new phrase kit's 24 `words`, shown once beside its `card`:
-    /// whether the user wrote them down. `void`: why the kit shown before
-    /// is void (the home refused the backup after it was shown), so the
-    /// user writes these in its place.
+    /// whether the user wrote them down. `void`: why words shown before
+    /// are void (the home refused the backup, or no claim held it), so the
+    /// user writes these in their place.
     fn show_phrase(&self, words: &str, card: &Card, void: Option<&str>) -> bool;
     /// A new security-key kit's `card`: whether the user wrote it down,
     /// `void` as [`Prompts::show_phrase`]'s. In a pairing's offer
@@ -250,6 +260,12 @@ pub trait Prompts {
     /// the kit the set holds, which settles it if the two devices ever
     /// contest each other: whether the user has that kit and goes on.
     fn show_card(&self, card: &Card, void: Option<&str>) -> bool;
+    /// Whether the user may have seen the new kit that [`Prompts::show_phrase`]
+    /// or [`Prompts::show_card`] last answered was not written down: if not, no
+    /// later kit says that it is void.
+    fn kit_seen(&self) -> bool {
+        true
+    }
     /// The kit's 24 words, entered; `None` when the user declined.
     fn enter_phrase(&self) -> Option<Zeroizing<String>>;
     /// Whether the user approves another device's new admin key.

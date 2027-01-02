@@ -90,7 +90,7 @@ proposals live in the project's issues.
 - `node/`: the node, and the light node.
   - [`embed`](node/embed/README.md): the library an app links to hold
     agents and their chips on its own device, with no network and no
-    account.
+    account, and to make the device one of a person's space at a home.
   - [`extension`](node/extension/README.md): native code that chips ask, in
     the app or as a program of its own.
   - [`model`](node/model/README.md): an extension that answers chips with text
@@ -142,7 +142,7 @@ CI: the hooks (`just install-hooks`) run `fmt-check` before a commit and
 | tier | runs | when |
 |---|---|---|
 | `just check [base]` | formatting; the lints and tests (nextest's `default` profile, the heavy binaries left out) of the packages that differ from `base` (default `origin/master`) and of every package depending on them, a change of a guest the testkit loads counting as the testkit's; it builds only the guests its tests run (the agent's programs, the test chips, the venues' refine programs) | after every edit, before a push; minutes, warm |
-| `just gate` | every check but the prover suites, on the whole tree: the tooling Rust or nu alone, every feature set's lints, the docs, deny, the side workspaces' locks, the layers, the device verifier alone, `vos-embed` as an app links it by default, `programs.toml` against the agent's guest workspace, the builds without std with every guest and its blob against `blobs.lock`, every program derived from them against `programs.lock`, the production builds' leaks and faults, the verifier kit, the fuzz corpora replayed and their reach, the bench's cross-host checks, every test binary (nextest's `gate` profile; the node's crash harnesses with `cargo test`), the doc tests, a chip crate's own tests, the suites outside the workspace (the gateway's onion and SSH ports, the light node's Tor client), the reads at a cut and the slow fault runs | before a merge |
+| `just gate` | every check but the prover suites, on the whole tree: the tooling Rust or nu alone, every feature set's lints, the docs, deny, the side workspaces' locks, the layers, the device verifier alone, `vos-embed` as an app links it by default, `programs.toml` against the agent's guest workspace, the builds without std with every guest and its blob against `blobs.lock`, every program derived from them against `programs.lock`, the production builds' leaks and faults, the verifier kit, the fuzz corpora replayed and their reach, the bench's cross-host checks, every test binary (nextest's `gate` profile; the node's crash harnesses with `cargo test`), the doc tests, a chip crate's own tests, the suites outside the workspace (the gateway's onion and SSH ports, the light node's Tor client, the person's space in `vos-embed`), the reads at a cut and the slow fault runs | before a merge |
 | `just slow [full]` | the prover suites (`just test-proof`: the forgery and soundness gates, the agent's kernels proved, the leakage tests, the carrier audit), the bench's proving tests, the release binary's scan, the fuzz targets; at a medium N and a minute a target, or with `full` at the leakage tests' full N and five minutes a target | after `gate`, before merging a change to the prover, a circuit or a pinned guest; `full` before a release; under a 12 GiB memory cap |
 
 The tests that pin a store (`blobs.lock`, `programs.lock`, the wrap's

@@ -81,6 +81,9 @@ pub enum Error {
     Reply(String),
     /// The node failed, as on state that does not read, and did not do it.
     Node(String),
+    /// The person's space did not do it, for this reason.
+    #[cfg(feature = "personal")]
+    Personal(crate::personal::Why),
 }
 
 impl Error {
@@ -197,6 +200,8 @@ impl fmt::Display for Error {
                 )
             }
             Error::Node(why) => write!(f, "the node failed: {why}"),
+            #[cfg(feature = "personal")]
+            Error::Personal(why) => why.fmt(f),
         }
     }
 }

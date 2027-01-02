@@ -153,7 +153,8 @@ impl<H: Host> Personal<H> {
     }
 
     /// Start over at any home: [`Personal::forget`] what is held, if anything
-    /// is, and the secret source with it, so a claim at a home that holds an
+    /// is, and the secret source and the device's label with it, so a claim at
+    /// a home that holds an
     /// agent of this device ([`Error::HoldsAgentThere`]) succeeds, as another
     /// device's would. The user is asked once
     /// ([`Prompts::confirm_start_over`]); the source is made at the next
@@ -200,11 +201,13 @@ impl<H: Host> Personal<H> {
         })
     }
 
-    /// The space this device holds let go, its secret source kept.
+    /// The space this device holds let go, its secret source and its label
+    /// kept.
     pub(super) fn let_go(&self, held: &mut Locked) -> Result<(), Error> {
         let source = held.state.source.clone();
         let next = State {
             source,
+            label: held.state.label.clone(),
             ..State::default()
         };
         self.renew(held, next)
@@ -212,8 +215,8 @@ impl<H: Host> Personal<H> {
 
     /// A store made anew under the next generation's directory, its local
     /// chips installed there, then made the device's by its first batch,
-    /// which keeps `next`, the label and the confirmations owed elsewhere
-    /// and drops the home, the agent, the admin key and every flow's state;
+    /// which keeps `next` and the confirmations owed elsewhere and drops the
+    /// home, the agent, the admin key and every flow's state;
     /// the old store's directory deleted after. Cut short before the new
     /// store is named, the old space stands; after, the old directory goes at
     /// the next open.
@@ -221,12 +224,8 @@ impl<H: Host> Personal<H> {
         let generation = held.generation + 1;
         let mut gone = held.state.keys();
         gone.source = gone.source.filter(|old| Some(old) != next.source.as_ref());
-        let state = State {
-            label: held.state.label.clone(),
-            ..next
-        };
         let owed = memberships::expected(&confirmations(held)?);
-        let light = stores::fresh(&self.directory, &self.artifacts, generation, &state, owed)?;
+        let light = stores::fresh(&self.directory, &self.artifacts, generation, &next, owed)?;
         *self.owed.0.lock().unwrap_or_else(|e| e.into_inner()) = light.store().clone();
         held.sync = Signer::new(light.sync_key().verifying_key().to_bytes());
         held.admin = Signer::new([0; 32]);
@@ -235,7 +234,7 @@ impl<H: Host> Personal<H> {
         held.light = light;
         held.generation = generation;
         self.drop_behind();
-        self.adopt(held, state);
+        self.adopt(held, next);
         {
             let mut told = self.gone();
             told.admins.extend(gone.admins);

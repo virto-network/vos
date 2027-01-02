@@ -9252,15 +9252,22 @@ dependencies = [
  "fjall",
  "getrandom 0.2.17",
  "hex",
+ "hmac 0.12.1",
+ "sha2 0.10.9",
  "smol",
  "tempfile",
  "tokio",
+ "tracing",
  "vos-agent-abi",
  "vos-extension",
+ "vos-light",
  "vos-node",
+ "vos-personal",
  "vos-pvm-compiler",
+ "vos-pvm-precompiles",
  "vos-testkit",
  "vos-wire",
+ "zeroize",
 ]
 
 [[package]]
@@ -9523,6 +9530,7 @@ version = "0.1.0"
 dependencies = [
  "arti-client",
  "ed25519-dalek",
+ "getrandom 0.2.17",
  "hmac 0.12.1",
  "libc",
  "russh",
@@ -9534,6 +9542,7 @@ dependencies = [
  "vos-api",
  "vos-chip",
  "vos-credentials",
+ "vos-embed",
  "vos-homes",
  "vos-keeper",
  "vos-light",

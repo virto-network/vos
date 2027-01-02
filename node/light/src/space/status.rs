@@ -12,6 +12,7 @@
 //! What is said is plain: names, numbers, times and the home's public
 //! onions. No key's secret, no kit's word, no pairing code is in it.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -145,6 +146,10 @@ pub struct Status {
     pub devices: Vec<Device>,
     /// The device set's operations open ([`Personal::operations`]).
     pub operations: Vec<Notice>,
+    /// The device's time as of which a pass or a flow last read the set's log
+    /// through at the home: `None` before the first since the space opened,
+    /// and while it holds none.
+    pub synced: Option<u64>,
     /// When this reads otherwise by the clock alone, a probation or the
     /// agent's lease over: nothing says so then, so whoever shows it reads
     /// it again at that time.
@@ -174,6 +179,8 @@ pub(super) struct Said {
     /// When the agent last took a call of each device, as
     /// [`Personal::read_devices`] was last answered.
     seen: BTreeMap<u32, u64>,
+    /// [`Status::synced`].
+    synced: Option<u64>,
     /// The stage a flow reached, and the flow's number.
     stage: Option<(u64, Stage)>,
     network: Network,
@@ -189,6 +196,7 @@ impl Said {
             sync: [0; 32],
             grouped: false,
             seen: BTreeMap::new(),
+            synced: None,
             stage: None,
             network: Network::Off,
             read: Err(Error::NoSpace),
@@ -264,6 +272,7 @@ impl Said {
                 })
                 .collect(),
             operations: facts.operations.clone(),
+            synced: self.synced,
             turns: sight.and_then(|sight| sight.turns(now)),
         })
     }
@@ -349,6 +358,7 @@ impl<H: Host> Personal<H> {
         let _ = self.saying(|said| {
             if !matches!(&facts, Ok(Facts { sight: Some(_), .. })) {
                 said.seen.clear();
+                said.synced = None;
             }
             said.facts = facts;
             said.sync = sync;
@@ -359,6 +369,11 @@ impl<H: Host> Personal<H> {
     /// When the agent last took a call of each device, as it answered.
     pub(super) fn say_seen(&self, seen: BTreeMap<u32, u64>) {
         let _ = self.saying(|said| said.seen = seen);
+    }
+
+    /// The set's log was read through at the home, as of `at`.
+    pub(super) fn say_synced(&self, at: u64) {
+        let _ = self.saying(|said| said.synced = Some(at));
     }
 
     /// A flow the user starts, `f`, over `prompts`: each stage it says said
@@ -375,6 +390,7 @@ impl<H: Host> Personal<H> {
             prompts,
             stop,
             flow: self.flows.fetch_add(1, Ordering::Relaxed),
+            withheld: Cell::new(false),
         };
         let done = ended(stop, f(&told));
         let gone = std::mem::take(&mut *self.gone());
@@ -472,6 +488,16 @@ pub(super) struct Told<'a, H: Host> {
     stop: &'a Stop,
     /// The flow's number: a stage another flow said since is not its own.
     flow: u64,
+    /// The last kit was kept from the user, as the flow was told to stop.
+    withheld: Cell<bool>,
+}
+
+impl<H: Host> Told<'_, H> {
+    /// Whether the user may be shown a kit.
+    fn shows(&self) -> bool {
+        self.withheld.set(self.stop.is_stopped());
+        !self.withheld.get()
+    }
 }
 
 impl<H: Host> Drop for Told<'_, H> {
@@ -493,11 +519,19 @@ impl<H: Host> Prompts for Told<'_, H> {
     }
 
     fn show_phrase(&self, words: &str, card: &Card, void: Option<&str>) -> bool {
-        !self.stop.is_stopped() && self.prompts.show_phrase(words, card, void)
+        self.shows() && self.prompts.show_phrase(words, card, void)
+    }
+
+    fn kit_seen(&self) -> bool {
+        !self.withheld.get() && self.prompts.kit_seen()
+    }
+
+    fn another_kit(&self, refused: &Error) -> bool {
+        !self.stop.is_stopped() && self.prompts.another_kit(refused)
     }
 
     fn show_card(&self, card: &Card, void: Option<&str>) -> bool {
-        !self.stop.is_stopped() && self.prompts.show_card(card, void)
+        self.shows() && self.prompts.show_card(card, void)
     }
 
     fn enter_phrase(&self) -> Option<Zeroizing<String>> {

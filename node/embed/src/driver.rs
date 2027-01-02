@@ -87,6 +87,9 @@ struct Shared {
     closing: (Sender<Infallible>, Receiver<Infallible>),
     /// The one its operations run on.
     thread: ThreadId,
+    /// The person's space, once the app opened it.
+    #[cfg(feature = "personal")]
+    personal: crate::personal::Slot,
 }
 
 /// The device `open` gives, on a thread of its own, which is the device's
@@ -143,6 +146,8 @@ fn drive(open: Open, answer: Sender<Result<Opened, Error>>) {
         open: RwLock::new(Some(Arc::clone(&open))),
         closing: closing.clone(),
         thread: std::thread::current().id(),
+        #[cfg(feature = "personal")]
+        personal: Default::default(),
     });
     let opened = Opened(Some(Handle(Arc::clone(&shared))));
     drop(answer.try_send(Ok(opened)));
@@ -156,6 +161,9 @@ fn drive(open: Open, answer: Sender<Result<Opened, Error>>) {
         .unwrap_or_else(PoisonError::into_inner)
         .take();
     refuse(&asked);
+    // None opens from here on.
+    #[cfg(feature = "personal")]
+    shared.personal.end();
     // After a panic, the handles of what waited in a line end here: a file
     // being read keeps the node until it is.
     for held in open.every_held() {
@@ -261,10 +269,50 @@ impl Handle {
         self.0.closing.0.close();
     }
 
-    /// Whether this is called on the device's thread, by what is dropped
-    /// there.
+    /// Whether this is called on a thread the device waits for as it closes, by
+    /// what is dropped there.
     pub(crate) fn on_its_thread(&self) -> bool {
+        #[cfg(feature = "personal")]
+        if crate::personal::on_its_thread() {
+            return true;
+        }
         self.0.thread == std::thread::current().id()
+    }
+
+    #[cfg(feature = "personal")]
+    pub(crate) fn personal(&self) -> &crate::personal::Slot {
+        &self.0.personal
+    }
+
+    /// Why what waited for an answer has none.
+    #[cfg(feature = "personal")]
+    pub(crate) fn ended(&self) -> Error {
+        ended(&self.0.closing.1)
+    }
+
+    /// What comes on `answered`: an error once the device closes, or once
+    /// nothing can come.
+    pub(crate) fn answer<T: Send + 'static>(
+        &self,
+        answered: Receiver<Result<T, Error>>,
+    ) -> Pending<T> {
+        let closing = self.0.closing.1.clone();
+        self.until_closed(async move {
+            let unanswered = |_| Err(ended(&closing));
+            answered.recv().await.unwrap_or_else(unanswered)
+        })
+    }
+
+    /// What `waited` gives, or that the device closed meanwhile.
+    pub(crate) fn until_closed<T: Send + 'static>(
+        &self,
+        waited: impl Future<Output = Result<T, Error>> + Send + 'static,
+    ) -> Pending<T> {
+        let closing = self.0.closing.1.clone();
+        Pending::new(or(waited, async move {
+            closed(&closing).await;
+            Err(Error::Closed)
+        }))
     }
 
     /// What `work` gives on the open node, in no agent's line.
@@ -299,18 +347,7 @@ impl Handle {
         let work = Work { run, whole };
         // Refused, its answer's end is dropped with it, as below.
         let _ = self.0.jobs.try_send(Job { line, work });
-        let closing = self.0.closing.1.clone();
-        Pending::new(async move {
-            let answered = async {
-                let unanswered = |_| Err(ended(&closing));
-                answered.recv().await.unwrap_or_else(unanswered)
-            };
-            or(answered, async {
-                closed(&closing).await;
-                Err(Error::Closed)
-            })
-            .await
-        })
+        self.answer(answered)
     }
 
     /// The node, unless it stopped.

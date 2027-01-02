@@ -61,6 +61,9 @@ pub(crate) enum Entry {
 }
 
 pub(crate) struct Open {
+    /// The directory, absolute.
+    #[cfg(feature = "personal")]
+    dir: std::path::PathBuf,
     /// What this opening keeps of each agent.
     agents: Mutex<HashMap<AgentId, Arc<Held>>>,
     node: Node,
@@ -146,7 +149,7 @@ impl Open {
                 "it has its app.key, which is replaced only once lost".into(),
             ));
         }
-        let open = Self::of(node, key::make()?);
+        let open = Self::of(dir, node, key::make()?)?;
         smol::block_on(open.take_roles())?;
         key::keep(dir, &open.key)?;
         Ok(open)
@@ -176,12 +179,15 @@ impl Open {
     fn with(dir: &Path, config: Config) -> Result<Self, Error> {
         let node = node(dir, config)?;
         let key = key::load(dir, node.agents().is_empty())?;
-        Ok(Self::of(node, key))
+        Self::of(dir, node, key)
     }
 
-    fn of(node: Node, key: SigningKey) -> Self {
+    #[cfg_attr(not(feature = "personal"), expect(unused_variables))]
+    fn of(dir: &Path, node: Node, key: SigningKey) -> Result<Self, Error> {
         let target = Target::local(&node);
-        Self {
+        Ok(Self {
+            #[cfg(feature = "personal")]
+            dir: std::path::absolute(dir).map_err(|error| Error::Directory(error.to_string()))?,
             agents: Mutex::default(),
             queries: Client::new(&target, key.clone()),
             node,
@@ -189,7 +195,12 @@ impl Open {
             key,
             files: smol::lock::Mutex::new(()),
             closing: smol::channel::bounded(1),
-        }
+        })
+    }
+
+    #[cfg(feature = "personal")]
+    pub(crate) fn dir(&self) -> &Path {
+        &self.dir
     }
 
     /// The app's key, as its chips know it.
