@@ -29,7 +29,7 @@ use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, WorkflowId};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::schema::{MethodSchema, Schema};
 use vos_node::client::{Client, ClientError, Kept, Target};
-use vos_node::{CallError, Config, Node, Reply, UnitError, Unmoved};
+use vos_node::{CallError, Config, Extensions, Node, Reply, UnitError, Unmoved};
 use vos_wire::defaults::{SESSION_EXPIRY_MS, SESSION_SKEW_MS};
 use vos_wire::ingress::{Rejection, Response, WorkflowStatus};
 
@@ -124,15 +124,19 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Open {
-    pub(crate) fn new(dir: &Path, kernel: &[u8]) -> Result<Self, Error> {
-        Self::with(dir, Config::new(linked(kernel)?))
+    pub(crate) fn new(dir: &Path, kernel: &[u8], extensions: Extensions) -> Result<Self, Error> {
+        Self::with(dir, config(kernel, extensions)?)
     }
 
     /// `dir`, its key gone, opened with a new one, which holds the app's
     /// role in every agent, and alone. The key is kept last: until it is,
     /// the directory has none, and this can be done again.
-    pub(crate) fn rekeyed(dir: &Path, kernel: &[u8]) -> Result<Self, Error> {
-        Self::rekeyed_with(dir, Config::new(linked(kernel)?))
+    pub(crate) fn rekeyed(
+        dir: &Path,
+        kernel: &[u8],
+        extensions: Extensions,
+    ) -> Result<Self, Error> {
+        Self::rekeyed_with(dir, config(kernel, extensions)?)
     }
 
     fn rekeyed_with(dir: &Path, config: Config) -> Result<Self, Error> {
@@ -259,6 +263,7 @@ impl Open {
             unanswered,
             oldest,
             writing: self.node.writing_since().map(|since| since.elapsed()),
+            held_by_extensions: self.node.held_by_extensions(agent),
         }
     }
 
@@ -458,6 +463,44 @@ impl Open {
             self.version(agent).await.map_err(undecided)?;
             pause().await;
         }
+    }
+
+    /// Let `instance` ask extension `name`, or, not `granted`, no more.
+    pub(crate) async fn grant(
+        &self,
+        agent: AgentId,
+        instance: InstanceId,
+        name: String,
+        granted: bool,
+    ) -> Result<(), Error> {
+        let known = self.node.extensions();
+        if granted && !known.contains(&name) {
+            return Err(Error::NoExtension {
+                extension: name,
+                known,
+            });
+        }
+        if self.grants(agent, instance).await?.contains(&name) == granted {
+            return Ok(());
+        }
+        if granted {
+            // One of no chip is refused.
+            self.schema(agent, instance).await?;
+        }
+        let set = self.node.grant(agent, instance, &name, granted).await;
+        // A write that failed may be on disk all the same.
+        set.map_err(|_| Error::Stopped)
+    }
+
+    /// The extensions `instance` may ask.
+    pub(crate) async fn grants(
+        &self,
+        agent: AgentId,
+        instance: InstanceId,
+    ) -> Result<Vec<String>, Error> {
+        self.version(agent).await?;
+        self.read(agent, async || self.node.grants(agent, instance))
+            .await
     }
 
     /// Give `client` the one role of `agent`, or take it.
@@ -682,6 +725,13 @@ impl Open {
             HashMap::new(),
         ))
     }
+}
+
+/// A node of agents that run `kernel`, an ELF, and ask `extensions`.
+fn config(kernel: &[u8], extensions: Extensions) -> Result<Config, Error> {
+    let mut config = Config::new(linked(kernel)?);
+    config.extensions = extensions;
+    Ok(config)
 }
 
 /// Wait before the node is asked again.
@@ -916,13 +966,14 @@ mod tests {
     use std::time::Instant;
 
     use vos_agent_abi::abi::cap;
+    use vos_agent_abi::message::{Answer, Body};
     use vos_node::Hooks;
     use vos_testkit::programs;
-    use vos_wire::batch::Batch;
+    use vos_wire::batch::{Batch, Input};
 
     use super::*;
     use crate::driver::{How, opening};
-    use crate::{Agent, Chip, Device, Pending};
+    use crate::{Agent, Ask, Chip, Device, Pending, Responder};
 
     const HOUR: u64 = 60 * 60 * 1000;
     /// Past what anything a test waits for takes.
@@ -944,6 +995,14 @@ mod tests {
         silent: AtomicBool,
         /// Fails the kernel on the next batch of inputs.
         refusing: AtomicBool,
+        /// Fails the kernel on every batch with an extension's reply, or on
+        /// those alone with one that is no failure.
+        no_replies: AtomicBool,
+        no_answers: AtomicBool,
+        /// The batches so failed.
+        failed: AtomicU64,
+        /// Applies the next work result as no writes.
+        skipping: AtomicBool,
         /// How far the node's clock is ahead, in milliseconds.
         ahead: AtomicU64,
     }
@@ -1014,7 +1073,23 @@ mod tests {
         }
 
         fn fail_refine(&self, _: AgentId, batch: &Batch) -> bool {
-            !batch.inputs.is_empty() && self.refusing.swap(false, Ordering::SeqCst)
+            let replied = |input: &Input| {
+                let Input::Message(message) = input else {
+                    return false;
+                };
+                let Body::Reply { answer, .. } = &message.body else {
+                    return false;
+                };
+                self.no_replies.load(Ordering::SeqCst)
+                    || (self.no_answers.load(Ordering::SeqCst) && matches!(answer, Answer::Done(_)))
+            };
+            let failed = batch.inputs.iter().any(replied);
+            self.failed.fetch_add(u64::from(failed), Ordering::SeqCst);
+            failed || (!batch.inputs.is_empty() && self.refusing.swap(false, Ordering::SeqCst))
+        }
+
+        fn fail_apply(&self, _: AgentId, _: u64, _: &[u8]) -> bool {
+            self.skipping.swap(false, Ordering::SeqCst)
         }
     }
 
@@ -1172,6 +1247,194 @@ mod tests {
         std::thread::sleep(PACE);
         waits_for(&world, held, Duration::from_millis(500));
         smol::block_on(step).unwrap();
+    }
+
+    type Asked = std::sync::mpsc::Receiver<(Ask, Responder)>;
+
+    /// `gate`'s node with an oracle that hands each request to the test.
+    fn with_oracle(gate: &Arc<Gate>) -> (Config, Asked) {
+        let (sender, asked) = std::sync::mpsc::channel();
+        let mut config = gate.config();
+        let hand = move |ask: Ask, responder: Responder| {
+            let _ = sender.send((ask, responder));
+        };
+        config.extensions.add(asker::NAME, hand).unwrap();
+        (config, asked)
+    }
+
+    /// Wait until `done`, or fail.
+    fn until(what: &str, done: impl Fn() -> bool) {
+        let asked = Instant::now();
+        while !done() {
+            assert!(asked.elapsed() < LONG, "timed out: {what}");
+            std::thread::yield_now();
+        }
+    }
+
+    /// A chip that may ask the oracle.
+    fn asking() -> (World, Asked) {
+        let dir = tempfile::tempdir().unwrap();
+        let gate = Arc::new(Gate::default());
+        let (config, asked) = with_oracle(&gate);
+        let device = opened(&dir, config);
+        let agent = device.create().wait().unwrap();
+        let chip = agent.install(&programs::package("asker")).wait().unwrap();
+        chip.grant(asker::NAME).wait().unwrap();
+        let world = World {
+            gate,
+            device,
+            agent,
+            chip,
+            dir,
+        };
+        (world, asked)
+    }
+
+    /// A question under way, for `within` milliseconds.
+    fn consult(world: &World, asked: &Asked, within: u64) -> (crate::Workflow, Responder) {
+        let question = ("why".to_string(), within);
+        let workflow = world.chip.start("consult", &question).wait().unwrap();
+        let (_, responder) = asked.recv_timeout(LONG).expect("a request");
+        (workflow, responder)
+    }
+
+    fn consulted(workflow: &crate::Workflow) -> Result<String, asker::Unanswered> {
+        let ended = workflow.result::<String>().wait_for(LONG);
+        let ended = ended.transpose().expect("in time");
+        ended.map_err(|error| error.refusal().expect("the chip's own"))
+    }
+
+    /// `workflow`'s end once its hour passed on the node's clock.
+    fn overdue(world: &World, workflow: &crate::Workflow) -> Result<String, asker::Unanswered> {
+        world.gate.advance(HOUR);
+        let mut ended = workflow.result::<String>();
+        let asked = Instant::now();
+        loop {
+            assert!(asked.elapsed() < LONG, "timed out: its end");
+            world.step();
+            if let Some(ended) = ended.wait_for(PACE).transpose() {
+                return ended.map_err(|error| error.refusal().expect("the chip's own"));
+            }
+        }
+    }
+
+    /// An answer past its workflow's deadline is dropped, and the next
+    /// request is not given it.
+    #[test]
+    fn an_answer_past_the_deadline_is_dropped() {
+        let (world, asked) = asking();
+        let (workflow, late) = consult(&world, &asked, HOUR);
+        assert_eq!(overdue(&world, &workflow), Err(asker::Unanswered::TimedOut));
+        late.reply(&"because".to_string());
+        let (workflow, responder) = consult(&world, &asked, HOUR);
+        responder.reply(&"then".to_string());
+        assert_eq!(consulted(&workflow), Ok("then".into()));
+        let answers: Vec<(String, String)> = world.chip.query("answers", &()).wait().unwrap();
+        assert_eq!(answers, [("why".to_string(), "then".to_string())]);
+    }
+
+    /// A reply whose batch applied as no writes goes again, the request asked
+    /// once.
+    #[test]
+    fn a_reply_lost_goes_again() {
+        let (world, asked) = asking();
+        let (workflow, responder) = consult(&world, &asked, HOUR);
+        world.gate.skipping.store(true, Ordering::SeqCst);
+        responder.reply(&"because".to_string());
+        assert_eq!(consulted(&workflow), Ok("because".into()));
+        assert!(!world.gate.skipping.load(Ordering::SeqCst), "none was lost");
+        assert!(asked.try_recv().is_err(), "asked again");
+    }
+
+    /// A reply the kernel fails on once goes again as it was.
+    #[test]
+    fn a_reply_the_kernel_fails_on_once_goes_again() {
+        let (world, asked) = asking();
+        let (workflow, responder) = consult(&world, &asked, HOUR);
+        world.gate.refusing.store(true, Ordering::SeqCst);
+        responder.reply(&"because".to_string());
+        assert_eq!(consulted(&workflow), Ok("because".into()));
+        assert!(!world.gate.refusing.load(Ordering::SeqCst), "none failed");
+    }
+
+    /// A reply the kernel fails on again fails its request, and one it fails
+    /// on even so leaves its workflow to its deadline: no reply holds the
+    /// agent up.
+    #[test]
+    fn a_reply_the_kernel_fails_on_ends_its_request() {
+        let (world, asked) = asking();
+        world.gate.no_answers.store(true, Ordering::SeqCst);
+        let (workflow, responder) = consult(&world, &asked, HOUR);
+        responder.reply(&"because".to_string());
+        let trapped = asker::Unanswered::Refused(Failure::Trapped as u8);
+        assert_eq!(consulted(&workflow), Err(trapped));
+        world.gate.no_replies.store(true, Ordering::SeqCst);
+        let (workflow, responder) = consult(&world, &asked, HOUR);
+        world.gate.failed.store(0, Ordering::SeqCst);
+        responder.reply(&"because".to_string());
+        // Its answer twice, then the failure in its place.
+        until("the reply given up", || {
+            world.gate.failed.load(Ordering::SeqCst) == 3
+        });
+        // Given up: calls go on meanwhile.
+        assert_eq!(world.chip.call::<_, u64>("note", &()).wait(), Ok(1));
+        assert_eq!(overdue(&world, &workflow), Err(asker::Unanswered::TimedOut));
+        assert_eq!(world.gate.failed.load(Ordering::SeqCst), 3);
+        world.gate.no_answers.store(false, Ordering::SeqCst);
+        world.gate.no_replies.store(false, Ordering::SeqCst);
+        let (workflow, responder) = consult(&world, &asked, HOUR);
+        responder.reply(&"because".to_string());
+        assert_eq!(consulted(&workflow), Ok("because".into()));
+    }
+
+    /// A node that ended once a reply applied, its request not acknowledged,
+    /// does not ask it again.
+    #[test]
+    fn a_request_whose_reply_applied_is_settled() {
+        let (world, asked) = asking();
+        let (workflow, responder) = consult(&world, &asked, HOUR);
+        world.gate.silent.store(true, Ordering::SeqCst);
+        responder.reply(&"because".to_string());
+        until("the reply applied", || {
+            !world.gate.silent.load(Ordering::SeqCst)
+        });
+        let World {
+            gate,
+            device,
+            agent,
+            dir,
+            ..
+        } = world;
+        device.close().wait().unwrap();
+        let (config, asked) = with_oracle(&gate);
+        let device = opened(&dir, config);
+        let agent = device.agent(agent.id()).wait().unwrap().unwrap();
+        let workflow = agent.workflow(workflow.id());
+        assert_eq!(consulted(&workflow), Ok("because".into()));
+        let chip = &agent.chips().wait().unwrap()[0];
+        let answers: Vec<(String, String)> = chip.query("answers", &()).wait().unwrap();
+        assert_eq!(answers.len(), 1);
+        assert_eq!(chip.call::<_, u64>("note", &()).wait(), Ok(1));
+        assert!(asked.try_recv().is_err(), "asked again");
+    }
+
+    /// A request whose deadline passed while the device was closed is not
+    /// asked again.
+    #[test]
+    fn a_request_past_its_deadline_is_not_asked() {
+        let (world, asked) = asking();
+        let (workflow, _held) = consult(&world, &asked, HOUR);
+        let (gate, agent, dir) = (world.gate, world.agent.id(), world.dir);
+        world.device.close().wait().unwrap();
+        gate.advance(HOUR);
+        let (config, asked) = with_oracle(&gate);
+        let device = opened(&dir, config);
+        let agent = device.agent(agent).wait().unwrap().unwrap();
+        let workflow = agent.workflow(workflow.id());
+        assert_eq!(consulted(&workflow), Err(asker::Unanswered::TimedOut));
+        let chip = &agent.chips().wait().unwrap()[0];
+        assert_eq!(chip.call::<_, u64>("note", &()).wait(), Ok(1));
+        assert!(asked.try_recv().is_err(), "asked past its deadline");
     }
 
     /// Calls, installs and upgrades made without waiting run one after the

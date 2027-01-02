@@ -255,7 +255,8 @@ pub enum Refusal {
     WrongStream = 7,
     /// A creation-time placement from a node other than its creator, or
     /// for an agent outside the creator's range; or a later placement from
-    /// a node it does not name, nor the configuration it supersedes.
+    /// a node it does not name, nor the configuration it supersedes; or a
+    /// record of the id no agent gets.
     NotTheCreator = 8,
     /// A Raft message for an agent with no group here, or whose inbox was
     /// full: Raft sends it again.
@@ -408,6 +409,9 @@ pub fn check(
         // the placement, or of the configuration it supersedes: a leader
         // removing itself.
         PeerMessage::Directory { record, .. } if record.space != *ours => Err(Refusal::OtherSpace),
+        PeerMessage::Directory { record, .. } if record.agent == crate::store::NODE_AGENT => {
+            Err(Refusal::NotTheCreator)
+        }
         PeerMessage::Directory { record, placement } => {
             let creator = record.agent.creator();
             let from_creator = record.creator == from && creator == from;

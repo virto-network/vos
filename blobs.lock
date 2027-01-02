@@ -14,6 +14,7 @@ f0a222717bc62bbceba8d70ade9471ac715eb3831547ffbeb631fed4b0bdf841  agent/system-c
 d5cd94b3c52e2cb9f90c73b73971c363fcd13ecbf1cf8e8e6aecdc69b2ed27c4  proof/wrap-verifier/wasm/blob/target/wasm32-unknown-unknown/release/vos_pvm_wrap_verifier_wasm.wasm
 5c80ece647e946749018720cae8e4e0cb025f704f232c04132254cf5e2980df1  agent/test-chips/target/riscv64em-vos/release/accounts.elf
 315d6f7c2f8086882f041fc6e9c1d9a79333b9a90fa923ecb7429437b3aa8a40  agent/test-chips/target/riscv64em-vos/release/ample.elf
+8fdf260f7f96d13228b4a19b18dd0545192a815f26d591d60659bc0e6a3b2d79  agent/test-chips/target/riscv64em-vos/release/asker.elf
 33c92125538a216e8d6aa7f3bdfb65c0bb30b6d6580c512bede80f9a72dfc605  agent/test-chips/target/riscv64em-vos/release/balance.elf
 10469d85d1ba8f863bc992b9518d3c72c7727f17a35b399b5a643cc609b72a82  agent/test-chips/target/riscv64em-vos/release/big.elf
 57941cae9fa9b36e550149aedd89dcb4cfb1c0fb3d6e2756aa4b3450cf33d016  agent/test-chips/target/riscv64em-vos/release/bounds.elf

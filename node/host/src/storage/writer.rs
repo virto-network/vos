@@ -492,6 +492,12 @@ impl Staged {
                 instance,
                 elves,
             } => batch.undescribe(*agent, *instance, elves),
+            Change::Grant {
+                agent,
+                instance,
+                name,
+                granted,
+            } => batch.grant(*agent, *instance, name, *granted),
         }
     }
 }

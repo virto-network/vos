@@ -16,6 +16,7 @@ mod batch;
 mod close;
 mod cut;
 mod execute;
+mod host;
 mod outbox;
 mod proven;
 mod serve;
@@ -138,6 +139,10 @@ struct Leader {
     unsent: BTreeSet<(AgentId, &'static str)>,
     /// What this leadership sent each target.
     windows: HashMap<AgentId, Window>,
+    /// The last of its requests to the host this leadership saw to.
+    attended: u64,
+    /// Seeing to them failed: it is tried again.
+    unattended: bool,
     /// The message that last failed alone, by its sender and sequence:
     /// failing alone again, it is asserted failed.
     failing: Option<(AgentId, u64)>,
@@ -165,8 +170,8 @@ enum Taken {
     Sweep,
     /// A `Cut` marker due: an empty result, unrefined.
     Marker,
-    /// Reads proved at their cuts, reports or closes due: a batch with no
-    /// inputs, which makes them.
+    /// Reads proved at their cuts, reports, closes or extensions' answers
+    /// due: a batch with no inputs, which makes them.
     Serve,
     /// No input: the windows due go again.
     Rounds,
@@ -223,6 +228,8 @@ impl Leader {
             undecodable: BTreeSet::new(),
             unsent: BTreeSet::new(),
             windows: HashMap::new(),
+            attended: 0,
+            unattended: false,
             failing: None,
             max_inputs: inner.settings.max_inputs,
             backoff: Backoff::default(),
@@ -329,6 +336,10 @@ impl Leader {
     async fn take(&mut self) -> Option<Taken> {
         let mut waited = false;
         loop {
+            // An extension answered, has room again, or took too long.
+            if self.host_calls() {
+                self.attend_host();
+            }
             let built = self.shared.state().cuts_built;
             let (told, queued, untold, behind) = {
                 let mut queue = lock(&self.agent.queue);
@@ -421,16 +432,27 @@ impl Leader {
                 smol::future::yield_now().await;
                 return Some(Taken::Marker);
             }
-            // A read proved at its cut, a report or a close; a check that
-            // failed to read is made again after a while.
-            let duties = [self.serve_due(), self.duties_due(), self.proofs_due()];
+            // A read proved at its cut, a report or a close, or an
+            // extension's answer; a check that failed to read is made again
+            // after a while.
+            if self.unattended {
+                self.attend_host();
+            }
+            let duties = [
+                self.serve_due(),
+                self.duties_due(),
+                self.proofs_due(),
+                self.replies_due(),
+            ];
             if duties.iter().any(|due| matches!(due, Ok(true))) {
                 smol::future::yield_now().await;
                 return Some(Taken::Serve);
             }
-            let unread = duties.iter().any(Result::is_err).then_some(DUTY_RECHECK);
+            let unread = duties.iter().any(Result::is_err) || self.unattended;
+            let unread = unread.then_some(DUTY_RECHECK);
             // A waiting anchor to offer again.
             let anchor = self.anchor_wait();
+            let host = self.host_wait();
             if anchor == Some(Duration::ZERO) {
                 smol::future::yield_now().await;
                 return Some(Taken::Anchor);
@@ -460,7 +482,11 @@ impl Leader {
                 Woke::Round
             };
             let recheck = async {
-                match [sweep, cut, anchor, unread].into_iter().flatten().min() {
+                match [sweep, cut, anchor, unread, host]
+                    .into_iter()
+                    .flatten()
+                    .min()
+                {
                     Some(wait) => smol::Timer::after(wait).await,
                     None => std::future::pending().await,
                 };

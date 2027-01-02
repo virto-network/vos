@@ -370,6 +370,40 @@ a version it has seen (read-your-writes through followers); at most
   either of the sender's, when it does not decode, is rebuilt from the other
   and the outbox; a reply is a sequenced message on the reverse pair.
   Effects are never duplicated or reordered within a pair.
+- **To its host** an agent sends requests as to another agent, whose id,
+  `AgentId::HOST`, no agent gets; on JAM no new service does, as their indices
+  stay below 2^32 − 2^8 (Gray Paper 0.8.0, the `new` call). The kernel knows no difference. The instance
+  is an extension: native code whoever runs the node gave it
+  (`node/host/src/extensions.rs`), its instance id derived from its name.
+  - The leader reads the request in the outbox, its chip in the workflow's
+    record, and asks the extension if this node granted it to that chip, else
+    answers `Forbidden`, whether or not it has the extension; `Unknown` is for
+    one granted that the node does not have. The answer comes
+    back as a message from the host, at the pair's next sequence; no replay
+    asks again. The log names that message, as it does any other, without its
+    bytes. Those are in the log and the state only as the chip leaves them:
+    what it writes or returns, the arguments of a call it proves, and the
+    workflow's pages at its next pause, which hold what it dropped too. An
+    answer dropped in the workflow's last step is in neither.
+  - A request is acknowledged once the applied state awaits it no more: its
+    reply applied, or its deadline passed. Until then a new leader or a
+    restart asks it again, so an extension is asked at least once and its
+    workflow resumes once. Replies come in any order; acknowledgements, being
+    cumulative, wait for the oldest request.
+  - Extensions hold at most 16 requests of an agent and 64 of a node; the rest
+    wait in the outbox. One an extension does not answer in its time, 10
+    minutes unless it was registered with another, held or waiting, the host
+    answers as timed out: so the outbox drains, whatever an extension does.
+  - A replicated agent takes the answer on its leader's word: its node asserts
+    it, and the grants and extensions are that node's.
+  - A grant is of the program at its instance: each node, as it applies an
+    install, takes back the instance's grants in the same batch of its store,
+    the same program's too, so none holds of a program put there later. A
+    device kernel's retirement (`Retire`) writes the same record and takes
+    them back too. A replica that catches up by a snapshot, which does not
+    tell what was installed meanwhile, drops the grants of every chip of the
+    agent's there.
+  - A message to the host that awaits nothing is acknowledged and dropped.
 
 ### 8.5 Time, randomness and gas
 
@@ -612,8 +646,8 @@ runs in alone. One with more replicas, or whose replicas are changing, and
 the space's representative are refused.
 
 - **A deletion** stops the group, then one synced batch removes the
-  agent's record, placement, log, pins, prover's jobs and chips'
-  descriptions and writes its `Gone` row: the last term it reached, its
+  agent's record, placement, log, pins, prover's jobs, chips'
+  descriptions and grants (§8.4) and writes its `Gone` row: the last term it reached, its
   identity, and whether it exchanged messages, taken as so under another
   agent program than the node's. Its state's rows, which nothing reads from
   then on, go after it, 4,096 a write, and a start finishes what a crash cut
@@ -645,7 +679,10 @@ the space's representative are refused.
   never made.
 - **An agent that exchanged messages with another** is not exported, nor,
   once deleted, imported from a file of before them: the other's count of
-  them would not match a copy from another time.
+  them would not match a copy from another time. Its host is not another
+  agent: a request under way in the file is asked where it is imported.
+- **Grants are the node's**, not the agent's: no file carries them, and an
+  imported agent's chips have none.
 - **What a file carries:**
   - the state of every chip, and the programs of its chips and of the
     workflows that started under an earlier one;

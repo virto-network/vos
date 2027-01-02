@@ -54,6 +54,13 @@ pub enum Error {
         /// The names the chip has.
         known: Vec<String>,
     },
+    /// The device was not opened with an extension of that name.
+    NoExtension {
+        /// The name asked for.
+        extension: String,
+        /// The names the device was opened with.
+        known: Vec<String>,
+    },
     /// The method is of this kind, which is not run so: a command is called,
     /// a query called or queried, and a workflow started; an app runs no
     /// attestable method and no merge handler.
@@ -129,6 +136,14 @@ impl fmt::Display for Error {
                 f,
                 "the chip has no method `{method}`; it has {}",
                 known.join(", ")
+            ),
+            Error::NoExtension { extension, known } => write!(
+                f,
+                "the device was opened with no extension `{extension}`; it has {}",
+                match known.is_empty() {
+                    true => "none".to_string(),
+                    false => known.join(", "),
+                }
             ),
             Error::AnotherKind(method, Kind::Workflow) => {
                 write!(f, "`{method}` is a workflow: start it")

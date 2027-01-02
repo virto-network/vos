@@ -2,7 +2,8 @@
 //! replies go.
 
 use std::collections::{BTreeSet, HashSet, VecDeque};
-use std::sync::Mutex;
+use std::sync::atomic::AtomicUsize;
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use vos_agent_abi::ids::AgentId;
@@ -11,6 +12,7 @@ use vos_wire::batch::{Admin, CredentialedInput, Input, Message, Request};
 use vos_wire::peer::NodeNumber;
 
 use super::{CallError, Inner, Reply};
+use crate::extensions::Requests;
 use crate::lock;
 use crate::store::BlobRef;
 
@@ -58,7 +60,7 @@ pub(crate) enum Pending {
     /// state for each batch, never queued: a report of its root at a cut,
     /// the representative's close of a window, or a read at a window's cut
     /// served ([`Input::Resume`]: the encoded rows and proofs, or `None`
-    /// unserved).
+    /// unserved), or the host's reply to a request.
     Duty(Input),
 }
 
@@ -87,7 +89,9 @@ impl Pending {
         match self {
             Pending::Request { request, .. } => request.arguments.len(),
             Pending::Credentialed { call, .. } => call.arguments.len() + call.claim.len(),
-            Pending::Message(message) => message.body.payload_len(),
+            Pending::Message(message) | Pending::Duty(Input::Message(message)) => {
+                message.body.payload_len()
+            }
             Pending::Duty(Input::Resume { served, .. }) => served.as_ref().map_or(0, Vec::len),
             // Its batch carries no body.
             Pending::Failed(_)
@@ -111,6 +115,16 @@ impl Pending {
     /// agent's own windows, and the batch takes one per target.
     pub(crate) fn agents_sent(&self) -> bool {
         matches!(self, Pending::Message(_) | Pending::Failed(_))
+    }
+
+    /// Whether it is in the host's name: a message of the host's, or its
+    /// acknowledgement.
+    fn of_the_host(&self) -> bool {
+        match self {
+            Pending::Message(message) | Pending::Failed(message) => message.from == AgentId::HOST,
+            Pending::Ack { to, .. } => *to == AgentId::HOST,
+            _ => false,
+        }
     }
 
     /// Answer the input's caller, when it has one.
@@ -270,15 +284,23 @@ impl Dropped {
 
 pub(crate) struct Agent {
     pub(crate) queue: Mutex<Queue>,
+    /// Its requests to the host. They go with the agent's run here, whichever
+    /// terms this replica leads: an answer that comes later finds nothing.
+    pub(crate) requests: Mutex<Requests>,
+    /// Those extensions hold, read with nothing to wait for.
+    pub(crate) held_by_extensions: Arc<AtomicUsize>,
     wake: smol::channel::Sender<()>,
     pub(crate) woken: smol::channel::Receiver<()>,
 }
 
 impl Agent {
-    pub(super) fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let (wake, woken) = smol::channel::bounded(1);
+        let requests = Requests::default();
         Self {
             queue: Mutex::new(Queue::default()),
+            held_by_extensions: requests.count(),
+            requests: Mutex::new(requests),
             wake,
             woken,
         }
@@ -328,8 +350,24 @@ impl Agent {
 
 impl Inner {
     /// Queue `pending` for agent `id`, whose leader loop this node must
-    /// run. Checked under the queue's lock, from any thread.
+    /// run. Checked under the queue's lock, from any thread. Nothing in the
+    /// host's name is taken: the leader makes the host's replies, and
+    /// acknowledges by [`Inner::push_host_ack`].
     pub(crate) fn push(&self, id: AgentId, pending: Pending) -> Result<(), CallError> {
+        if pending.of_the_host() {
+            return Err(CallError::Failed("it is in the host's name".into()));
+        }
+        self.enqueue(id, pending)
+    }
+
+    /// Queue the host's acknowledgement of agent `id`'s requests through
+    /// `sequence`, which its own leader settled.
+    pub(crate) fn push_host_ack(&self, id: AgentId, sequence: u64) -> Result<(), CallError> {
+        let to = AgentId::HOST;
+        self.enqueue(id, Pending::Ack { to, sequence })
+    }
+
+    fn enqueue(&self, id: AgentId, pending: Pending) -> Result<(), CallError> {
         let run = self.present(id)?;
         let mut queue = lock(&run.agent.queue);
         if queue.stopped || run.shared.state().stopped {

@@ -232,6 +232,52 @@ let (method, arguments) = (counter::msg::Add::ID, counter::msg::Add { by: 2 }.en
   no place for a guarded method: a chip proves nothing, so its call of one
   is always `Forbidden`.
 
+## Asking the host
+
+An app that runs agents on a device may give their chips extensions: native
+code, such as a local model ([`vos-embed`](../../node/embed/README.md#extensions)).
+A workflow asks one as it asks another agent's chip. The agent is
+`AgentId::HOST`, the chip an extension by its name, its methods a trait's:
+
+```rust
+#[messages(module = "model")]
+pub trait Model {
+    /// What follows `prompt`.
+    #[msg]
+    async fn complete(&mut self, prompt: String) -> Result<String, ModelError>;
+}
+
+const MODEL: Ref<Model> = Ref::extension("model");
+
+/// In the chip's `#[messages]` block.
+#[workflow]
+pub async fn draft(ctx: &mut Workflow<Self>, prompt: String) -> Result<String, DraftError> {
+    let text = ctx
+        .request(AgentId::HOST, MODEL, model::Complete { prompt })
+        .within(Duration::from_secs(300))
+        .await?;
+    ctx.update(|state| state.draft.set(&text));
+    Ok(text)
+}
+```
+
+- **The trait is the whole interface.** In a crate both sides depend on, the
+  extension decodes `model::Complete` and encodes the reply with it, by the id
+  `model::Complete::ID`.
+- **The person grants a chip each extension it asks.** Without it the request
+  is `RequestError::Refused(Failure::Forbidden)` (`vos_chip::Failure`); with
+  it, where the app no longer gives that extension, `Failure::Unknown`. So a
+  chip handles both. An upgrade of the chip takes its grants back, and a
+  workflow still running then is refused from its next request on.
+- **Set a deadline that fits:** `within`, or the agent's default passes first.
+  The app sets a limit of its own for each extension, 10 minutes by default,
+  past which the request is `RequestError::TimedOut` too.
+- **It may be asked twice** for one request, after a restart. The workflow gets
+  one answer.
+- **Use `request` alone.** An extension runs no workflow: a `start` reaches it
+  as a request for a method it does not have, and no answer it gives starts
+  one. `result` fails with `Failure::Unknown`, and `send` is dropped.
+
 ## Its tests
 
 `vos_chip::testing::Agent` runs a chip's handlers in memory, under plain

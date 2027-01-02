@@ -108,6 +108,8 @@ pub(crate) struct Inner {
     pub(crate) machines: Machines,
     pub(crate) program_hash: ProgramHash,
     pub(crate) settings: Settings,
+    /// What this node's agents ask of the host they run on.
+    pub(crate) host: crate::extensions::Host,
     pub(crate) hooks: Arc<dyn Hooks>,
     pub(crate) clock: Arc<dyn Fn() -> u64 + Send + Sync>,
     /// What makes every idle leader look again at what it has due: its
@@ -794,6 +796,84 @@ mod tests {
             inner.dropped(agent, 1);
             assert_eq!(importing.join().unwrap().unwrap(), agent);
         });
+    }
+
+    /// Nothing another node sends is the host's, though the node knows an
+    /// agent at its id there, and replicates the agent it is for: no reply to
+    /// a request, and no acknowledgement. Nor is anything queued here in its
+    /// name.
+    #[test]
+    fn no_node_speaks_for_the_host() {
+        use super::{CallError, Pending};
+        use crate::peer::Refusal;
+        use vos_agent_abi::ids::{AgentId, WorkflowId};
+        use vos_agent_abi::message::{Answer, Await, Body};
+        use vos_wire::peer::{CreationRecord, Placement};
+        let dir = tempfile::tempdir().unwrap();
+        let node = Node::open(dir.path(), Config::new(agent_program())).unwrap();
+        let agent = node.create_agent().unwrap();
+        let (inner, number) = (&node.inner, node.inner.number);
+        let peer = number + 1;
+        let known = inner.directory.get(agent).unwrap();
+        let record = CreationRecord {
+            agent: AgentId::HOST,
+            replicas: vec![peer],
+            creator: peer,
+            ..known.record.clone()
+        };
+        let placement = Placement::created(&record);
+        inner.learn(record, placement);
+        assert!(inner.admit(AgentId::HOST, peer), "a replica of the sender");
+        assert!(inner.admit(agent, number), "a replica of the agent");
+        let awaiting = Await {
+            workflow: WorkflowId(1),
+            counter: 1,
+        };
+        let message = vos_wire::batch::Message {
+            from: AgentId::HOST,
+            sequence: 1,
+            body: Body::Reply {
+                awaiting,
+                answer: Answer::Done(Vec::new()),
+            },
+        };
+        // Direct, and relayed by a replica.
+        for (from, relayed) in [(peer, false), (number, true)] {
+            let refused = inner.drops.get(Refusal::NotAReplica);
+            inner.on_deliver(from, agent, message.clone(), relayed);
+            inner.on_acknowledge(from, agent, AgentId::HOST, 1, relayed);
+            assert_eq!(inner.drops.get(Refusal::NotAReplica), refused + 2);
+        }
+
+        let ack = Pending::Ack {
+            to: AgentId::HOST,
+            sequence: 1,
+        };
+        let failed = Pending::Failed(message.clone());
+        for pending in [Pending::Message(message.clone()), failed, ack] {
+            let queued = inner.push(agent, pending);
+            assert!(matches!(queued, Err(CallError::Failed(_))), "{queued:?}");
+        }
+        assert!(node.deliver(agent, message).is_err());
+    }
+
+    /// Nothing is granted where no chip is, so none waits there for a chip
+    /// installed later.
+    #[test]
+    fn a_grant_is_a_chips() {
+        use vos_agent_abi::ids::InstanceId;
+        let dir = tempfile::tempdir().unwrap();
+        let node = Node::open(dir.path(), Config::new(agent_program())).unwrap();
+        let agent = node.create_agent().unwrap();
+        let nobody = InstanceId(4);
+        let granted = smol::block_on(node.grant(agent, nobody, "oracle", true));
+        assert!(
+            matches!(granted, Err(super::CallError::Failed(_))),
+            "{granted:?}"
+        );
+        assert_eq!(node.grants(agent, nobody), Ok(vec![]));
+        let revoked = smol::block_on(node.grant(agent, nobody, "oracle", false));
+        assert_eq!(revoked, Ok(()));
     }
 
     /// An agent with a record is kept, whatever row says it is gone: a build

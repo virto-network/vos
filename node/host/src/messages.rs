@@ -65,8 +65,13 @@ impl Inner {
     /// once. A direct hop must come from a replica of `origin`, the agent
     /// at its other end, and a relayed one from a replica of `agent`;
     /// anything else, or anything a node cannot place, is dropped and
-    /// counted: `Nowhere`.
+    /// counted: `Nowhere`. So is one of the host's, which each node makes
+    /// for the agents it leads and sends none.
     fn hop(&self, from: NodeNumber, agent: AgentId, origin: AgentId, relayed: bool) -> Route {
+        if origin == AgentId::HOST {
+            self.drops.count(Refusal::NotAReplica);
+            return Route::Nowhere;
+        }
         if !self.admit(if relayed { agent } else { origin }, from) {
             return Route::Nowhere;
         }

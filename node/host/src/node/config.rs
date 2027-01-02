@@ -71,6 +71,9 @@ pub struct Config {
     /// Accumulate's gas for the agents this node creates: their creation
     /// records carry it to every replica.
     pub accumulate_gas: u64,
+    /// The native code the chips here may ask, each once granted it
+    /// ([`Node::grant`](crate::Node::grant)): none by default.
+    pub extensions: crate::Extensions,
     /// Where a test breaks the node as a crash or a bug would.
     pub hooks: Arc<dyn Hooks>,
     /// The faults a test injects, read from a control file.
@@ -251,6 +254,7 @@ impl Config {
             linger: Duration::from_millis(2),
             refine_gas: defaults::REFINE_GAS,
             accumulate_gas: defaults::REFINE_GAS,
+            extensions: crate::Extensions::new(),
             hooks: Arc::new(crate::NoHooks),
             #[cfg(feature = "faults")]
             faults: None,

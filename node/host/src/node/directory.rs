@@ -285,6 +285,8 @@ impl Inner {
     /// snapshot was staged in), the programs it named are unpinned, and
     /// every stale epoch is dropped.
     async fn write_retirement(&self, agent: AgentId) {
+        // Held, so nothing is written beside it of an agent leaving.
+        let placing = self.placing.lock().await;
         let Retiring {
             programs,
             hard,
@@ -311,6 +313,7 @@ impl Inner {
             tracing::error!(agent = agent.0, "an agent did not retire: {error}");
             return;
         }
+        drop(placing);
         group::drop_stale_epochs(self, agent).await;
     }
 

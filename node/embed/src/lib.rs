@@ -20,13 +20,13 @@ use smol::channel::Receiver;
 pub use error::Error;
 pub use pending::Pending;
 pub use status::Status;
-pub use vos_agent_abi::abi::{Failure, Kind};
+pub use vos_agent_abi::abi::{Failure, Kind, cap};
 pub use vos_agent_abi::describe::{self, Description};
 pub use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, WorkflowId};
 pub use vos_agent_abi::scale::{self, Decode, Encode};
 pub use vos_agent_abi::schema::{Admission, CredentialGuard, MethodSchema, Schema};
+pub use vos_node::{Ask, Extension, Extensions, Responder, Unregistered};
 
-use vos_agent_abi::abi::cap;
 use vos_agent_abi::result::Outcome;
 
 use driver::{Handle, How, Of};
@@ -60,8 +60,20 @@ impl Device {
     /// back what the directory's last writes left, which may take a while. If
     /// its handle is dropped, the device closes once it is open.
     pub fn open(dir: impl AsRef<Path>, kernel: &[u8]) -> Pending<Self> {
+        Self::open_with(dir, kernel, Extensions::new())
+    }
+
+    /// [`Device::open`] with `extensions`, which its chips may ask, each once
+    /// granted it ([`Chip::grant`]), for as long as the device is open. A
+    /// request under way when the directory was last closed is asked again at
+    /// once, and fails if its extension is not among them.
+    pub fn open_with(
+        dir: impl AsRef<Path>,
+        kernel: &[u8],
+        extensions: Extensions,
+    ) -> Pending<Self> {
         let (dir, kernel) = (dir.as_ref().to_path_buf(), kernel.to_vec());
-        driver::opening(move || Open::new(&dir, &kernel))
+        driver::opening(move || Open::new(&dir, &kernel, extensions))
     }
 
     /// Open the directory `dir`, which this crate made and whose `app.key` is
@@ -81,8 +93,18 @@ impl Device {
     /// fails, and the device closes: open the directory with [`Device::open`],
     /// and only after [`Error::KeyLost`] do this again.
     pub fn replace_lost_key(dir: impl AsRef<Path>, kernel: &[u8]) -> Pending<Self> {
+        Self::replace_lost_key_with(dir, kernel, Extensions::new())
+    }
+
+    /// [`Device::replace_lost_key`], the device opened with `extensions` as
+    /// [`Device::open_with`] does. Every chip keeps its grants.
+    pub fn replace_lost_key_with(
+        dir: impl AsRef<Path>,
+        kernel: &[u8],
+        extensions: Extensions,
+    ) -> Pending<Self> {
         let (dir, kernel) = (dir.as_ref().to_path_buf(), kernel.to_vec());
-        driver::opening(move || Open::rekeyed(&dir, &kernel))
+        driver::opening(move || Open::rekeyed(&dir, &kernel, extensions))
     }
 
     /// Close the device: every operation under way ends with
@@ -175,8 +197,8 @@ impl Drop for Device {
 /// An agent of a [`Device`]: chips installed together, which share no
 /// state with another agent's. A cheap handle; a clone is the same agent.
 ///
-/// Its calls, starts, installs, upgrades and deletion run one at a time, in
-/// the order their methods were called. Everything else runs beside them, on
+/// Its calls, starts, installs, upgrades, grants and deletion run one at a
+/// time, in the order their methods were called. Everything else runs beside them, on
 /// state that holds every one that had ended by then.
 #[derive(Clone)]
 pub struct Agent(Of);
@@ -216,7 +238,8 @@ impl Agent {
     /// workflows that sleep, with every call answered before in it. It goes on
     /// meanwhile, and the file is as it was at one moment. An agent that has
     /// exchanged messages with another does not leave alone
-    /// ([`Error::File`]). A deletion does not wait for it: delete the agent
+    /// ([`Error::File`]). Its chips' grants are not in the file. A deletion
+    /// does not wait for it: delete the agent
     /// once this ended.
     ///
     /// The device closes once `file` is written, so a write must not wait for
@@ -298,9 +321,42 @@ impl Chip {
     /// Put another build of the chip, the ELF `package`, in its place: its
     /// state stays, for the new program to read. Every handle of the chip,
     /// whichever made the upgrade, runs the new build once this ends. Any
-    /// chip's ELF is taken, and another chip's would misread the state.
+    /// chip's ELF is taken, and another chip's would misread the state. The
+    /// chip loses its grants, whatever build it is, in the write that puts it
+    /// there: [`Chip::grant`] them again to have it ask.
     pub fn upgrade(&self, package: &[u8]) -> Pending<()> {
         self.agent.put(Some(self.id), package).then(|_| Ok(()))
+    }
+
+    /// Let the chip ask the extension called `extension`, one the device was
+    /// opened with ([`Error::NoExtension`]), until it is revoked or the chip
+    /// upgraded: on this device alone, across openings. What the chip knows,
+    /// the extension may then be told, and take wherever it reaches. A workflow
+    /// whose request it refused before does not ask again by itself.
+    pub fn grant(&self, extension: &str) -> Pending<()> {
+        self.set_grant(extension, true)
+    }
+
+    /// Let the chip ask `extension` no more, granted or not: its next request
+    /// is refused, and one under way is still answered.
+    pub fn revoke(&self, extension: &str) -> Pending<()> {
+        self.set_grant(extension, false)
+    }
+
+    fn set_grant(&self, extension: &str, granted: bool) -> Pending<()> {
+        let (agent, id, extension) = (self.agent.id(), self.id, extension.to_string());
+        self.agent.0.ask(How::InLine, async move |open, _| {
+            open.grant(agent, id, extension, granted).await
+        })
+    }
+
+    /// The names of the extensions the chip may ask, in order. One the device
+    /// was not opened with this time stays among them.
+    pub fn grants(&self) -> Pending<Vec<String>> {
+        let (agent, id) = (self.agent.id(), self.id);
+        self.agent.0.ask(How::Beside, async move |open, _| {
+            open.grants(agent, id).await
+        })
     }
 
     /// Its methods: their names, their kinds and the roles they ask.

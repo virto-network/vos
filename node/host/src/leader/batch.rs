@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use vos_agent_abi::ids::AgentId;
 use vos_agent_abi::keys;
-use vos_wire::batch::Batch;
+use vos_wire::batch::{Batch, Input};
 
 use super::close::Closes;
 use super::execute::{Flight, Launched};
@@ -22,20 +22,29 @@ use crate::{Backoff, lock, raise, random};
 const CLOCK_BOUND: u64 = 10_000;
 
 impl Leader {
-    /// The duties due on `snapshot`, in a batch's order: the reads served,
-    /// the reports, the proofs to record and the closes; none when a test's
-    /// hook stopped the leader before a close.
-    fn duties(&mut self, snapshot: &Snapshot) -> Result<Option<Vec<Pending>>, Fault> {
+    /// The duties due on `snapshot`, in a batch's order, beside its inputs
+    /// `pending`: the reads served, the host's replies, the reports, the
+    /// proofs to record and the closes; none when a test's hook stopped the
+    /// leader before a close.
+    fn duties(
+        &mut self,
+        snapshot: &Snapshot,
+        pending: &[Pending],
+    ) -> Result<Option<Vec<Pending>>, Fault> {
         let mut duties = self.resumes(snapshot)?;
+        let replied = duties.len();
         duties.extend(self.reports(snapshot)?);
         duties.extend(self.proofs(snapshot)?);
-        Ok(match self.closes(snapshot)? {
-            Closes::Due(closes) => {
-                duties.extend(closes);
-                Some(duties)
-            }
-            Closes::Stopped => None,
-        })
+        let Closes::Due(closes) = self.closes(snapshot)? else {
+            return Ok(None);
+        };
+        duties.extend(closes);
+        // Last, as they take the room the others leave.
+        let most = self.replies_most(pending.len() + duties.len());
+        let bytes = pending.iter().map(Pending::bytes).sum();
+        let replies = self.replies(snapshot, most, bytes)?;
+        duties.splice(replied..replied, replies);
+        Ok(Some(duties))
     }
 
     /// Prepare one batch on the state the batches in flight leave, and
@@ -110,7 +119,7 @@ impl Leader {
                 }
             }
         }
-        match self.duties(&snapshot) {
+        match self.duties(&snapshot, &pending) {
             // Duties are made on the applied state, as their rows apply
             // apart from the agent's writes: those in flight land first,
             // and the batch is made again.
@@ -494,6 +503,10 @@ impl Leader {
             return;
         }
         let input = pending.pop().expect("one input");
+        if let Pending::Duty(Input::Message(message)) = &input {
+            self.reply_failed(message, &failed);
+            return;
+        }
         if let Pending::Message(message) = input {
             let named = (message.from, message.sequence);
             let again = if self.failing == Some(named) {

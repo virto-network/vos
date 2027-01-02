@@ -19,6 +19,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "asker"
+version = "0.1.0"
+dependencies = [
+ "vos-chip",
+]
+
+[[package]]
 name = "balance"
 version = "0.1.0"
 dependencies = [

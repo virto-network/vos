@@ -170,6 +170,13 @@ pub enum Change {
         instance: InstanceId,
         elves: Vec<[u8; 32]>,
     },
+    /// Whether `instance` may ask the extension called `name`, on this node.
+    Grant {
+        agent: AgentId,
+        instance: InstanceId,
+        name: String,
+        granted: bool,
+    },
 }
 
 impl Change {
@@ -199,7 +206,8 @@ impl Change {
             | Self::Placement { .. }
             | Self::Retire { .. }
             | Self::Delete { .. }
-            | Self::Gone { .. } => true,
+            | Self::Gone { .. }
+            | Self::Grant { .. } => true,
         }
     }
 
@@ -225,7 +233,8 @@ impl Change {
             | Self::LastResult { agent, .. }
             | Self::Tree { agent, .. }
             | Self::Describe { agent, .. }
-            | Self::Undescribe { agent, .. } => Some(*agent),
+            | Self::Undescribe { agent, .. }
+            | Self::Grant { agent, .. } => Some(*agent),
             Self::Agent(record) => Some(record.agent),
             Self::Barrier => None,
         }

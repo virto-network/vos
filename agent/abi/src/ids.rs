@@ -27,11 +27,32 @@ impl AgentId {
     pub fn serial(self) -> u32 {
         self.0 & 0x00ff_ffff
     }
+
+    /// The host an agent runs on, as the agent addresses it: a workflow's
+    /// request to it is answered by the extension at the instance it names
+    /// ([`InstanceId::extension`]). No agent is ever created at it.
+    pub const HOST: AgentId = AgentId(u32::MAX);
 }
 
 /// A chip instance installed in an agent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Encode, Decode)]
 pub struct InstanceId(pub u32);
+
+impl InstanceId {
+    /// The instance the extension called `name` answers at, at
+    /// [`AgentId::HOST`], on every device: FNV-1a over the name, so that a
+    /// chip names it in a constant.
+    pub const fn extension(name: &str) -> Self {
+        let name = name.as_bytes();
+        let mut hash = 0x811c_9dc5_u32;
+        let mut at = 0;
+        while at < name.len() {
+            hash = (hash ^ name[at] as u32).wrapping_mul(0x0100_0193);
+            at += 1;
+        }
+        InstanceId(hash)
+    }
+}
 
 /// A session's compact number inside its agent: accumulate assigns it when
 /// it creates the session, and never reuses one.

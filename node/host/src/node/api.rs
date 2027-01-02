@@ -401,6 +401,50 @@ impl Node {
         })
     }
 
+    /// The names of the extensions the node has ([`crate::Config::extensions`]).
+    pub fn extensions(&self) -> Vec<String> {
+        self.inner.host.extensions.names()
+    }
+
+    /// Let the chip at `instance` of `agent` ask the extension called `name`,
+    /// or, not `granted`, no more: from its next request on. Refused where this
+    /// node has applied no chip's install. It is of this node alone, and of the
+    /// program there: an install over it, of the same one too, takes it back as
+    /// this node applies it, and so does [`Node::retire`]. It goes with the
+    /// agent's replica, and when that catches up by a snapshot; no file of the
+    /// agent has it. Answered once it is on the disk, written though this is
+    /// dropped.
+    pub fn grant(
+        &self,
+        agent: AgentId,
+        instance: InstanceId,
+        name: &str,
+        granted: bool,
+    ) -> impl Future<Output = Result<(), CallError>> + use<> {
+        let (inner, name) = (Arc::clone(&self.inner), name.to_string());
+        let written = async move { inner.grant(agent, instance, name, granted).await };
+        let written = self.inner.run_whole(written);
+        async move { written.await.unwrap_or(Err(CallError::Stopped)) }
+    }
+
+    /// The requests of `agent`'s chips that extensions hold here, those
+    /// nobody waits for any more among them: 16 at most. Read from memory, at
+    /// once.
+    pub fn held_by_extensions(&self, agent: AgentId) -> usize {
+        let run = self.inner.run(agent);
+        run.map_or(0, |run| {
+            run.agent.held_by_extensions.load(Ordering::Relaxed)
+        })
+    }
+
+    /// The names of the extensions the chip at `instance` of `agent` may
+    /// ask, in order, those the node does not have among them.
+    pub fn grants(&self, agent: AgentId, instance: InstanceId) -> Result<Vec<String>, CallError> {
+        self.inner.present(agent)?;
+        let grants = self.inner.store.grants(agent, instance);
+        grants.map_err(|error| CallError::Failed(error.to_string()))
+    }
+
     /// Grant `principal` a role in `agent`, or (`None`) revoke it.
     pub fn set_role(
         &self,

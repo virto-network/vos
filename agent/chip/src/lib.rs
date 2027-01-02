@@ -41,7 +41,7 @@ pub use alloc::vec::Vec;
 #[doc(hidden)]
 pub use vos_agent_abi::{abi, keys, schema, served};
 
-pub use vos_agent_abi::abi::cap;
+pub use vos_agent_abi::abi::{Failure, cap};
 pub use vos_agent_abi::vos_anchor::VenueId;
 pub use vos_agent_abi::{Decode, Encode, credentials, ids, scale};
 pub use vos_chip_macros::{Tables, attestable, chip, messages, msg, workflow};

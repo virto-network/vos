@@ -31,6 +31,10 @@ impl Leader {
                 targets.insert(to);
             }
         }
+        // No agent, it has no group: its requests are seen to here.
+        if targets.remove(&AgentId::HOST) || !lock(&self.agent.requests).is_empty() {
+            self.attend()?;
+        }
         for to in targets {
             let _ = self.inner.settled(to).await;
             if !self.deliver(&snapshot, to) {
@@ -119,7 +123,11 @@ impl Leader {
     /// when its marks and the outbox do not tell them. A mark that does not
     /// decode is alerted, once a leadership; it stays so until an
     /// acknowledgement from `to`, or a message to it, writes it afresh.
-    fn sent_marks(&mut self, snapshot: &Snapshot, to: AgentId) -> Result<(u64, u64), Fault> {
+    pub(super) fn sent_marks(
+        &mut self,
+        snapshot: &Snapshot,
+        to: AgentId,
+    ) -> Result<(u64, u64), Fault> {
         let sent = last_sent(to, |key| snapshot.get(self.id, key))?;
         let acked = last_acked(to, sent, |key| snapshot.get(self.id, key))?;
         let mut alert = |what| {
@@ -186,7 +194,7 @@ impl Leader {
 /// The target and sequence a key of `agent`'s outbox names. One that names
 /// none, which only the agent's own writes can make, is logged and passed
 /// over.
-fn outbox_entry(agent: AgentId, key: &[u8]) -> Option<(AgentId, u64)> {
+pub(super) fn outbox_entry(agent: AgentId, key: &[u8]) -> Option<(AgentId, u64)> {
     let entry = keys::outbox_entry(key);
     if entry.is_none() {
         tracing::error!(agent = agent.0, ?key, "an outbox key that names no message");

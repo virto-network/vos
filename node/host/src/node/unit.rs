@@ -150,12 +150,16 @@ fn pairs() -> [Vec<u8>; 4] {
     })
 }
 
-/// Whether the row `key` of `agent`'s is of messages with another agent.
+/// Whether the row `key` of `agent`'s is of messages with another agent,
+/// which its host is not: what it holds of its requests is its own.
 fn messaged(pairs: &[Vec<u8>; 4], agent: AgentId, key: &[u8]) -> bool {
     pairs
         .iter()
         .filter_map(|prefix| key.strip_prefix(&prefix[..]))
-        .any(|rest| !rest.starts_with(&agent.0.to_be_bytes()))
+        .any(|rest| {
+            let own = [agent, AgentId::HOST];
+            !own.iter().any(|id| rest.starts_with(&id.0.to_be_bytes()))
+        })
 }
 
 /// Whether `agent` has exchanged messages with another, as `state` holds
