@@ -420,8 +420,9 @@ hold, and these:
 
 ### The bytes
 
-For a program in another language. Each side writes frames: the length of the
-body, four bytes, and the body. Every number is unsigned and little-endian.
+For a program in another language. These bytes are a public format, version 1.
+Each side writes frames: the length of the body, four bytes, and the body. Every
+number is unsigned and little-endian.
 
 **The first frame each way is a hello,** a body of 8 bytes: `vosx` and the
 version of what follows, `1`, in four bytes. The app says it as it starts the
@@ -454,8 +455,10 @@ bytes and what is answered:
 | 1 | `0` a reply, `1` the method's own error, `2` a failure |
 | the rest | for `0` and `1`, the value, up to 65,536 bytes; for `2`, four bytes: `6` no such method, `4` past a bound, `2` failed, as any other number is read |
 
-- Pass over a frame of a kind you do not know. The app ends a program that
-  sends it one.
+- **New abilities come as new kinds of frames,** and the app offers them first:
+  it ends a program that sends it a kind it does not know. So pass over a frame
+  of a kind you do not know, and send a new kind only after the app's offer.
+  A frame to the program, of any kind, has a body of at most 65,573 bytes.
 - Answer each request once, in any order, and flush. A longer frame, one that
   is none of these, or an answer to a number not under way ends the program.
 - When stdin ends, answer what is under way and exit, within 5 seconds.
