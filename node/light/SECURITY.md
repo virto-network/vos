@@ -412,8 +412,14 @@ not:
   key of the member's, in a private directory whose permissions arti
   checks whatever the environment says; kept out of the operating system's
   backup with the store.
-- **Dormant sends nothing:** going dormant closes every connection (a
-  request in flight ends unanswered) and refuses every request until woken.
+- **Dormant asks nothing:** going dormant closes every connection to a
+  gateway (a request in flight ends unanswered) and refuses every request
+  until woken. arti keeps its connections to its guards, and a little still
+  goes over them, so who watches the line sees that the client runs.
+- **At rest there is no Tor:** the library's own host (`space::Running`)
+  shuts it down after a pass that ran by itself and after five minutes with no
+  request. Who watches the line sees a connection to the guard, the same one
+  each time, opened and closed about each pass, and nothing between.
 - **The device's foreground opens the personal space's circuits,** so a
   gateway serving both sees a member's group and the personal agent's start
   together (L2).

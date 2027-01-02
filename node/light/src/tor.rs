@@ -15,8 +15,12 @@
 //!   ([`Client::set_foreground`]).
 //! - **Deadlines and retries** are [`Config`]'s: nothing in arti or SSH
 //!   ends on its own.
-//! - **Dormant** ([`Client::set_dormant`]): no connection and no timer,
-//!   nothing sent until the client is woken.
+//! - **Dormant** ([`Client::set_dormant`]): no connection to a gateway, no
+//!   timer of the client's and no request until it is woken. arti is not at
+//!   rest then: it keeps its connections to its guards and the circuits it has
+//!   idle, a little goes over them, and it still wakes the processor. To rest,
+//!   drop the client, the [`Tor`] and the runtime they run on, as
+//!   [`space::Running`](crate::space::Running) does.
 //! - **s4's screens** ([`Client::screens`], [`Client::screens_fd`]): s4's
 //!   own SSH session, carried as bytes to a space's onion or to one no
 //!   space pins ([`Gateway`]).

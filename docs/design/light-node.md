@@ -1665,9 +1665,12 @@ beside it for 7 days (`route::OnionSet`), and a connection's third attempt
 goes to one of them, so one forged answer cuts no device off.
 
 **Dormant and awake:** awake in the foreground or during a job; dormant
-otherwise (`set_dormant`: every connection closed, arti's
-`DormantMode::Soft`, requests refused), so battery costs come only from
-§2.3's work.
+otherwise (`set_dormant`: every connection to a gateway closed, arti's
+`DormantMode::Soft`, requests refused). A dormant arti keeps its connections
+to its guards and its idle circuits, and wakes the processor two or three
+times a second, or about a thousand times for a circuit its 0.48.0 looks at
+too early (vos#130). Battery costs come only from §2.3's work where Tor and
+its runtime are shut down in place of that, as the library's own host does.
 
 **s4's screens** are carried as bytes between a socketpair's end s4 hands
 over (`screens_fd`, `IVosNode.screens`) and the onion's port 22, on a
