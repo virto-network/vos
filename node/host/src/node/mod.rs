@@ -20,7 +20,6 @@ mod recording;
 mod unit;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::convert::Infallible;
 use std::future::Future;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -584,6 +583,20 @@ impl Inner {
         }
         tasks.push(self.runtime.spawn(task));
     }
+
+    /// What `work` gives, run as [`Inner::spawn`] does: to its end though
+    /// what this gives is dropped, and none if the node stopped before.
+    pub(crate) fn run_whole<T: Send + 'static, W: Future<Output = T> + Send + 'static>(
+        &self,
+        work: W,
+    ) -> impl Future<Output = Option<T>> + use<T, W> {
+        let (answer, answered) = smol::channel::bounded(1);
+        self.spawn(async move {
+            // Whoever asked may have stopped waiting.
+            let _ = answer.try_send(work.await);
+        });
+        async move { answered.recv().await.ok() }
+    }
 }
 
 /// The node's tasks, finished ones dropped whenever the list has doubled
@@ -617,11 +630,6 @@ pub struct Node {
     /// The API's socket servers on the node's thread, and what stops
     /// each.
     fronts: Mutex<Vec<(smol::Task<()>, smol::channel::Sender<()>)>>,
-    /// Closed to end the waits of this process's clients.
-    hung_up: (
-        smol::channel::Sender<Infallible>,
-        smol::channel::Receiver<Infallible>,
-    ),
     /// The API's QUIC endpoint, on its own thread.
     quic_api: Mutex<Option<crate::api::quic::Served>>,
     stop: Option<smol::channel::Sender<()>>,

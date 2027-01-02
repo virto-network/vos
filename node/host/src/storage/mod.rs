@@ -408,10 +408,13 @@ impl StorageThread {
 
     /// Whether a commit has waited longer than the stall bound.
     pub(crate) fn stalled(&self) -> bool {
-        lock(&self.shared.pending)
-            .values()
-            .next()
+        self.oldest()
             .is_some_and(|queued| queued.elapsed() > self.stall_after)
+    }
+
+    /// When the oldest commit queued or in flight was queued.
+    pub(crate) fn oldest(&self) -> Option<Instant> {
+        lock(&self.shared.pending).values().next().copied()
     }
 }
 

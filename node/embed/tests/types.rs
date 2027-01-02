@@ -30,25 +30,27 @@ struct Mint {
 #[test]
 fn an_app_derives_its_own_types_and_reads_a_schema() {
     let dir = tempfile::tempdir().unwrap();
-    let device = Device::open(dir.path(), &programs::program_package("vos-agent")).unwrap();
-    let agent = device.create().unwrap();
-    let ledger = agent.install(&programs::package("ledger")).unwrap();
+    let device = Device::open(dir.path(), &programs::program_package("vos-agent"))
+        .wait()
+        .unwrap();
+    let agent = device.create().wait().unwrap();
+    let ledger = agent.install(&programs::package("ledger")).wait().unwrap();
     let mint = Mint { to: 1, amount: 10 };
-    assert_eq!(ledger.call::<_, u64>("mint", &mint), Ok(10));
+    assert_eq!(ledger.call::<_, u64>("mint", &mint).wait(), Ok(10));
     let transfer = |amount| {
         let transfer = Transfer {
             from: 1,
             to: 2,
             amount,
         };
-        ledger.call::<_, ()>("transfer", &transfer)
+        ledger.call::<_, ()>("transfer", &transfer).wait()
     };
     assert_eq!(transfer(4), Ok(()));
     let refused = transfer(100).unwrap_err();
     assert_eq!(refused.refusal(), Some(LedgerError::InsufficientFunds));
-    assert_eq!(ledger.query::<_, u64>("balance", &2u64), Ok(4));
+    assert_eq!(ledger.query::<_, u64>("balance", &2u64).wait(), Ok(4));
 
-    let schema = ledger.schema().unwrap();
+    let schema = ledger.schema().wait().unwrap();
     let named = |name: &str| -> &MethodSchema {
         let mut methods = schema.methods.iter();
         methods

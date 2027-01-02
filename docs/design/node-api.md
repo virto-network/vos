@@ -251,8 +251,7 @@ pub struct Operated {
   bodies' limits, the large bodies' places, the signatures and the handler
   are the socket's. The number of requests in flight is not bounded, but
   each one's life is, by `Config::answered`. The client's end holds nothing
-  of the node, whose stop, or `Node::hang_up` before it, ends the requests
-  under way unanswered.
+  of the node, whose stop ends the requests under way unanswered.
 - **QUIC with mutual TLS:** its own UDP port (`api_listen`), allowlist and
   thread, apart from the peer endpoint, so API load never shares the
   consensus network's. TLS 1.3, raw ed25519 keys both ways (the node's own
@@ -374,4 +373,7 @@ refused. Every node's `contact` in the space file names its gateway, so a
 redirect through a gateway converges on it. The node-API client resolves a
 redirect's node key to an API address from its own table (its config, or
 `vos-scale`'s inventory). `Operator` signs `Operated`: as the body over the
-API, in the `Authorization` header over HTTP.
+API, in the `Authorization` header over HTTP. Each method blocks for its
+answer; `Client`'s calls and reads have an `_async` form, which to a node of
+the same process waits without a thread: `vos-embed` runs all of its
+operations on one.

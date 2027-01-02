@@ -24,7 +24,8 @@ It builds for Unix targets only.
 3. Install a chip: `agent.install(&elf)`, or find it with `agent.chips()`.
 4. Change its state with `chip.call`, and read it with `chip.query`.
 
-This is [`examples/counter.rs`](examples/counter.rs):
+Each gives a [handle](#handles), as in [`examples/counter.rs`](examples/counter.rs),
+run from the repository's root as shown below it:
 
 ```rust,no_run
 use vos_embed::Device;
@@ -35,25 +36,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("give the agent kernel, a chip and a directory".into());
     };
 
-    let device = Device::open(directory, &std::fs::read(kernel)?)?;
-    println!("opened {directory}");
+    let device = Device::open(directory, &std::fs::read(kernel)?).wait()?;
+    let agent = device.create().wait()?;
+    let counter = agent.install(&std::fs::read(chip)?).wait()?;
 
-    let agent = device.create()?;
-    println!("made agent {}", agent.id().0);
-
-    let counter = agent.install(&std::fs::read(chip)?)?;
-    println!("installed chip {}", counter.id().0);
-
-    let total: u64 = counter.call("increment", &5u64)?;
+    let total: u64 = counter.call("increment", &5u64).wait()?;
     println!("increment(5) = {total}");
-
-    let value: u64 = counter.query("value", &())?;
+    let value: u64 = counter.query("value", &()).wait()?;
     println!("value() = {value}");
     Ok(())
 }
 ```
-
-From the repository's root:
 
 ```text
 just build-programs
@@ -63,6 +56,46 @@ cargo run -p vos-embed --example counter -- \
     agent/test-chips/target/riscv64em-vos/release/counter.elf \
     /tmp/counter
 ```
+
+The same in async code:
+
+```rust
+use vos_embed::{Device, Error};
+
+async fn count(dir: &str, kernel: &[u8], chip: &[u8]) -> Result<u64, Error> {
+    let device = Device::open(dir, kernel).await?;
+    let agent = device.create().await?;
+    let counter = agent.install(chip).await?;
+    counter.call("increment", &5u64).await
+}
+```
+
+## Handles
+
+Every method that asks the node gives a `Pending<T>`, a future of
+`Result<T, Error>` for any runtime: every error arrives through it. `wait()`
+blocks the thread it is called on, so on a runtime's thread use `.await`.
+
+**The operation starts when its method is called, and goes on to its end
+whatever becomes of the handle.** To stop waiting, drop it, or bound the wait:
+with a runtime's timeout, or with `wait_for(duration)`, which gives `None`
+while it goes on. That takes no call back, so do not make it again. A
+`Device::open` nobody waits for closes again once it is open.
+
+- An agent's calls, starts, installs, upgrades and deletion run one at a
+  time, in the order their methods were called. Agents do not wait for each
+  other. A call ends once the disk has the change, however long that takes.
+- Queries and other reads run beside them, on state that holds every call
+  whose handle had ended by then. A query is answered while a call waits for
+  the disk; the other reads may wait for it too, and so may the first query of
+  a chip after an opening or an install.
+- What is asked and not answered is kept without a limit, each with its
+  arguments (up to 64 KiB, or a package): an app that may ask faster than the
+  disk answers watches `agent.status().unanswered`.
+
+`agent.status()` tells at once, from memory, whether the agent stopped and
+why, how many operations wait and how long the first has, and how long the
+disk has kept a write waiting.
 
 ## Where the programs come from
 
@@ -77,9 +110,9 @@ Both are ELF files an app ships beside its code, or downloads:
   [`agent/test-chips`](../../agent/test-chips).
 
 `chip.upgrade(&elf)` puts a new build of a chip in its place. The state
-stays, so the new build must read what the old one wrote. Every handle of the
-chip runs the new build from then on. Any chip's file is
-taken: another chip's would misread the state.
+stays, so the new build must read what the old one wrote. Every `Chip` of it
+runs the new build from then on. Any chip's file is taken: another chip's
+would misread the state.
 
 `agent.install` refuses a chip that declares its own rules for who may reach
 the whole agent (`known_keys` or `onion_only`): such a chip is for an agent
@@ -96,10 +129,9 @@ The default build compiles on stable Rust, 1.90 or later. It leaves out what
 checks device proofs, which needs a nightly compiler: installing a chip with
 a device kernel (`#[attestable(device)]`) gives `Error::Package`. The feature
 `device-kernels` puts it in. The example, stripped, is 7.5 MB without it and
-15.4 MB with it (x86-64 Linux, release profile with fat LTO).
-
-A directory that already holds such a chip opens in the default build too:
-the chip runs, its upgrades are refused, and so are its calls by proof.
+15.4 MB with it (x86-64 Linux, release profile with fat LTO). A directory that
+already holds such a chip opens in the default build too: the chip runs, its
+upgrades are refused, and so are its calls by proof.
 
 The store's forks come with the crate. Cargo reads profiles from the app's
 own workspace alone, so its root `Cargo.toml` repeats these:
@@ -122,32 +154,15 @@ opt-level = 3
 - One argument is passed as it is (`&5u64`), several as a tuple
   (`&(1u64, 2u64)`), none as `&()`. The types must be the method's own: a
   `u8` is not a `u64`. `chip.schema()` lists the methods.
-- `chip.describe()` says what each method takes and answers, by name and
-  type, for an app that shows a chip it does not know:
-
-  ```rust
-  use vos_embed::{Chip, Error};
-
-  fn show(chip: &Chip) -> Result<(), Error> {
-      if let Some(described) = chip.describe()? {
-          for method in &described.methods {
-              println!("{method}"); // balance(id: u64) -> u64
-          }
-      }
-      Ok(())
-  }
-  ```
-
-  `vos_embed::describe` has the types. It is `None` for a chip whose
-  package does not say.
-
-  It is a hint for showing a form, written by whoever built the package and
-  bound to nothing the node enforces: method ids, kinds and roles come from
-  `chip.schema()`, and a chip may still refuse what fits its description.
-  Look a named type up with `described.definition(id)`; one it does not
-  define is opaque, known by its name alone. A type may hold itself, and a
-  few may expand to a great many, so expand one when the user opens it.
-  Names are ASCII, at most 256 bytes: escape them for where they are shown.
+- `chip.describe()` says what each method takes and answers, by name and type,
+  for an app that shows a chip it does not know: each of its `methods` prints
+  as `balance(id: u64) -> u64`. `vos_embed::describe` has the types. It is
+  `None` for a chip whose package does not say. It is a hint for showing a
+  form, bound to nothing the node enforces: method ids, kinds and roles come
+  from `chip.schema()`, and a chip may still refuse what fits. A named type is
+  looked up with `described.definition(id)`, and is opaque if that has none.
+  One may hold itself, or expand to a great many: expand it when the user opens
+  it. Names are ASCII, at most 256 bytes: escape them for where they are shown.
 - The reply is what the method returns. If it returns a `Result`, the reply
   is the `Ok` value, and an `Err` arrives as `Error::Refused`:
   `error.refusal::<TheChipsError>()` decodes it.
@@ -165,10 +180,9 @@ opt-level = 3
 
   A method's arguments are encoded one after the other, so a struct of the
   same fields in the same order stands for them.
-- The arguments of one call are at most 64 KiB, or it is
-  `Error::TooLong`.
-- `call_bytes` and `query_bytes` take and give the encoded bytes, for an
-  app that does not know the types.
+- The arguments of one call are at most 64 KiB, or it is `Error::TooLong`.
+- `call_bytes` and `query_bytes` take and give the encoded bytes, for an app
+  that does not know the types.
 - An app cannot run an attestable method or a merge handler
   (`Error::AnotherKind`), nor a method that asks for a credential
   (`Error::Failed`).
@@ -178,23 +192,21 @@ opt-level = 3
 ## Workflows
 
 A chip may have methods that sleep and wait, its workflows. `chip.start`
-starts one and returns at once; the workflow goes on, after a restart too:
+ends once one is started; the workflow goes on, after a restart too, and
+`result` ends when it does:
 
 ```rust
-use std::time::Duration;
 use vos_embed::{Chip, Error};
 
-fn nap(shop: &Chip) -> Result<Option<u64>, Error> {
-    let nap = shop.start("nap", &200u64)?;
-    nap.result(Duration::from_secs(5))
+async fn nap(shop: &Chip) -> Result<u64, Error> {
+    let nap = shop.start("nap", &200u64).await?;
+    nap.result().await
 }
 ```
 
-`result` waits that long for its end, once the node answers, and gives `None`
-if the workflow still runs. A failure arrives as a call's does. Keep
-`workflow.id()` to find the workflow again with `agent.workflow(id)`. The
-agent keeps a result for an hour; after that, `result` gives
-`Error::NoWorkflow`.
+A failure arrives as a call's does. Keep `workflow.id()` to find the workflow
+again with `agent.workflow(id)`. The agent keeps a result for an hour; after
+that, `result` gives `Error::NoWorkflow`.
 
 Timers and that hour follow the device's clock: after a clock that ran ahead
 is set back, they wait until it catches up.
@@ -202,18 +214,19 @@ is set back, they wait until it catches up.
 ## An agent is a unit
 
 `agent.delete()` removes an agent for good, with its chips and their state.
-`agent.export(&mut file)` writes one to a file, whole, with what
-`chip.describe()` gives of each chip, and `device.import(&mut file)` makes it
-an agent again, on this device or another:
+`agent.export(file)` writes one whole to a file, any `Write`, and gives the
+file back; `device.import(file)`, of any `Read`, makes it an agent again, on
+this device or another, with what `chip.describe()` gives of each chip:
 
 ```rust
 use std::fs::File;
 use vos_embed::{Agent, Device};
 
 fn hand_over(agent: Agent, to: &Device) -> Result<Agent, Box<dyn std::error::Error>> {
-    agent.export(&mut File::create("agent.vos")?)?;
-    let there = to.import(&mut File::open("agent.vos")?)?;
-    agent.delete()?;
+    let written = agent.export(File::create("agent.vos")?).wait()?;
+    written.sync_all()?;
+    let there = to.import(File::open("agent.vos")?).wait()?;
+    agent.delete().wait()?;
     Ok(there)
 }
 ```
@@ -234,8 +247,9 @@ fn hand_over(agent: Agent, to: &Device) -> Result<Agent, Box<dyn std::error::Err
   is sent again.
 - A file holds at most 1 GiB, and an import copies it into the directory first:
   the disk needs room for both.
-- A file is for the agent kernel its agent was made with. One for another
-  kernel, or that is damaged, gives `Error::File`.
+- A file for another agent kernel, or a damaged one, gives `Error::File`.
+- A closing waits for an export or import under way, so the file's `read` and
+  `write` must not wait for it. The file may be dropped after the handle ended.
 - Workflows that sleep are in the file. Their timers follow the importing
   device's clock: one past due runs right after the import.
 - The file is not encrypted. It holds the agent's whole state, and whoever
@@ -264,44 +278,30 @@ A new key takes over the roles in every agent; the agents, chips and state
 stay. The app is then someone else to its chips: a chip that keeps rows by
 caller does not know it, and workflows it started before give it no result.
 
-If it fails, do it again until it succeeds. The lost key may have no roles
-left by then, so do not put an old copy back once you started. An agent made
-with another agent kernel stops it before anything changed, with
-`Error::OtherKernel`.
-
-Use it only on a directory this crate made. It takes the roles from every
-other client key, which in another program's directory are other people's.
+If it fails, do it again until it succeeds, and put no old copy back: the lost
+key may have no roles left. An agent of another kernel stops it before
+anything changed (`Error::OtherKernel`). Use it only on a directory this crate
+made: every other client key loses its roles, which in another program's
+directory are other people's.
 
 ## Rules
 
-- **Calls block.** Like a write to a local database, a call returns once the
-  disk has the change, however long that takes, and gives what the call came
-  to. Installs, starts and reads wait for the node the same way. Use a thread
-  that may wait, not the one that draws the screen. The handles can be cloned
-  and sent to other threads; an agent takes the app's calls and installs one
-  at a time.
-- **A call cannot be taken back.** If the app stops waiting for it, its thread
-  left alone or panicked, the call still runs, and the agent's next call waits
-  behind it. Do not make it again. A read shows what came of it only once a
-  later call to the agent returned. A stuck disk, or a fault the node logs
-  and keeps trying again, blocks every caller, and those behind them.
 - **After `Error::Closed` or `Error::Stopped`, open the directory again and
-  read.** The device was dropped under the call, or its node failed: the call
-  may have run or not, as when the app itself is killed, and the state shows
-  which. The id of a workflow it started is lost.
+  read.** The device closed under the call, or can no longer tell what became
+  of it: it may have run or not, as when the app itself is killed, and the
+  state shows which. The id of a workflow it started is lost.
 - **One device a directory.** A second open, from this process or another,
   gives `Error::InUse`.
-- **Keep the device open** while the app runs: timers run only then. Dropping
-  it ends every wait but those of `create`, `delete`, `export` and `import`
-  with `Error::Closed`, stops the node and
-  frees the directory, once the disk took what was being written. Behind one
-  of those four the drop waits, and new calls wait behind it. Do not drop it
-  on the screen's thread.
+- **Keep the device open** while the app runs: timers run only then.
+  `device.close()` ends every handle with `Error::Closed`, and its own once
+  the directory is free, any creation, deletion, export or import under way
+  done. Dropping the device does the same and blocks the
+  thread that drops it: not one that draws the screen or runs async code.
 - **Keep the directory private.** Its privacy is the only boundary: the state
   is not encrypted, and whoever can write the directory holds every role, with
   or without `app.key`. A new or empty directory, or a device's own, is made
   readable by its owner alone. A directory of other files that others can
   reach is refused.
-- **Refresh on change.** While `agent.version()` stands, what the app read
-  still holds. It grows with calls, installs, timers and messages, at times
+- **Refresh on change.** While `agent.version()` gives the same, what the app
+  read still holds. It grows with calls, installs, timers and messages, at times
   with nothing the app reads changed.

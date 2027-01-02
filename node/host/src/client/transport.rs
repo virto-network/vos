@@ -1,6 +1,9 @@
 //! How a client reaches a node: the node API in its own process, over its
 //! socket or QUIC, or a gateway's HTTP, behind one interface of the node
 //! API's requests, a kind and its body, answered as HTTP gives an answer.
+//!
+//! A request to a node of this process waits as a task does, holding no
+//! thread; one over a socket or HTTP blocks the thread that polls it.
 
 use std::time::Duration;
 
@@ -56,14 +59,14 @@ impl Transport {
     /// as HTTP gives them. Sent once more on a fresh connection when a kept
     /// one failed before any answer if `repeatable`: the node takes it
     /// twice as once (a read, a signed call or query, a signed command).
-    pub(super) fn send(
+    pub(super) async fn send(
         &self,
         kind: Kind,
         body: Body<'_>,
         repeatable: bool,
     ) -> Result<(u16, Vec<u8>), ClientError> {
         match self {
-            Transport::Api(api) => api.send(kind, body, repeatable),
+            Transport::Api(api) => api.send(kind, body, repeatable).await,
             Transport::Http(http) => {
                 let (inner, authorization) = match body {
                     Body::Plain(body) => (body, None),
@@ -82,16 +85,20 @@ impl Transport {
     }
 
     /// A read, or a signed request the node takes twice as once.
-    pub(super) fn repeatable(
+    pub(super) async fn repeatable(
         &self,
         kind: Kind,
         body: &[u8],
     ) -> Result<(u16, Vec<u8>), ClientError> {
-        self.send(kind, Body::Plain(body), true)
+        self.send(kind, Body::Plain(body), true).await
     }
 
     /// A request the node may not take twice as once: never sent again.
-    pub(super) fn once(&self, kind: Kind, body: &[u8]) -> Result<(u16, Vec<u8>), ClientError> {
-        self.send(kind, Body::Plain(body), false)
+    pub(super) async fn once(
+        &self,
+        kind: Kind,
+        body: &[u8],
+    ) -> Result<(u16, Vec<u8>), ClientError> {
+        self.send(kind, Body::Plain(body), false).await
     }
 }

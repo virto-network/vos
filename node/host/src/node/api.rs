@@ -6,6 +6,7 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::Instant;
 
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session};
 use vos_agent_abi::records::unstored;
@@ -107,12 +108,23 @@ impl Node {
     /// Create an agent replicated on `replicas`. Blocks until a majority
     /// of them hold its record.
     pub fn create_replicated(&self, replicas: Vec<NodeNumber>) -> Result<AgentId, CallError> {
+        smol::block_on(self.creating(replicas))
+    }
+
+    /// [`Node::create_agent`], awaited. The creation goes on to its end though
+    /// this is dropped.
+    pub fn create_agent_async(&self) -> impl Future<Output = Result<AgentId, CallError>> + use<> {
+        self.creating(Vec::new())
+    }
+
+    fn creating(
+        &self,
+        replicas: Vec<NodeNumber>,
+    ) -> impl Future<Output = Result<AgentId, CallError>> + use<> {
         let inner = Arc::clone(&self.inner);
-        smol::block_on(
-            self.inner
-                .runtime
-                .spawn(async move { inner.create_agent(replicas).await }),
-        )
+        let created = async move { inner.create_agent(replicas).await };
+        let created = self.inner.run_whole(created);
+        async move { created.await.unwrap_or(Err(CallError::Stopped)) }
     }
 
     /// Create the space's representative replicated on `replicas`: on the
@@ -218,6 +230,31 @@ impl Node {
     pub fn runs(&self, agent: AgentId) -> Option<bool> {
         let known = self.inner.directory.get(agent)?;
         Some(known.record.program == self.inner.program_hash)
+    }
+
+    /// Whether nothing answers for `agent` here any more, until the node
+    /// starts again: the store or the node's thread failed, or the agent's
+    /// replica or its leader loop stopped for good. True too of an agent being
+    /// deleted, and of one this node does not run ([`Node::runs`]). Read from
+    /// memory, at once.
+    pub fn stopped(&self, agent: AgentId) -> bool {
+        let thread = self.runtime.as_ref();
+        if self.inner.storage.failed()
+            || self.inner.halted.load(Ordering::SeqCst)
+            || thread.is_none_or(|thread| thread.is_finished())
+        {
+            return true;
+        }
+        self.inner
+            .run(agent)
+            .is_none_or(|run| run.shared.state().stopped || self.inner.leaderless(&run.shared))
+    }
+
+    /// When the oldest of the writes the store has yet to take was queued, of
+    /// whichever agent: none while it has none to take. Read from memory, at
+    /// once.
+    pub fn writing_since(&self) -> Option<Instant> {
+        self.inner.storage.oldest()
     }
 
     /// The instances installed in `agent`, in order, on state holding every
@@ -499,18 +536,7 @@ impl Node {
         // Those whose clients are gone have ended.
         fronts.retain(|(task, _)| !task.is_finished());
         fronts.push((task, stop));
-        crate::api::local::Local {
-            requests,
-            hung_up: self.hung_up.1.clone(),
-        }
-    }
-
-    /// End every wait of this process's clients of the node
-    /// ([`crate::client::Target::local`]), whatever the node is busy with:
-    /// each request under way fails at once, though a call may run yet, and
-    /// so does each made after. For a program about to stop the node.
-    pub fn hang_up(&self) {
-        self.hung_up.0.close();
+        crate::api::local::Local { requests }
     }
 
     /// Serve the node API on a unix socket at `path`, its file given

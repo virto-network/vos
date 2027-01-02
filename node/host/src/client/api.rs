@@ -75,7 +75,7 @@ impl Api {
 
     /// A frame of `kind` carrying `body`: its answer's status and body, as
     /// the gateway's HTTP gives them.
-    pub(super) fn send(
+    pub(super) async fn send(
         &self,
         kind: Kind,
         body: Body<'_>,
@@ -89,7 +89,7 @@ impl Api {
                 &operated[..]
             }
         };
-        let (answered, bytes) = self.exchange(kind, body, repeatable)?;
+        let (answered, bytes) = self.exchange(kind, body, repeatable).await?;
         let answer = vos_http::routes::answer(answered, &bytes);
         Ok((answer.status, answer.body))
     }
@@ -97,7 +97,7 @@ impl Api {
     /// A frame of `kind` holding `body`, and its answer frame's kind and
     /// body. A request the node takes twice as once is sent once more on a
     /// new connection when the kept one failed before any answer.
-    fn exchange(
+    async fn exchange(
         &self,
         kind: Kind,
         body: &[u8],
@@ -109,6 +109,7 @@ impl Api {
         match &self.way {
             ApiWay::Local(local) => local
                 .ask(asked, body, self.answer)
+                .await
                 .map_err(ClientError::Http),
             ApiWay::Socket { path, idle } => {
                 let kept = lock(idle).pop();
@@ -134,11 +135,11 @@ impl Api {
                 Ok(answered)
             }
             ApiWay::Quic { client, dialed } => {
-                let first = self.quic_exchange(client, dialed, kind, body);
+                let first = self.quic_exchange(client, dialed, kind, body).await;
                 match first {
                     Err(_) if repeatable => {
                         *lock(dialed) = None;
-                        self.quic_exchange(client, dialed, kind, body)
+                        self.quic_exchange(client, dialed, kind, body).await
                     }
                     answered => answered,
                 }
@@ -153,7 +154,7 @@ impl Api {
         Ok(stream)
     }
 
-    fn quic_exchange(
+    async fn quic_exchange(
         &self,
         client: &[u8; 32],
         dialed: &Mutex<Option<Dialed>>,
@@ -173,7 +174,7 @@ impl Api {
             }
         };
         let asked = vos_api::quic::request(&connection, kind, vos_api::Mark::Unmarked, body);
-        match smol::block_on(crate::timeout(self.answer, asked)) {
+        match crate::timeout(self.answer, asked).await {
             Some(Ok(answered)) => Ok(answered),
             Some(Err(error)) => Err(ClientError::Http(error.to_string())),
             None => Err(ClientError::Http("no answer in time".into())),

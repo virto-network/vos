@@ -28,10 +28,23 @@ impl Client {
         arguments: &[u8],
         not_after: u64,
     ) -> Result<Response, ClientError> {
+        smol::block_on(self.query_async(agent, instance, method, arguments, not_after))
+    }
+
+    /// [`Client::query`], awaited.
+    pub async fn query_async(
+        &self,
+        agent: AgentId,
+        instance: InstanceId,
+        method: MethodId,
+        arguments: &[u8],
+        not_after: u64,
+    ) -> Result<Response, ClientError> {
         let consistency = Consistency::Applied {
             at: self.floor(agent),
         };
-        self.query_with(agent, instance, method, arguments, not_after, consistency)
+        self.query_with_async(agent, instance, method, arguments, not_after, consistency)
+            .await
     }
 
     /// Run a query on the state `consistency` asks for. `not_after` is by
@@ -46,8 +59,27 @@ impl Client {
         not_after: u64,
         consistency: Consistency,
     ) -> Result<Response, ClientError> {
-        let identity = self.identity(agent)?;
-        self.with_learned_time(|offset| {
+        smol::block_on(self.query_with_async(
+            agent,
+            instance,
+            method,
+            arguments,
+            not_after,
+            consistency,
+        ))
+    }
+
+    async fn query_with_async(
+        &self,
+        agent: AgentId,
+        instance: InstanceId,
+        method: MethodId,
+        arguments: &[u8],
+        not_after: u64,
+        consistency: Consistency,
+    ) -> Result<Response, ClientError> {
+        let identity = self.identity_async(agent).await?;
+        self.with_learned_time(async |offset| {
             let query = signed_query(
                 &identity,
                 &self.key,
@@ -57,8 +89,9 @@ impl Client {
                 method,
                 arguments.to_vec(),
             );
-            self.read(agent, Kind::Query, &query.encode())
+            self.read(agent, Kind::Query, &query.encode()).await
         })
+        .await
     }
 
     /// Read workflow `workflow` of `agent`, which this client's key
@@ -74,10 +107,21 @@ impl Client {
         workflow: WorkflowId,
         wait: Duration,
     ) -> Result<Response, ClientError> {
+        smol::block_on(self.workflow_async(agent, workflow, wait))
+    }
+
+    /// [`Client::workflow`], awaited.
+    pub async fn workflow_async(
+        &self,
+        agent: AgentId,
+        workflow: WorkflowId,
+        wait: Duration,
+    ) -> Result<Response, ClientError> {
         let consistency = Consistency::Applied {
             at: self.floor(agent),
         };
-        self.workflow_with(agent, workflow, wait, consistency)
+        self.workflow_with_async(agent, workflow, wait, consistency)
+            .await
     }
 
     /// [`Client::workflow`] on the state `consistency` asks for.
@@ -88,9 +132,19 @@ impl Client {
         wait: Duration,
         consistency: Consistency,
     ) -> Result<Response, ClientError> {
-        let identity = self.identity(agent)?;
+        smol::block_on(self.workflow_with_async(agent, workflow, wait, consistency))
+    }
+
+    async fn workflow_with_async(
+        &self,
+        agent: AgentId,
+        workflow: WorkflowId,
+        wait: Duration,
+        consistency: Consistency,
+    ) -> Result<Response, ClientError> {
+        let identity = self.identity_async(agent).await?;
         let wait_ms = u64::try_from(wait.as_millis()).unwrap_or(u64::MAX);
-        self.with_learned_time(|offset| {
+        self.with_learned_time(async |offset| {
             let now = crate::wall_clock().saturating_add_signed(offset);
             let read = signed_workflow_read(
                 &identity,
@@ -100,35 +154,36 @@ impl Client {
                 workflow,
                 wait_ms,
             );
-            self.read(agent, Kind::Workflow, &read.encode())
+            self.read(agent, Kind::Workflow, &read.encode()).await
         })
+        .await
     }
 
     /// `read` at the agents' time as this client knows it, given as its
     /// offset from this client's clock; once more after a node says it is
     /// stale, at the time that node reported.
-    fn with_learned_time(
+    async fn with_learned_time(
         &self,
-        read: impl Fn(i64) -> Result<Response, ClientError>,
+        read: impl AsyncFn(i64) -> Result<Response, ClientError>,
     ) -> Result<Response, ClientError> {
         let offset = self.state().offset;
-        let answer = read(offset)?;
+        let answer = read(offset).await?;
         let Response::Rejected(Rejection::StaleQuery { now }) = answer else {
             return Ok(answer);
         };
         self.learn_time(now);
         let offset = self.state().offset;
-        read(offset)
+        read(offset).await
     }
 
     /// A signed read of `kind` to `agent` carrying `body`: it changes
     /// nothing, so one this replica cannot answer now goes to the others in
     /// turn, the client still calling this one. An answer raises the
     /// agent's floor.
-    fn read(&self, agent: AgentId, kind: Kind, body: &[u8]) -> Result<Response, ClientError> {
+    async fn read(&self, agent: AgentId, kind: Kind, body: &[u8]) -> Result<Response, ClientError> {
         let body = naming(agent, body);
-        let ask = |transport: &Transport| -> Result<Response, ClientError> {
-            let (status, answered) = transport.repeatable(kind, &body)?;
+        let ask = async |transport: &Transport| -> Result<Response, ClientError> {
+            let (status, answered) = transport.repeatable(kind, &body).await?;
             decode_answer(status, &answered)
         };
         let unanswered = |answer: &Result<Response, ClientError>| {
@@ -143,13 +198,13 @@ impl Client {
                         | Response::Elsewhere { .. })
             )
         };
-        let mut answer = ask(&self.transport);
+        let mut answer = ask(&self.transport).await;
         if unanswered(&answer) {
-            for replica in self.other_replicas(agent) {
+            for replica in self.other_replicas(agent).await {
                 let Ok(target) = self.target_for(&replica) else {
                     continue;
                 };
-                answer = ask(&Transport::new(&target));
+                answer = ask(&Transport::new(&target)).await;
                 if !unanswered(&answer) {
                     break;
                 }
@@ -186,7 +241,16 @@ impl Client {
         agent: AgentId,
         instance: InstanceId,
     ) -> Result<Option<Description>, ClientError> {
-        self.transport.description(agent, instance)
+        smol::block_on(self.description_async(agent, instance))
+    }
+
+    /// [`Client::description`], awaited.
+    pub async fn description_async(
+        &self,
+        agent: AgentId,
+        instance: InstanceId,
+    ) -> Result<Option<Description>, ClientError> {
+        self.transport.description(agent, instance).await
     }
 
     /// The schema installed as `agent`'s `instance`.
@@ -195,7 +259,16 @@ impl Client {
         agent: AgentId,
         instance: InstanceId,
     ) -> Result<Option<Schema>, ClientError> {
-        self.transport.schema(agent, instance)
+        smol::block_on(self.schema_async(agent, instance))
+    }
+
+    /// [`Client::schema`], awaited.
+    pub async fn schema_async(
+        &self,
+        agent: AgentId,
+        instance: InstanceId,
+    ) -> Result<Option<Schema>, ClientError> {
+        self.transport.schema(agent, instance).await
     }
 }
 
@@ -207,7 +280,7 @@ pub fn description(
     agent: AgentId,
     instance: InstanceId,
 ) -> Result<Option<Description>, ClientError> {
-    Transport::new(target).description(agent, instance)
+    smol::block_on(Transport::new(target).description(agent, instance))
 }
 
 /// The schema installed as `agent`'s `instance`, if any.
@@ -216,26 +289,30 @@ pub fn schema(
     agent: AgentId,
     instance: InstanceId,
 ) -> Result<Option<Schema>, ClientError> {
-    Transport::new(target).schema(agent, instance)
+    smol::block_on(Transport::new(target).schema(agent, instance))
 }
 
 impl Transport {
-    fn description(
+    async fn description(
         &self,
         agent: AgentId,
         instance: InstanceId,
     ) -> Result<Option<Description>, ClientError> {
         let asked = (agent.0, instance.0).encode();
-        let (status, body) = self.repeatable(Kind::Description, &asked)?;
+        let (status, body) = self.repeatable(Kind::Description, &asked).await?;
         if status == 404 {
             return Ok(None);
         }
         Description::read(&body).map_err(|_| ClientError::Undecodable(status))
     }
 
-    fn schema(&self, agent: AgentId, instance: InstanceId) -> Result<Option<Schema>, ClientError> {
+    async fn schema(
+        &self,
+        agent: AgentId,
+        instance: InstanceId,
+    ) -> Result<Option<Schema>, ClientError> {
         let asked = (agent.0, instance.0).encode();
-        let (status, body) = self.repeatable(Kind::Schema, &asked)?;
+        let (status, body) = self.repeatable(Kind::Schema, &asked).await?;
         if status == 404 {
             return Ok(None);
         }
