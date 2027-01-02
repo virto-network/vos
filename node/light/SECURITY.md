@@ -165,9 +165,11 @@ What they keep, and whose word they take:
 - **A device's second signature or resolution counts for nothing** in the
   log a device reads, whatever its evidence: a maturity the agent grants on
   one is refused (`Unsigned`).
-- **A device's operation is told as it is called,** its evidence posted or
-  not: until the evidence verifies the notice says so (`verified` false),
-  and it is the agent's word alone. The kit's is told once it verified.
+- **An operation is told as it is called,** a device's or the kit's, its
+  evidence posted or not: until the evidence verifies the notice says so
+  (`verified` false), and it is the agent's word alone. A device's own leave,
+  which no one may stop and which does nothing before its evidence, is told
+  only once verified.
 - **A route cannot replay or reorder an admin call a device read,** as each
   names the log's head its signer read (§3.5, "The place"): a vetoed
   removal logged again does not mature, and a voided commit logged again

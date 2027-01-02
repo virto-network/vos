@@ -1064,9 +1064,9 @@ and 0.55 s a round trip, the small-envelope case is past PG6's 20 s.
 **Background sync:** devices are full replicas fetching on a schedule, so
 what a user reads is never fetched on demand (C10). A WorkManager job
 pushes, posts `alive` if a restore is pending, reads the log and each
-cursor, applies, and raises a local notification for a pending operation,
-a device's from the reading of its call on, unconfirmed until its evidence
-verified (`Notice::Operation`).
+cursor, applies, and raises a local notification for a pending operation
+from the reading of its call on, unconfirmed until its evidence verified
+(`Notice::Operation`).
 Android runs it late or not at all in the "rare" and "restricted" buckets,
 after a force-stop, and under some OEMs' battery managers; the chrome shows
 each device's last sync and recommends the battery exemption. *Known

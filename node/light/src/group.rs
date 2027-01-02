@@ -418,12 +418,12 @@ pub struct Open {
 }
 
 impl Open {
-    /// Whether a device asked for it and another device's veto holds it:
-    /// any device's operation but its own leave.
-    pub(crate) fn contestable(&self) -> bool {
+    /// Whether a device's veto stops it: any operation but a device's own
+    /// leave.
+    pub(crate) fn stoppable(&self) -> bool {
         match (self.by, &self.op) {
             (Signer::Device(by), Op::Remove(target)) => by != *target,
-            (by, _) => matches!(by, Signer::Device(_)),
+            _ => true,
         }
     }
 }

@@ -416,10 +416,10 @@ fn an_open_operation_is_a_notice() {
     eprintln!("operation to notice: {latency} ms of the home's clock");
 }
 
-/// Another phone's operation whose evidence is missing is told at the pass
-/// that reads its call, unconfirmed, and at the pass that reads its
-/// evidence, confirmed: once a pass, at one index. The phone's leave and
-/// the kit's operation are told only once their evidence verified.
+/// An operation of another phone or of the kit whose evidence is missing is
+/// told at the pass that reads its call, unconfirmed, and at the pass that
+/// reads its evidence, confirmed: once a pass, at one index. The phone's
+/// leave is not told before its evidence, at which it matures.
 #[test]
 fn an_operation_is_told_unconfirmed_until_its_evidence() {
     let kit = KitSecret::phrase().unwrap();
@@ -437,7 +437,7 @@ fn an_operation_is_told_unconfirmed_until_its_evidence() {
     let (admin, sync) = (phones[1].admin.clone(), phones[1].sync.clone());
     let calls = [
         (admin.clone(), sync.clone(), "remove", 0u32, true),
-        (kit.signing(), kit.signing(), "remove", 1, false),
+        (kit.signing(), kit.signing(), "remove", 1, true),
         (admin, sync, "remove", 1, false),
     ];
     for (signer, poster, name, target, unconfirmed) in calls {

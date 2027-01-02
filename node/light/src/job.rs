@@ -123,11 +123,12 @@ pub enum Notice {
     /// settles it: `cannot_resolve` and `kit_only` are each `contested`
     /// ([`group::Open`]).
     ///
-    /// A device's is told from the pass that read its call, `verified`
-    /// false until its evidence verified: unconfirmed, the agent's word
-    /// that the device asked. The same index is told `verified` once the
-    /// evidence is read. The kit's is told once verified. A device's own
-    /// leave is told once verified too: no one may stop it.
+    /// It is told from the pass that read its call, as its delay runs from
+    /// there, `verified` false until its evidence verified: unconfirmed,
+    /// the agent's word that the device or the kit asked. The same index is
+    /// told `verified` once the evidence is read. A device's own leave is
+    /// told only once verified: no one may stop it, and it does nothing
+    /// before its evidence, at which it matures.
     Operation {
         index: u64,
         by: Signer,
@@ -253,7 +254,7 @@ impl Pass {
         let mut notices: Vec<Notice> = self
             .operations
             .iter()
-            .filter(|open| open.verified || open.contestable())
+            .filter(|open| open.verified || open.stoppable())
             .map(|open| Notice::Operation {
                 index: open.index,
                 by: open.by,
