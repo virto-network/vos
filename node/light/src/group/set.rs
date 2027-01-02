@@ -726,8 +726,29 @@ impl DeviceGroup {
             })
     }
 
-    /// The log closed the operation at `op` without its maturity.
+    /// The log closed the operation at `op` without its maturity. One its
+    /// signer withdrew, by its own verified veto, contests its rival no
+    /// more.
     pub(super) fn cancelled(&mut self, op: u64) {
+        let set = &mut self.state.set;
+        let signer = set
+            .operations
+            .iter()
+            .find(|call| call.index == op)
+            .and_then(Call::device);
+        let withdrawn = signer.is_some_and(|signer| {
+            set.operations.iter().any(|veto| {
+                veto.act == Act::Veto(op)
+                    && veto.device() == Some(signer)
+                    && veto.evidence == Check::Valid
+                    && veto.awaits.is_none()
+            })
+        });
+        if withdrawn {
+            for call in &mut set.operations {
+                call.rival = call.rival.filter(|rival| *rival != op);
+            }
+        }
         if let Some((Op::Rotate(kit) | Op::Restore { kit, .. }, _)) =
             self.state.call_at(op).and_then(Call::op)
         {

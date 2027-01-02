@@ -66,7 +66,7 @@ removal takes effect, even if it is new or lost.
 A **trusted** device has a hardware-held admin key and has been active for
 seven days. A veto cancels what the recovery kit asked for. It only holds
 what a device asked for, until two trusted devices or the kit decide
-(`resolve`).
+(`resolve`). A device takes back what it asked for with its own `veto`.
 
 The home sets these times, and the limits on storage, when the agent is
 claimed. The values here are the defaults, `Policy::DEFAULT` in

@@ -16,7 +16,7 @@ use vos_light::group::{
 };
 use vos_light::kit::{KitKey, Split};
 use vos_personal::wire::{
-    AdminCall, Attached, Body, DeviceView, Effect, Entry, OpState, Operation, Overview,
+    AdminCall, Attached, Body, Cancel, DeviceView, Effect, Entry, OpState, Operation, Overview,
     PersonalError, Place, Recorded, RecoveryView, Signer, Vote, Woken, chain,
 };
 
@@ -182,6 +182,95 @@ fn a_contested_removal_resolved_by_the_kit_is_carried() {
     agree(&mut all(owners), 4);
     let events = relayed(&home, &owners[0], thief);
     assert!(events.contains(&Event::Removed), "{events:?}");
+}
+
+/// Two removals aimed at each other, of which one's signer withdraws its
+/// own: every device closes it and shows the other uncontested, which
+/// matures at its time and is carried, no device raising an alarm.
+#[test]
+fn a_removal_whose_rival_is_withdrawn_is_carried() {
+    let (mut home, mut phones) = seasoned(3);
+    let remove = |home: &mut Home, phone: &Phone, target: u32| {
+        operate(
+            home,
+            &phone.admin,
+            &phone.sync,
+            "remove",
+            target.encode(),
+            None,
+        )
+    };
+    let withdrawn = remove(&mut home, &phones[2], 0);
+    let ours = remove(&mut home, &phones[0], 2);
+    signed(&settle(&mut home, &mut all(&mut phones)));
+    for phone in &mut phones {
+        let open = phone.group().operations();
+        assert!(open.iter().all(|open| open.contested), "{open:?}");
+        assert_eq!(open.len(), 2);
+    }
+    let (admin, sync) = (phones[2].admin.clone(), phones[2].sync.clone());
+    operate(&mut home, &admin, &sync, "veto", withdrawn.encode(), None);
+    assert_eq!(state(&home, &phones[0], ours), OpState::Pending);
+    signed(&settle(&mut home, &mut all(&mut phones)));
+    for phone in &mut phones {
+        let open = phone.group().operations();
+        let open: Vec<_> = open
+            .iter()
+            .map(|open| (open.index, open.contested))
+            .collect();
+        assert_eq!(open, vec![(ours, false)]);
+    }
+    home.pass(policy().operation_delay_ms);
+    phones[0].alive(&mut home);
+    assert!(matches!(
+        state(&home, &phones[0], ours),
+        OpState::Matured { .. }
+    ));
+    let (owners, removed) = phones.split_at_mut(2);
+    signed(&settle(&mut home, &mut all(owners)));
+    assert_eq!(owed(&home, &mut owners[0]), vec![2]);
+    let events = relayed(&home, &owners[0], &mut removed[0]);
+    assert!(events.contains(&Event::Removed), "{events:?}");
+}
+
+/// Operators assert that one of two removals aimed at each other was
+/// withdrawn, which its signer never vetoed: the other stays contested, and
+/// its maturity is `Unsigned` on every device.
+#[test]
+fn a_withdrawal_no_signer_made_lifts_no_contest() {
+    let (mut home, mut phones) = seasoned(3);
+    let mut rivals = [0u64; 2];
+    for (signer, target) in [(0, 2u32), (2, 0)] {
+        let (admin, sync) = (phones[signer].admin.clone(), phones[signer].sync.clone());
+        rivals[signer / 2] = operate(&mut home, &admin, &sync, "remove", target.encode(), None);
+    }
+    let [dropped, kept] = rivals;
+    home.pass(policy().operation_delay_ms);
+    for phone in &mut phones {
+        let (cursor, before) = phone.group().view();
+        let mut entries = home.log(phone.sync_key(), cursor).unwrap();
+        let now = home.now();
+        for (op, state) in [
+            (
+                dropped,
+                OpState::Cancelled {
+                    at: now,
+                    why: Cancel::Veto,
+                },
+            ),
+            (kept, OpState::Matured { at: now }),
+        ] {
+            append(&mut entries, before, now, Body::Settled { op, state });
+        }
+        let index = append(&mut entries, before, now, Body::Matured { device: 0 }) - 1;
+        let events = phone.group().follow(entries).unwrap();
+        assert!(
+            events.contains(&Event::Alarm(Alarm::Unsigned { index })),
+            "{events:?}"
+        );
+        assert!(!events.contains(&Event::Removed), "{events:?}");
+        assert!(owed(&home, phone).is_empty());
+    }
 }
 
 /// The unread log of `phones[at]` with `calls` of the phones' admin keys

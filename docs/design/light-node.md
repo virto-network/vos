@@ -794,7 +794,9 @@ checks the same in `node/light/src/group/{set,state,follow}.rs`):
    contested; by `d` itself, a leave (rule 10).
 3. **Being targeted suspends no right,** the target's veto included.
 4. **Veto:** any active device may veto a pending removal: contested, it
-   does not mature.
+   does not mature. Its signer's own veto withdraws it: cancelled at the
+   veto's evidence, contested or not, and a removal it was contesting is
+   contested by it no more.
 5. **A contest is resolved** only by two seasoned active devices other
    than the target (`resolve`) or by the kit, at once. Two removals aimed
    at each other are one contest. With neither, nothing matures.

@@ -553,10 +553,10 @@ impl<W: BorrowMut<World>> Home<W> {
     }
 
     /// `caller`'s operation `name`: its log index. A removal's, an add's,
-    /// a replacement's, a regroup's, a second signature's or a resolution's
-    /// evidence is posted beside it, by the device's sync key or the kit,
-    /// as a device's flow posts it; a rotation's and a restore's carry an
-    /// `R2`, which the test posts ([`Home::post`]).
+    /// a replacement's, a regroup's, a veto's, a second signature's or a
+    /// resolution's evidence is posted beside it, by the device's sync key
+    /// or the kit, as a device's flow posts it; a rotation's and a
+    /// restore's carry an `R2`, which the test posts ([`Home::post`]).
     pub fn operate(
         &mut self,
         caller: Principal,
@@ -566,7 +566,7 @@ impl<W: BorrowMut<World>> Home<W> {
         let index = self.unevidenced(caller, name, arguments)?;
         if matches!(
             name,
-            "remove" | "add" | "replace" | "regroup" | "cosign" | "resolve"
+            "remove" | "add" | "replace" | "regroup" | "veto" | "cosign" | "resolve"
         ) {
             let Principal::Client(key) = caller else {
                 return Ok(index);

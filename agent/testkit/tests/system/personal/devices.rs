@@ -257,6 +257,89 @@ fn the_kits_second_signature_and_resolution_decide_at_their_evidence() {
     assert_eq!(standing(&home, sync(0), 2), Standing::Active);
 }
 
+/// A device's veto of its own operation withdraws it once the veto's
+/// evidence is posted, contested by another device or not: cancelled, it
+/// matures never, and the signer may open it again, contested then by a new
+/// veto alone. Another device's veto contests it and no more, and a leave
+/// takes no veto of its signer's either.
+#[test]
+fn its_signers_veto_withdraws_an_operation() {
+    for contested in [false, true] {
+        let mut home = seasoned(3);
+        let removal = home.operate(admin(0), "remove", 2u32).unwrap();
+        if contested {
+            home.operate(admin(2), "veto", removal).unwrap();
+            assert_eq!(state(&home, sync(0), removal), OpState::Contested);
+        }
+        let veto = home.unevidenced(admin(0), "veto", removal).unwrap();
+        assert_eq!(
+            state(&home, sync(0), removal),
+            OpState::Contested,
+            "a veto stops it at the call and withdraws it at its evidence"
+        );
+        home.post(sync(0), device(0).admin, "veto", veto, Attached::default())
+            .unwrap();
+        assert_eq!(
+            cancelled(state(&home, sync(0), removal)),
+            Some(Cancel::Veto)
+        );
+        assert_eq!(
+            home.operate(admin(1), "veto", removal),
+            Err(PersonalError::NoOperation)
+        );
+        home.pass(10 * MINUTE);
+        home.wake(sync(0)).unwrap();
+        assert_eq!(standing(&home, sync(0), 2), Standing::Active);
+
+        let again = home.operate(admin(0), "remove", 2u32).unwrap();
+        assert_eq!(state(&home, sync(0), again), OpState::Pending);
+        home.operate(admin(2), "veto", again).unwrap();
+        assert_eq!(state(&home, sync(0), again), OpState::Contested);
+    }
+    let mut home = seasoned(3);
+    let leave = home.unevidenced(admin(0), "remove", 0u32).unwrap();
+    assert_eq!(
+        home.operate(admin(0), "veto", leave),
+        Err(PersonalError::Leaving)
+    );
+}
+
+/// Of two removals aimed at each other, the one its signer withdraws
+/// contests the other no more: pending again, it matures at its own time,
+/// unless another device vetoed it.
+#[test]
+fn a_withdrawn_removal_contests_its_rival_no_more() {
+    for vetoed in [false, true] {
+        let mut home = seasoned(3);
+        let withdrawn = home.operate(admin(0), "remove", 1u32).unwrap();
+        let rival = home.operate(admin(1), "remove", 0u32).unwrap();
+        let matures = home.operation(sync(0), rival).matures;
+        if vetoed {
+            home.operate(admin(2), "veto", rival).unwrap();
+        }
+        assert_eq!(state(&home, sync(0), rival), OpState::Contested);
+        home.operate(admin(0), "veto", withdrawn).unwrap();
+        assert_eq!(
+            cancelled(state(&home, sync(0), withdrawn)),
+            Some(Cancel::Veto)
+        );
+        let after = if vetoed {
+            OpState::Contested
+        } else {
+            OpState::Pending
+        };
+        assert_eq!(state(&home, sync(0), rival), after);
+        home.pass(10 * MINUTE);
+        home.wake(sync(2)).unwrap();
+        let after = if vetoed {
+            OpState::Contested
+        } else {
+            OpState::Matured { at: matures }
+        };
+        assert_eq!(state(&home, sync(2), rival), after);
+    }
+}
+
 /// An operation the devices hold no evidence of matures for none of them:
 /// a removal due without its call's evidence is cancelled `Unevidenced`,
 /// its target keeping its voice; one whose evidence comes before it is due
@@ -1068,7 +1151,7 @@ fn operations_are_signed_end_to_end_and_their_evidence_stored() {
     );
     home.post(KIT, KIT_KEY, "remove", removal, Attached::default())
         .unwrap();
-    let veto = home.operate(admin(1), "veto", removal).unwrap();
+    let veto = home.unevidenced(admin(1), "veto", removal).unwrap();
     home.evidenced(1, "veto", veto).unwrap();
     let entries: Vec<(u64, Entry)> = home.query(sync(0), "log", removal).unwrap();
     assert!(matches!(

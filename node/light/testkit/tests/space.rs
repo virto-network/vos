@@ -476,6 +476,29 @@ fn a_commit_is_evidenced_where_the_log_holds_it() {
     first.space.update(&first.phone).unwrap();
 }
 
+/// A device's veto of its own removal withdraws it: no operation is open at
+/// it or at the device it named, whose standing is as it was.
+#[test]
+fn a_device_withdraws_its_own_removal() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x60);
+    first.claim(&world, home);
+    let second = device(&world, 0x61);
+    let id = first.pair(&second);
+    let removal = first.space.remove(&first.phone, id).unwrap();
+    second.pass();
+    assert_eq!(second.space.operations().unwrap().len(), 1);
+    first.space.veto(&first.phone, removal.index).unwrap();
+    for device in [&first, &second] {
+        device.pass();
+        assert_eq!(device.space.operations().unwrap(), []);
+    }
+    world.pass(suite().operation_delay_ms);
+    first.pass();
+    assert_ne!(first.standing(id), Some(Standing::Removed));
+}
+
 /// A veto answered as logged at another place holds its operation back no
 /// longer than the log says: nothing was dropped.
 #[test]

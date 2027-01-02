@@ -409,7 +409,7 @@ pub enum Op {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 #[repr(u8)]
 pub enum Cancel {
-    /// A device vetoed the kit's operation.
+    /// A device vetoed the kit's operation, or the signer its own.
     #[codec(index = 0)]
     Veto = 0,
     /// A device's `alive` while a restore was pending.

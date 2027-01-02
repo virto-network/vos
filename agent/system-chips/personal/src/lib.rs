@@ -31,7 +31,7 @@
 //!   on batch time, vetoed and contested, a contest resolved by the kit
 //!   alone; no device's signature shortens another operation's wait. The
 //!   kit's operations are cancelled by any device's veto, a restore by any
-//!   device's `alive` too. A device whose removal matured has no voice.
+//!   device's `alive` too, and a device's by its own. A device whose removal matured has no voice.
 //! - **The lease:** past it the agent is in its grace, refusing pushes, the
 //!   inbox and any commit but one carrying a removal.
 //!
@@ -437,8 +437,10 @@ impl Personal {
     }
 
     /// Veto the operation at `op`, signed by an active device, its target
-    /// included: the kit's is cancelled, a device's contested. The kit
-    /// vetoes nothing.
+    /// included: the kit's is cancelled, another device's contested, and
+    /// the signer's own withdrawn: contested until the veto's evidence is
+    /// posted, which cancels it, contested by others or not. The kit vetoes
+    /// nothing.
     #[msg(gas = 40_000_000)]
     pub async fn veto(
         &mut self,
