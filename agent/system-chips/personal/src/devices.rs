@@ -42,6 +42,13 @@ pub const SETTLE: usize = 4;
 /// or a kit entry's. A removal is one open a target.
 pub const OPEN_OPERATIONS: usize = 2;
 
+/// The operations of a device's withdrawn before their time it has at once,
+/// each until it would have matured: with as many it opens no other but its
+/// leave, so opening and withdrawing grows the log by a bounded amount a
+/// delay. Only a withdrawal counts, and eight in one delay are more than
+/// anyone takes back, whatever they set up in it.
+pub const WITHDRAWN: usize = 8;
+
 /// The live devices a set holds.
 pub const DEVICES: usize = 8;
 
@@ -324,7 +331,12 @@ impl Personal {
             return Err(PersonalError::Operations);
         }
         let device = match by {
-            Signer::Device(device) => Some(device),
+            Signer::Device(device) => {
+                if !leaves(by, &op) && self.withdrawn(device, now) >= WITHDRAWN {
+                    return Err(PersonalError::Operations);
+                }
+                Some(device)
+            }
             Signer::Kit(_) => {
                 self.charge_kit(now)?;
                 None
@@ -397,6 +409,32 @@ impl Personal {
             self.devices.seen.insert(&device, &now);
         }
         Ok(Recorded { at: now, index })
+    }
+
+    /// The operations of `device`'s withdrawn whose time has not come at
+    /// `now`; the rows of those whose time has are deleted. They are the
+    /// ones among its signed that are neither open nor ready.
+    fn withdrawn(&mut self, device: DeviceId, now: u64) -> usize {
+        let by = By(Signer::Device(device));
+        let signed: Vec<u64> = self
+            .operations
+            .signed
+            .prefix(&by)
+            .map(|(index, _)| index)
+            .filter(|index| {
+                !self.operations.open.contains(index) && !self.operations.ready.contains(index)
+            })
+            .collect();
+        let mut counted = 0;
+        for index in signed {
+            let operation = self.operations.by_index.get(&index);
+            if operation.is_some_and(|operation| operation.matures > now) {
+                counted += 1;
+            } else {
+                self.operations.signed.remove(&(by, index));
+            }
+        }
+        counted
     }
 
     /// Who may sign `op`, and whether the set allows it now.
@@ -830,8 +868,12 @@ impl Personal {
         {
             if self.operations.open.contains(&index) {
                 self.cancel(index, Cancel::Signer, now);
-            } else {
+            } else if self.operations.ready.contains(&index) {
                 self.drop_ready(index, now);
+            } else {
+                // A withdrawn one, cancelled already.
+                let by = By(Signer::Device(device));
+                self.operations.signed.remove(&(by, index));
             }
             return true;
         }
@@ -957,6 +999,9 @@ impl Personal {
     /// removal it was contesting removes that signer, so it is due no sooner
     /// than a full delay from `now`, whatever vetoes it still has.
     fn withdraw(&mut self, index: u64, now: u64) {
+        let Ok(operation) = self.open_at(index) else {
+            return;
+        };
         let delayed = now.saturating_add(self.policy().operation_delay_ms);
         if let Some(rival) = self.operations.rivals.get(&index) {
             self.operations.by_index.update(&rival, |rival| {
@@ -964,6 +1009,10 @@ impl Personal {
             });
         }
         self.cancel(index, Cancel::Veto, now);
+        // Counted until its time ([`WITHDRAWN`]), in no open one's place.
+        self.operations
+            .signed
+            .insert(&(By(operation.by), index), &false);
     }
 
     /// Cancel the open operation at `index`; its rival's contest is lifted.

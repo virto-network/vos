@@ -293,6 +293,40 @@ fn its_signers_veto_withdraws_an_operation() {
     );
 }
 
+/// A device opens no operation while eight it withdrew would still be
+/// waiting, of whatever kind, and logs nothing then; its leave it opens, as
+/// another device does any of them, and it opens again once the first one's
+/// time has come.
+#[test]
+fn a_device_withdraws_a_bounded_number_of_operations_a_delay() {
+    let mut home = seasoned(3);
+    let open = |home: &mut Home, n: u8, round: u8| match round % 3 {
+        0 => home.operate(admin(n), "remove", 2u32),
+        1 => home.operate(admin(n), "regroup", vec![1u32, 2]),
+        _ => home.operate(admin(n), "add", device(20 + round)),
+    };
+    let mut first = None;
+    for round in 0..8 {
+        let index = open(&mut home, 0, round).unwrap();
+        first = first.or(Some(home.operation(sync(0), index).matures));
+        home.operate(admin(0), "veto", index).unwrap();
+    }
+    let head = home.head(sync(0));
+    for round in 0..3 {
+        assert_eq!(
+            open(&mut home, 0, round),
+            Err(PersonalError::Operations),
+            "{round}"
+        );
+    }
+    assert_eq!(home.head(sync(0)), head, "nothing logged");
+    home.operate(admin(1), "remove", 2u32).unwrap();
+    home.pass(first.unwrap() - home.now());
+    open(&mut home, 0, 1).unwrap();
+    home.operate(admin(0), "remove", 0u32).unwrap();
+    assert_eq!(standing(&home, sync(1), 0), Standing::Removed);
+}
+
 /// Once another device vetoed an operation its signer withdraws it no more:
 /// its veto is refused and logs nothing, and one called before the other's
 /// withdraws nothing at its evidence. The operation stays contested and

@@ -991,7 +991,8 @@ pub enum PersonalError {
     /// removal.
     #[codec(index = 38)]
     Targeted,
-    /// The signer holds as many open operations as it may.
+    /// The signer holds as many open operations as it may, or withdrew as
+    /// many whose time has not come.
     #[codec(index = 39)]
     Operations,
     /// The operation is not contested.

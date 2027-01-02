@@ -118,7 +118,9 @@ struct Operations {
     /// the kind and its target.
     kinds: Table<(Kind, DeviceId), u64>,
     /// The open operations by their signer: whether each counts against
-    /// its signer's open operations, as all but a removal do.
+    /// its signer's open operations, as all but a removal do. A matured
+    /// add's row stays until its commit, and a withdrawn operation's, which
+    /// counts against none, until its signer opens another past its time.
     signed: Table<(By, u64), bool, Ordered>,
     /// The keys open operations bring, and a matured add's until its
     /// commit: by the operation.
