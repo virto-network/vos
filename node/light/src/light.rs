@@ -174,9 +174,9 @@ pub enum Error {
     NotInstalled,
     /// A call's arguments past [`MAX_ARGUMENTS`]: nothing was recorded.
     TooLarge,
-    /// A package of a release before the one installed, or of the same
-    /// release and another program: nothing was installed.
-    Release { installed: u32 },
+    /// A package of release `package`, before the one installed, or the same
+    /// and another program: nothing was installed.
+    Release { installed: u32, package: u32 },
     /// The disk has less room than the light node keeps free: nothing was
     /// written. It succeeds again once room is freed.
     Full { free: u64 },
@@ -227,10 +227,16 @@ impl std::fmt::Display for Error {
             Error::NotApplied => f.write_str("the operation's result does not apply"),
             Error::NotInstalled => f.write_str("the instance is not installed"),
             Error::TooLarge => write!(f, "a call's arguments past {MAX_ARGUMENTS} bytes"),
-            Error::Release { installed } => write!(
+            Error::Release { installed, package } if installed == package => write!(
                 f,
-                "the package's release is before release {installed}, installed, or is \
-                 another program under it"
+                "another program of release {installed} is installed: give this one the next \
+                 number, `#[chip(release = {})]`",
+                installed.saturating_add(1)
+            ),
+            Error::Release { installed, package } => write!(
+                f,
+                "the package is of release {package}, and release {installed} is installed: a \
+                 chip goes to a later release alone"
             ),
             Error::Full { free } => write!(
                 f,
@@ -398,7 +404,10 @@ impl Light {
             if package.release < installed
                 || (package.release == installed && over != package.derivation)
             {
-                return Err(Error::Release { installed });
+                return Err(Error::Release {
+                    installed,
+                    package: package.release,
+                });
             }
         }
         let version = version(&snapshot)?;

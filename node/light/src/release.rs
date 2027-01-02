@@ -37,12 +37,12 @@ pub use vos_pvm_device::Release;
 
 /// A local chip's release artifact: its derivation, its programs (the
 /// chip's, then each kernel's, then each reference's, in the
-/// derivation's order), and its release, numbered from 1 up across the
-/// chip's releases. Every operation a device issues carries the release
-/// it ran on, and a device holds one of a later release than it installed
-/// until it installs that one (`light-node.md` §3.2); a later release runs
-/// every earlier one's operations as they ran, and one that cannot starts
-/// a new scope (§3.2, D7).
+/// derivation's order), and its release, which its ELF states, numbered
+/// from 1 up across the chip's releases. Every operation a device issues
+/// carries the release it ran on, and a device holds one of a later release
+/// than it installed until it installs that one (`light-node.md` §3.2); a
+/// later release runs every earlier one's operations as they ran, and one
+/// that cannot starts a new scope (§3.2, D7).
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
 pub struct Package {
     pub derivation: Derivation,
@@ -68,16 +68,20 @@ impl Package {
     }
 }
 
-/// The release artifact of release `release` of the local chip whose
-/// ELF is `elf`: its programs derived from it as a node's install derives
-/// them.
+/// The release artifact of the local chip whose ELF is `elf`: its programs
+/// derived from it as a node's install derives them, and the release it
+/// states (`#[chip(release = N)]`). An ELF that states none is refused:
+/// every operation a device signs names a release, which nothing guesses.
 #[cfg(feature = "release")]
-pub fn package(elf: &[u8], release: u32) -> Result<Package, String> {
+pub fn package(elf: &[u8]) -> Result<Package, String> {
+    let release = vos_pvm_compiler::release(elf).map_err(|error| error.to_string())?;
+    let release =
+        release.ok_or("the ELF states no release: a chip's has a section `.vos_release`")?;
     let derived = vos_pvm_compiler::derive(elf).map_err(|error| error.to_string())?;
     Ok(Package {
         derivation: derived.derivation(),
         programs: derived.programs(),
-        release,
+        release: release.number,
     })
 }
 
@@ -152,5 +156,46 @@ mod tests {
     #[test]
     fn the_transpiler_is_the_derivations() {
         assert_eq!(super::TRANSPILER, vos_pvm_compiler::TRANSPILER_VERSION);
+    }
+
+    /// Each book's release and the program it is: a device that holds the
+    /// release never installs another program of it, and nothing tells, so a
+    /// program that moves takes the next number.
+    #[test]
+    fn a_books_program_moves_with_its_release() {
+        for (book, release, program) in [
+            (
+                "vos-credential-book",
+                1,
+                "2cc06c8911246bf63bb85c75f6c5151e6bd27260cef043a38cb7511dafa76719",
+            ),
+            (
+                "vos-device-book",
+                1,
+                "3537b94d4f947a0b465c88521cd6d4e19886010b399b0dfa54d7f53d67f3de4c",
+            ),
+        ] {
+            let elf = std::fs::read(vos_testkit::programs::program_elf(book)).unwrap();
+            let package = super::package(&elf).unwrap();
+            let built = hex::encode(package.derivation.program.0);
+            assert_eq!(
+                (package.release, &built[..]),
+                (release, program),
+                "{book}: its program is another: give it the next number, in its \
+                 `#[chip(release = N)]`, and pin both here"
+            );
+        }
+    }
+
+    /// A package is of the release its ELF states, and there is none of an
+    /// ELF that states none, as the agent kernel's.
+    #[test]
+    fn a_package_is_of_the_release_its_elf_states() {
+        use vos_testkit::programs::{chip_elf, program_elf};
+        let package = |elf| super::package(&std::fs::read(elf).unwrap());
+        let next = package(chip_elf("device-book-next")).unwrap();
+        assert_eq!(next.release, 2);
+        let refused = package(program_elf("vos-agent")).unwrap_err();
+        assert!(refused.contains("states no release"), "{refused}");
     }
 }

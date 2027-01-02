@@ -69,7 +69,7 @@ const HOME_AGENT: AgentId = AgentId(0x50);
 /// `Personal`'s package.
 pub fn personal() -> &'static Package {
     static PERSONAL: std::sync::OnceLock<Package> = std::sync::OnceLock::new();
-    PERSONAL.get_or_init(|| crate::common::package(programs::program_elf("vos-personal"), 1))
+    PERSONAL.get_or_init(|| crate::common::package(programs::program_elf("vos-personal")))
 }
 
 impl Home {

@@ -31,8 +31,8 @@ const BOOK: InstanceId = InstanceId(2);
 /// The device book's first release, and its next.
 fn device_books() -> (Package, Package) {
     (
-        common::package(programs::program_elf("vos-device-book"), 1),
-        common::package(programs::chip_elf("device-book-next"), 2),
+        common::package(programs::program_elf("vos-device-book")),
+        common::package(programs::chip_elf("device-book-next")),
     )
 }
 
@@ -62,7 +62,7 @@ fn the_credential_book_and_the_device_book_read_back() {
     use vos_credential_book::wire::{Agent, DeviceHandle, Enrolled, Guard, Location, Pinned};
 
     let agent = common::agent();
-    let credentials = common::package(programs::program_elf("vos-credential-book"), 1);
+    let credentials = common::package(programs::program_elf("vos-credential-book"));
     let (devices, _) = device_books();
     let dir = tempfile::tempdir().unwrap();
     let space = [0x5a; 32];
@@ -311,18 +311,36 @@ fn an_operation_of_a_later_release_is_held_then_replayed() {
     assert_eq!(newer.query::<Vec<u32>>("retired", Vec::new()).len(), 2);
 
     // No going back, and no other program under an installed release.
-    assert!(matches!(
-        older.light.install(BOOK, &first, Vec::new()),
-        Err(Error::Release { installed: 2 })
-    ));
+    let back = older.light.install(BOOK, &first, Vec::new()).unwrap_err();
+    assert!(
+        matches!(
+            back,
+            Error::Release {
+                installed: 2,
+                package: 1
+            }
+        ),
+        "{back}"
+    );
     let other = Package {
         release: 2,
         ..first.clone()
     };
-    assert!(matches!(
-        older.light.install(BOOK, &other, Vec::new()),
-        Err(Error::Release { installed: 2 })
-    ));
+    let other = older.light.install(BOOK, &other, Vec::new()).unwrap_err();
+    assert!(
+        matches!(
+            other,
+            Error::Release {
+                installed: 2,
+                package: 2
+            }
+        ),
+        "{other}"
+    );
+    assert!(
+        other.to_string().contains("`#[chip(release = 3)]`"),
+        "{other}"
+    );
 }
 
 /// A chip built again at its release, its programs the same and its ELF
@@ -334,7 +352,7 @@ fn a_release_built_again_installs_over_itself() {
     let (first, _) = device_books();
     let mut elf = std::fs::read(programs::program_elf("vos-device-book")).unwrap();
     elf.push(0);
-    let again = vos_light::release::package(&elf, first.release).unwrap();
+    let again = vos_light::release::package(&elf).unwrap();
     assert_eq!(again.programs, first.programs);
     assert_ne!(again.derivation.elf, first.derivation.elf);
     let device = Device::new(agent, BOOK, &first);
@@ -349,7 +367,7 @@ fn a_release_built_again_installs_over_itself() {
 
 /// A peer's operations that no device records: a label past its bound,
 /// which the handler refuses; arguments that do not decode; arguments past
-/// what a call takes; and a command, which no merge entry runs. Each is
+/// what a call takes; and a method the chip does not have. Each is
 /// quarantined with its author named, writes nothing, and stays out after
 /// a replay; the node's valid operation beside them applies.
 #[test]

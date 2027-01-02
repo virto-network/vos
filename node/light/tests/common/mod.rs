@@ -21,13 +21,13 @@ pub fn agent() -> &'static [u8] {
     })
 }
 
-/// The package of the guest at `elf`, as its release `release`.
-pub fn package(elf: PathBuf, release: u32) -> Package {
-    release::package(&std::fs::read(elf).unwrap(), release).unwrap()
+/// The package of the chip whose ELF is at `elf`.
+pub fn package(elf: PathBuf) -> Package {
+    release::package(&std::fs::read(elf).unwrap()).unwrap()
 }
 
 /// The notes chip's package, its first release.
 pub fn notes() -> &'static Package {
     static NOTES: OnceLock<Package> = OnceLock::new();
-    NOTES.get_or_init(|| package(programs::chip_elf("notes"), 1))
+    NOTES.get_or_init(|| package(programs::chip_elf("notes")))
 }

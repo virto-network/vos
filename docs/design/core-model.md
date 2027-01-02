@@ -190,6 +190,8 @@ concurrently without changing chip code.
   - The section is one record behind a version, read strictly: a release 0,
     a name that is no crate's or a byte left over is refused.
   - A node's install does not read it, and takes a package that states none.
+    A light node's package takes its release from it (`light-node.md` §3.2),
+    and is not made of an ELF that states none.
 - **Installing derives the programs:** the chip's program and one kernel
   per attestable method (§11.1). The install record holds their hashes,
   the schema, the transpiler's version and the ELF's hash. An installed

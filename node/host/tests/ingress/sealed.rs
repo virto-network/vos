@@ -183,7 +183,7 @@ fn read(personal: &mut Personal, phone: &mut Phone) {
 fn artifacts() -> (Vec<u8>, Package) {
     let read = |path: std::path::PathBuf| std::fs::read(path).unwrap();
     let agent = release::agent(&read(programs::program_elf("vos-agent"))).unwrap();
-    let notes = release::package(&read(programs::chip_elf("notes")), 1).unwrap();
+    let notes = release::package(&read(programs::chip_elf("notes"))).unwrap();
     (agent, notes)
 }
 

@@ -17,7 +17,10 @@ pub mod wire;
 use crate::wire::{BookError, LABEL_BYTES, SETTING_BYTES, VALUE_BYTES};
 use vos_chip::prelude::*;
 
-#[chip]
+// Each later build of the book's program takes the next number: a device that
+// holds an earlier one installs it, and one that holds this number goes on
+// running the program it has.
+#[chip(release = 1)]
 pub struct DeviceBook {
     /// Each device's label.
     labels: crdt::Map<u32, String>,

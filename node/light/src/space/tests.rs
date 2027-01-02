@@ -228,7 +228,7 @@ fn a_local_chip_is_upgraded_in_place() {
     // The upgrade stands: the earlier release is refused under it.
     assert!(matches!(
         light.install(*instance, &first, Vec::new()),
-        Err(crate::Error::Release { installed }) if installed == first.release + 1
+        Err(crate::Error::Release { installed, .. }) if installed == first.release + 1
     ));
     assert!(!stores::install(&light, &artifacts.books).unwrap());
 }
@@ -345,7 +345,7 @@ fn the_operations_held_run_again_when_the_space_opens() {
 fn artifacts() -> Artifacts {
     use vos_testkit::programs::program_elf;
     let read = |name| std::fs::read(program_elf(name)).unwrap();
-    let package = |name| crate::release::package(&read(name), 1).unwrap().encode();
+    let package = |name| crate::release::package(&read(name)).unwrap().encode();
     Artifacts {
         agent: crate::release::agent(&read("vos-agent")).unwrap(),
         books: vec![

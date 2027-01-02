@@ -30,7 +30,10 @@ use vos_chip::prelude::*;
 /// A pinned method: its space, its agent, its instance and its name.
 type Method = (Space, (u32, (u32, String)));
 
-#[chip]
+// Each later build of the book's program takes the next number: a device that
+// holds an earlier one installs it, and one that holds this number goes on
+// running the program it has.
+#[chip(release = 1)]
 pub struct CredentialBook {
     /// Each membership, by its space.
     spaces: crdt::Map<Space, Enrolled>,

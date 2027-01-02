@@ -491,7 +491,7 @@ fn another_code_or_a_replaced_item_fails_the_handshake() {
 /// The credential book installed on `light`, the club joined, and each
 /// of `devices`' handle there as the registrar's person record holds it.
 fn book(light: &vos_light::Light, devices: &[(u32, u8)]) {
-    let book = crate::common::package(programs::program_elf("vos-credential-book"), 1);
+    let book = crate::common::package(programs::program_elf("vos-credential-book"));
     let outcome = light.install(BOOK, &book, Vec::new()).unwrap();
     assert!(matches!(outcome, Outcome::Done(_)), "{outcome:?}");
     let enrolled = Enrolled {

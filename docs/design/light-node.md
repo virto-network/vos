@@ -369,13 +369,15 @@ operation; randomness and time come from the issuing device inside it.
 - **Authorship:** each device signs its DAG nodes with its sync key; a
   node carries the author's key, sequence and signature, and is sealed
   whole (§3.6).
-- **Versioned operations:** each operation carries its chip's release
-  (`release::Package`'s `release`); one of a later release or an unknown
-  kind is held until the device updates, never quarantined, so devices on
-  different app versions do not diverge (D9). A later release runs every
-  earlier one's operations as they ran; one that cannot starts a new
-  scope and the device re-imports (D7). An install of an earlier release,
-  or another program under the same release, is refused.
+- **Versioned operations:** each operation carries its chip's release,
+  which the chip's ELF states (`#[chip(release = N)]`, `core-model.md`
+  §6.4) and its package takes from it (`release::package`); one of a later
+  release or an unknown kind is held until the device updates, never
+  quarantined, so devices on different app versions do not diverge (D9). A
+  later release runs every earlier one's operations as they ran; one that
+  cannot starts a new scope and the device re-imports (D7). An install of
+  an earlier release, or another program under the same release, is
+  refused; the same program from another build's ELF is not another.
 - **Incremental apply** (`support/merkle-crdt`): only new nodes are
   applied, in causal order, one batch an ingest; nodes before their
   parents are held; equivocations are found at apply and filtered at read
