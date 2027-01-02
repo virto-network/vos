@@ -32,7 +32,7 @@ pub use scale;
 pub use scale::{Decode, DecodeError, Encode};
 #[cfg(not(all(target_arch = "riscv64", target_os = "none")))]
 pub use vos_abi::describe;
-pub use vos_abi::{credentials, jam, schema};
+pub use vos_abi::{credentials, jam, release, schema};
 pub use vos_anchor::{self, SpaceGenesis, SpaceId, WindowClock};
 
 /// The defaults the ABI's bounds are set by: a handler's gas, the serving

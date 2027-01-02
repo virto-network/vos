@@ -1,0 +1,17 @@
+error: a chip's releases are numbered from 1 up, in 32 bits
+ --> tests/compile_fail/release_number.rs:4:18
+  |
+4 | #[chip(release = 0)]
+  |                  ^
+
+error: a chip's releases are numbered from 1 up, in 32 bits
+  --> tests/compile_fail/release_number.rs:10:18
+   |
+10 | #[chip(release = 4294967296)]
+   |                  ^^^^^^^^^^
+
+error: a release is a number alone: write it without `u8`
+  --> tests/compile_fail/release_number.rs:16:18
+   |
+16 | #[chip(release = 2u8)]
+   |                  ^^^

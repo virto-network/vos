@@ -35,6 +35,7 @@ pub(crate) struct Marks {
     pub(crate) known_keys: bool,
     pub(crate) onion_only: bool,
     pub(crate) heap: Option<syn::Expr>,
+    pub(crate) release: Option<u32>,
 }
 
 /// Every error found, reported together.
@@ -63,8 +64,10 @@ pub(crate) fn chip_impl(mut input: ItemStruct, marks: Marks, mut refused: Refuse
         known_keys,
         onion_only,
         heap,
+        release,
     } = marks;
     let heap = heap.map(|heap| quote!(const HEAP: usize = #heap;));
+    let release = release.map(|release| quote!(const RELEASE: u32 = #release;));
     let name = input.ident.clone();
     let mut fields: Vec<_> = input.fields.iter_mut().collect();
     if fields.iter().any(|field| field.ident.is_none()) {
@@ -167,6 +170,7 @@ pub(crate) fn chip_impl(mut input: ItemStruct, marks: Marks, mut refused: Refuse
                     onion_only: #onion_only,
                 };
             #heap
+            #release
         }
 
         impl ::vos_chip::state::BindTables for #name {

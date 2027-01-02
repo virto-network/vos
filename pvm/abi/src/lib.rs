@@ -1,11 +1,11 @@
 //! What a program for the PVM and the tools that derive and prove it agree
 //! on: its identifiers ([`ids`]), its schema ([`schema`]) and the kinds of
 //! invocation its methods declare, what those take and answer
-//! (`describe`, a host's alone), the bounds its memory is laid out by
-//! ([`abi`]), the records of its derivation and its kernels' shapes
-//! ([`records`]), the credential tree a device kernel proves over
-//! ([`credentials`]), and the arguments a JAM node invokes a program with
-//! ([`jam`]).
+//! (`describe`, a host's alone), its name and its release ([`release`]),
+//! the bounds its memory is laid out by ([`abi`]), the records of its
+//! derivation and its kernels' shapes ([`records`]), the credential tree a
+//! device kernel proves over ([`credentials`]), and the arguments a JAM node
+//! invokes a program with ([`jam`]).
 //!
 //! Everything here is SCALE-coded with the workspace codec, the encoding JAM
 //! uses, except the Gray Paper structures in [`jam`], which follow the Gray
@@ -25,6 +25,7 @@ pub mod describe;
 pub mod ids;
 pub mod jam;
 pub mod records;
+pub mod release;
 pub mod schema;
 
 pub use scale;

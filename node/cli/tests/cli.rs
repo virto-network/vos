@@ -521,13 +521,14 @@ fn malformed_arguments_exit_with_code_2() {
     }
 }
 
-/// `vos chip describe` prints a package's methods and the types they name,
-/// a line each, and fails on a program that describes none.
+/// `vos chip describe` prints a package's name and release, its methods and
+/// the types they name, a line each, and fails on a program that describes none.
 #[test]
 fn a_package_is_described() {
     let elf = vos_testkit::programs::chip_elf("ledger");
     let described = vos(["chip".as_ref(), "describe".as_ref(), elf.as_os_str()]);
     let lines: Vec<&str> = described.lines().collect();
+    assert_eq!(lines.first(), Some(&"chip ledger, release 1"));
     assert!(
         lines.contains(&"transfer(from: u64, to: u64, amount: u64) -> Result<(), LedgerError>"),
         "{described}"

@@ -34,6 +34,32 @@ the guest build gives the crate it builds as the program and no other:
 `no_main`, and the guest workspace's `.cargo/config.toml` makes every crate
 `no_std`. `#[chip(heap = N)]` sets the program's heap, 512 KiB by default.
 
+## Its release
+
+A chip's ELF states the chip's name, which is its crate's, and its release:
+
+```rust
+#[chip(release = 2)]
+pub struct Counter {
+```
+
+- **The first release is 1,** which a chip that gives none is. Each build of
+  another program that you publish takes the next number.
+- **A light node alone reads the number.** A device that holds a release
+  installs a later one over it, and refuses an earlier one or another program
+  of the same number. A node, and `chip.upgrade` of `vos-embed`, take any
+  build of a chip, an earlier release's too.
+- **A later release reads what the earlier ones wrote** (below), and one of a
+  chip that merges runs their calls as they ran. One that cannot is another
+  chip, in a crate of another name.
+- **The name is 1 to 64 ASCII letters, digits, `-` and `_`.** Another does not
+  compile for the PVM.
+- **Neither is in the program:** they cost no gas and move no hash of it.
+  `vos chip describe <elf>` prints both.
+- **Publish a chip from its own crate.** A program built from another crate's
+  chip (`vos_chip::program!`) states that chip's name and release, so neither
+  tells the two programs apart.
+
 ## Its state
 
 The struct's fields are handles on rows the agent keeps. They hold no row
@@ -207,10 +233,11 @@ let (method, arguments) = (counter::msg::Add::ID, counter::msg::Add { by: 2 }.en
   callers, give it the old name: `#[msg(name = "add")]`.
 - **The chip's ELF describes each method,** its arguments, its reply and its
   error by name and type, for apps and tools: `vos chip describe <elf>`
-  prints it. There is nothing to write. The description is outside the
-  program, so it costs no gas and moves no hash of it. It is a hint for
-  showing a form, written by whoever built the package and bound to nothing
-  the node enforces: method ids, kinds and roles come from the schema.
+  prints it, under the chip's name and release. There is nothing to write.
+  The description is outside the program, so it costs no gas and moves no
+  hash of it. It is a hint for showing a form, written by whoever built the
+  package and bound to nothing the node enforces: method ids, kinds and
+  roles come from the schema.
   - A struct or an enum of the chip's own crate that derives `Encode` is
     described with its fields, and an alias as the type it names
     (`type Scope = [u8; 16]`). A type of another crate and one with

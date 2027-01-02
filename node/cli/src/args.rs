@@ -95,8 +95,9 @@ pub enum Command {
 
 #[derive(Subcommand)]
 pub enum ChipCommand {
-    /// What the chip says its methods take and answer: each method, then
-    /// each type of the chip's own that they name, a line each.
+    /// What the chip says of itself: its name and release, then what its
+    /// methods take and answer, each method, then each type of the chip's
+    /// own that they name, a line each.
     Describe {
         /// The chip's package, the ELF its crate built.
         elf: PathBuf,

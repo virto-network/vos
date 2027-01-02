@@ -1,0 +1,5 @@
+error: a release given twice
+ --> tests/compile_fail/release_twice.rs:4:21
+  |
+4 | #[chip(release = 1, release = 2)]
+  |                     ^^^^^^^

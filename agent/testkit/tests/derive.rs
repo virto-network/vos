@@ -15,9 +15,10 @@ use proptest::prelude::*;
 use vos_agent_abi::Encode;
 use vos_agent_abi::describe::{self, DescribeError, Description, Method, Type};
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal};
+use vos_agent_abi::release::{self, Release, ReleaseError};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::schema::Schema;
-use vos_pvm_compiler::{DeriveError, INVOCATION_HEAP, derive, description, link_elf_spi};
+use vos_pvm_compiler::{DeriveError, INVOCATION_HEAP, derive, description, link_elf_spi, release};
 use vos_testkit::model::{Model, decode};
 use vos_testkit::programs::{derived, method, package, program_package};
 
@@ -327,13 +328,27 @@ fn symbols_of(elf: &[u8], header: usize) -> Vec<usize> {
         .collect()
 }
 
-/// `elf` with `section` as its description's, after the file's other bytes.
+/// `elf` with `section` as its description's.
 fn described_as(elf: &[u8], section: &[u8]) -> Vec<u8> {
-    let header = section_named(elf, b".vos_describe").expect("a description");
-    let mut described = [elf, section].concat();
+    with_section(elf, b".vos_describe", section)
+}
+
+/// `elf` with `section` as the bytes of its section `name`, after the file's
+/// other bytes.
+fn with_section(elf: &[u8], name: &[u8], section: &[u8]) -> Vec<u8> {
+    let header = section_named(elf, name).expect("the section");
+    let mut other = [elf, section].concat();
     let place = [elf.len() as u64, section.len() as u64].map(u64::to_le_bytes);
-    described[header + 24..header + 40].copy_from_slice(&place.concat());
-    described
+    other[header + 24..header + 40].copy_from_slice(&place.concat());
+    other
+}
+
+/// `elf` with its section `name` under a name that no reader looks for.
+fn without_section(elf: &[u8], name: &[u8]) -> Vec<u8> {
+    let header = section_named(elf, name).expect("the section");
+    let mut other = elf.to_vec();
+    other[header..header + 4].copy_from_slice(&0u32.to_le_bytes());
+    other
 }
 
 /// A little-endian field of `len` bytes at `at`.
@@ -532,6 +547,7 @@ proptest! {
         }
         let _ = derive(&elf);
         let _ = description(&elf);
+        let _ = release(&elf);
     }
 }
 
@@ -596,11 +612,8 @@ fn a_package_describes_its_methods() {
     assert!(opaque(&method("opaque").reply));
 }
 
-/// Every package of the repository describes itself: its methods are its
-/// schema's, by id and name in order, and its encoding reads back as it. A
-/// program with no schema is no chip, and describes nothing.
-#[test]
-fn every_package_describes_its_schemas_methods() {
+/// Every guest program of the repository, by its crate's name.
+fn every_package() -> Vec<(Vec<u8>, String)> {
     let crates = concat!(env!("CARGO_MANIFEST_DIR"), "/../test-chips");
     let of_crates = std::fs::read_dir(crates).unwrap().filter_map(|entry| {
         let path = entry.unwrap().path();
@@ -612,6 +625,15 @@ fn every_package_describes_its_schemas_methods() {
         .lines()
         .filter_map(|line| line.strip_prefix("name = \"")?.strip_suffix('"'));
     packages.extend(of_programs.map(|name| (program_package(name), name.to_string())));
+    packages
+}
+
+/// Every package of the repository describes itself: its methods are its
+/// schema's, by id and name in order, and its encoding reads back as it. A
+/// program with no schema is no chip, and describes nothing.
+#[test]
+fn every_package_describes_its_schemas_methods() {
+    let packages = every_package();
     let mut described = 0;
     for (elf, name) in &packages {
         let description = description(elf).expect(name);
@@ -767,11 +789,96 @@ fn a_description_of_other_methods_is_refused() {
 fn a_program_without_a_description_has_none() {
     let agent = std::fs::read(vos_testkit::programs::program_elf("vos-agent")).unwrap();
     assert_eq!(description(&agent).unwrap(), None);
-    let mut elf = package("ledger");
-    let header = section_named(&elf, b".vos_describe").expect("a description");
-    // A name of the section names' table that no reader looks for.
-    elf[header..header + 4].copy_from_slice(&0u32.to_le_bytes());
+    let elf = without_section(&package("ledger"), b".vos_describe");
     assert_eq!(description(&elf).unwrap(), None);
+}
+
+/// Every package of the repository states its chip's name, the one of the
+/// crate that declares it whichever builds its program, and its release, 1
+/// where it gives none. A program with no schema is no chip, and states
+/// neither.
+#[test]
+fn every_package_states_its_chips_name_and_release() {
+    for (elf, name) in every_package() {
+        let chip = match &name[..] {
+            "vos-agent" | "tracker" => {
+                assert_eq!(release(&elf).unwrap(), None, "{name}");
+                continue;
+            }
+            "big" | "huge" | "lean" | "compact" => "shop",
+            "ample" => "bounds",
+            "roomy" => "kernels",
+            "credentials-next" => "vos-credentials",
+            "personal-next" => "vos-personal",
+            name => name,
+        };
+        let number = match &name[..] {
+            "device-book-next" => 2,
+            _ => 1,
+        };
+        let stated = release(&elf).expect(&name);
+        let name = chip.to_string();
+        assert_eq!(stated, Some(Release { name, number }));
+    }
+}
+
+/// A package's release is in no program derived from it: another, none and
+/// one that does not read move none of them, and another's place and its
+/// symbols' none either.
+#[test]
+fn a_release_is_in_no_program() {
+    const SECTION: &[u8] = b".vos_release";
+    let elf = package("kernels");
+    let derived = derive(&elf).unwrap();
+    let same = |other: &[u8]| {
+        let other = derive(other).unwrap();
+        assert_eq!(other.programs(), derived.programs());
+        assert_eq!(other.schema, derived.schema);
+        // The package is another all the same.
+        assert_ne!(other.elf, derived.elf);
+    };
+    let next = release::section::<{ release::section_len("kernels") }>("kernels", 2);
+    let next = with_section(&elf, SECTION, &next);
+    let number = |elf: &[u8]| release(elf).unwrap().map(|release| release.number);
+    assert_eq!((number(&elf), number(&next)), (Some(1), Some(2)));
+    same(&next);
+
+    let none = without_section(&elf, SECTION);
+    assert_eq!(number(&none), None);
+    same(&none);
+
+    for malformed in [vec![1; 20], vec![0; release::MAX_LEN + 1]] {
+        let malformed = with_section(&elf, SECTION, &malformed);
+        assert!(matches!(
+            release(&malformed),
+            Err(DeriveError::Release(ReleaseError::Malformed))
+        ));
+        same(&malformed);
+    }
+
+    let header = section_named(&elf, SECTION).expect("a release");
+    let symbols = symbols_of(&elf, header);
+    assert!(!symbols.is_empty(), "its static is a symbol");
+    let text = field(&elf, section_named(&elf, b".text").unwrap() + 16, 8);
+    let mut moved = elf.clone();
+    for symbol in symbols {
+        moved[symbol + 8..symbol + 16].copy_from_slice(&(text as u64 + 64).to_le_bytes());
+    }
+    same(&moved);
+}
+
+/// Two sections of a release, as an ELF of two chips would hold, are none.
+#[test]
+fn a_package_states_one_release() {
+    let elf = package("kernels");
+    let names: [&[u8]; 2] = [b".vos_release", b".vos_describe"];
+    let [stated, other] = names.map(|name| section_named(&elf, name).unwrap());
+    let mut twice = elf.clone();
+    twice.copy_within(stated..stated + 64, other);
+    assert!(matches!(
+        release(&twice),
+        Err(DeriveError::Release(ReleaseError::Malformed))
+    ));
 }
 
 /// A device kernel (`#[attestable(device)]`) derives marked: its schema
