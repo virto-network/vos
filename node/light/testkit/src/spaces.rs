@@ -153,6 +153,22 @@ impl Spaces {
         self.ingress[&agent].read(&self.agents, caller, PERSONAL, method, arguments)
     }
 
+    /// `caller`'s call of `Personal`'s `name` at the pool's `agent` at
+    /// `now`, past ingress.
+    pub fn write(
+        &mut self,
+        agent: u32,
+        caller: [u8; 32],
+        name: &str,
+        arguments: impl Encode,
+        now: u64,
+    ) -> Outcome {
+        self.agents.now = self.agents.now.max(now);
+        let mut on = self.agents.agent(AgentId(agent));
+        on.call(Principal::Client(caller), PERSONAL, name, arguments)
+            .outcome
+    }
+
     /// A client's query of `agent`.
     pub fn query(&self, agent: u32, query: &QueryCall) -> Outcome {
         self.ingress[&agent].query(&self.agents, query)

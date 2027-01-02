@@ -459,8 +459,9 @@ pub enum Other {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Newcomer {
     pub device: DeviceId,
-    /// What it calls itself: its own text, which nothing vouches for.
-    pub label: String,
+    /// What it calls itself: its own text, which nothing vouches for;
+    /// `None` when this device cannot open it.
+    pub label: Option<String>,
     /// When its probation ends, by the agent's time: `None` while a removal
     /// against it holds the probation.
     pub ends: Option<u64>,
@@ -1307,6 +1308,12 @@ impl DeviceGroup {
             .collect()
     }
 
+    /// The label of `device` as the log this device read holds it, opened.
+    pub(crate) fn label(&self, device: DeviceId) -> Option<String> {
+        let keys = &self.state.known(device)?.keys;
+        crate::label::open(&self.archive, &keys.sync, &keys.label)
+    }
+
     fn ready(&self) -> Result<DeviceId, GroupError> {
         match self.state.course {
             Course::Following => {}
@@ -1486,7 +1493,8 @@ impl DeviceGroup {
     /// Pair `device` at `now`: the commit adding it, and what the new
     /// device needs over the pairing channel. `owed` is written in the batch
     /// that confirms the add, whichever process follows the log to it, and
-    /// never for a commit abandoned or void.
+    /// never for a commit abandoned or void. `device` goes to the agent as it
+    /// is given, its label sealed by the caller ([`crate::label::seal`]).
     pub fn pair(
         &mut self,
         device: NewDevice,

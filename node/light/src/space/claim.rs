@@ -586,7 +586,8 @@ impl<H: Host> Personal<H> {
         let terms = self.opening(stop, home)?;
         let agent = self.pooled(stop, home)?;
         self.unspent(stop, home, &home.nullifier(secret))?;
-        let device = self.device(held, prompts, home, secret, &request.label)?;
+        let label = held.sealed_label(&request.label)?;
+        let device = self.device(held, prompts, home, secret, label)?;
         // Kept before the words are shown, so a claim after a kill while
         // they were says they are void.
         held.state.kit_shown = true;

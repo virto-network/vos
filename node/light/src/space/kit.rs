@@ -20,11 +20,15 @@ use super::prompts::entered_kit;
 use super::set::{Device, call_placed, post_logged};
 use super::state::KitCall;
 use super::stop::Stop;
-use super::{Error, Host, KnownHome, Personal, Posted, Prompts, answered, evidenced, logged};
+use super::{
+    Error, Host, KnownHome, Personal, Posted, Prompts, answered, evidenced, logged, store_failed,
+};
+use crate::archive::Archive;
 use crate::group::{Evidence, Unplaced, admin_call, signs};
 use crate::home::Home;
 use crate::job::{Kind, Notice};
 use crate::kit::KitSecret;
+use crate::label;
 use crate::route::Purpose;
 
 /// The kit calls a device keeps whose evidence it has yet to post.
@@ -41,7 +45,9 @@ pub struct KitView {
 impl<H: Host> Personal<H> {
     /// The device set and its open operations at the agent `home`'s
     /// `Homes` names for the kit of `kind` entered: what a fresh install
-    /// shows before the kit removes a device or resolves a contest.
+    /// shows before the kit removes a device or resolves a contest. A label
+    /// opens on a device of that space alone: the kit opens none. It waits
+    /// for no flow under way but another of the kit's.
     pub fn kit_view(
         &self,
         prompts: &dyn Prompts,
@@ -56,27 +62,40 @@ impl<H: Host> Personal<H> {
     }
 
     fn viewed(&self, stop: &Stop, home: KnownHome, kit: &KitSecret) -> Result<KitView, Error> {
-        self.with_kit(stop, &home, kit, None, |link, _| {
+        let (views, open) = self.with_kit(stop, &home, kit, None, |link, _| {
             answered(link.settle())?;
             let views = answered(link.query(&msg::Devices {}))?;
             let open = answered(link.query(&msg::Operations { after: None }))?;
-            Ok(KitView {
-                devices: views.into_iter().map(device).collect(),
-                operations: open
-                    .into_iter()
-                    .map(|(index, operation)| Notice::Operation {
-                        index,
-                        by: operation.by,
-                        kind: Kind::of(&operation.op),
-                        target: Kind::target(&operation.op),
-                        matures: operation.matures,
-                        contested: operation.state == OpState::Contested,
-                        at: Some(operation.at),
-                        cannot_resolve: false,
-                        kit_only: false,
-                    })
-                    .collect(),
-            })
+            Ok((views, open))
+        })?;
+        // From the store, read beside whatever holds the space: the view
+        // waits for no flow, and a flow's prompt may ask it.
+        let store = self
+            .owed
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let archive = store.archive().map_err(store_failed)?;
+        Ok(KitView {
+            devices: views
+                .into_iter()
+                .map(|view| device(view, &archive))
+                .collect(),
+            operations: open
+                .into_iter()
+                .map(|(index, operation)| Notice::Operation {
+                    index,
+                    by: operation.by,
+                    kind: Kind::of(&operation.op),
+                    target: Kind::target(&operation.op),
+                    matures: operation.matures,
+                    contested: operation.state == OpState::Contested,
+                    at: Some(operation.at),
+                    cannot_resolve: false,
+                    kit_only: false,
+                })
+                .collect(),
         })
     }
 
@@ -483,12 +502,14 @@ fn overview_head<H: Host>(link: &mut AgentLink<'_, H>) -> Result<Place, Error> {
     })
 }
 
-/// A device of the set as the kit's screen lists it.
-fn device(view: DeviceView) -> Device {
+/// A device of the set as the kit's screen lists it, its label opened with
+/// `archive`.
+fn device(view: DeviceView, archive: &Archive) -> Device {
+    let keys = &view.device.keys;
     Device {
         id: view.id,
-        label: String::from_utf8_lossy(&view.device.keys.label).into_owned(),
-        strong: view.device.keys.class == AdminClass::Strong,
+        label: label::open(archive, &keys.sync, &keys.label),
+        strong: keys.class == AdminClass::Strong,
         standing: view.standing,
         seen: view.seen,
         removed: view.removal.is_some() || view.standing == Standing::Removed,

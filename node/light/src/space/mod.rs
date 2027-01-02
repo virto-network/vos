@@ -77,6 +77,7 @@ mod stop;
 mod stores;
 mod watch;
 
+use std::borrow::Cow;
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -90,11 +91,12 @@ use vos_agent_abi::{Decode, Encode};
 use vos_credentials::wire::Onion;
 use vos_personal::wire::{KitKind, NewDevice};
 
+use crate::archive::Archive;
 use crate::group::{Alarm, DeviceGroup};
 use crate::home::Home;
 use crate::route::{OnionSet, Purpose};
 use crate::sealed_sync::SyncError;
-use crate::{Light, memberships, wire};
+use crate::{Light, label, memberships, wire};
 use link::{Agent, AgentLink, Signer};
 use state::State;
 use stop::{Stops, ended};
@@ -258,6 +260,33 @@ struct Locked {
     stop: Stop,
 }
 
+impl Locked {
+    /// The key archive whose naming secret the space's labels are sealed
+    /// under: the group's, lent, or the store's before it has one.
+    fn archive(&self) -> Result<Cow<'_, Archive>, Error> {
+        match &self.group {
+            Some(group) => Ok(Cow::Borrowed(group.archive())),
+            None => {
+                let archive = self.light.store().archive().map_err(store_failed)?;
+                Ok(Cow::Owned(archive))
+            }
+        }
+    }
+
+    /// `label` of the device whose sync key is `sync`, sealed to the
+    /// devices of the space ([`mod@label`]).
+    fn sealed(&self, sync: &[u8; 32], label: &str) -> Result<Vec<u8>, Error> {
+        let archive = self.archive()?;
+        label::seal(&archive, sync, label)
+            .ok_or_else(|| failed("the operating system gives no randomness"))
+    }
+
+    /// This device's own label, sealed.
+    fn sealed_label(&self, label: &str) -> Result<Vec<u8>, Error> {
+        self.sealed(&self.light.sync_key().verifying_key().to_bytes(), label)
+    }
+}
+
 /// The space held by a flow, a pass or a read of its store: what it holds is
 /// said ([`Personal::say`]) as it is let go, so a status read after is of it.
 struct Held<'a, H: Host> {
@@ -377,8 +406,8 @@ pub struct Personal<H: Host> {
     flows: AtomicU64,
     /// Where every flow under way is told to stop ([`Personal::stop`]).
     stops: Stops,
-    /// The light node's store and the source kept, as an enrollment asks
-    /// them while a flow holds the rest.
+    /// The light node's store and the source kept, as an enrollment and a
+    /// kit's view ask them while a flow holds the rest.
     owed: (Mutex<crate::Store>, Mutex<Option<Vec<u8>>>),
     /// The home kept, as an enrollment asks it while a flow holds the rest.
     home: Mutex<Option<(KnownHome, OnionSet)>>,
@@ -955,14 +984,16 @@ impl<H: Host> Personal<H> {
     }
 
     /// The device's keys at `home`: its sync key, its admin key (made now
-    /// unless kept), its "home" nullifier from `secret`, its label.
+    /// unless kept), its "home" nullifier from `secret`, and `label` as it
+    /// leaves the device: sealed for the agent ([`Locked::sealed_label`]), or
+    /// padded for the device that seals it ([`label::padded`]).
     fn device(
         &self,
         held: &mut Locked,
         prompts: &dyn Prompts,
         home: &Home,
         secret: &crate::DeviceSecret,
-        label: &str,
+        label: Vec<u8>,
     ) -> Result<NewDevice, Error> {
         let admin = match held.state.admin {
             Some(admin) => admin,
@@ -981,7 +1012,7 @@ impl<H: Host> Personal<H> {
                 verified_boot: admin.verified_boot,
             },
             nullifier: home.nullifier(secret),
-            label: label.as_bytes().to_vec(),
+            label,
         })
     }
 }

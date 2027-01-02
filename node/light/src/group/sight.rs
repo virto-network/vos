@@ -2,16 +2,18 @@
 //! read from ([`DeviceGroup::sight`]): plain values, no key and no secret in
 //! them, read against a time again and again with no store and no lock.
 
-use vos_personal::wire::{DeviceId, KitKind, Standing};
+use vos_personal::wire::{DeviceId, KitKind, NewDevice, Standing};
 
 use super::state::Course;
 use super::{Adds, DeviceGroup, Handover, Newcomer, Other};
+use crate::label;
 
 /// A device of the set, as the log this device verified shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Seen {
     id: DeviceId,
-    label: String,
+    /// None when it does not open.
+    label: Option<String>,
     strong: bool,
     active_from: u64,
     /// A removal against it holds its probation.
@@ -35,7 +37,7 @@ impl Seen {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Listed {
     pub(crate) id: DeviceId,
-    pub(crate) label: String,
+    pub(crate) label: Option<String>,
     pub(crate) strong: bool,
     pub(crate) standing: Standing,
     pub(crate) me: bool,
@@ -56,23 +58,20 @@ pub(crate) struct Sight {
     /// A commit waits for its verdict.
     pending: bool,
     /// The device that commit adds: its number, label and class.
-    adding: Option<(DeviceId, String, bool)>,
+    adding: Option<(DeviceId, Option<String>, bool)>,
     devices: Vec<Seen>,
     handovers: Vec<Handover>,
-}
-
-fn text(label: &[u8]) -> String {
-    String::from_utf8_lossy(label).into_owned()
 }
 
 impl DeviceGroup {
     /// What the log this device read says of its set, as it is now.
     pub(crate) fn sight(&self) -> Sight {
         let state = &self.state;
+        let label = |keys: &NewDevice| label::open(&self.archive, &keys.sync, &keys.label);
         let adding = state.pending.as_ref().and_then(|pending| {
             let keys = pending.effect.add.as_ref()?;
             let strong = keys.class == vos_personal::wire::AdminClass::Strong;
-            Some((pending.added?, text(&keys.label), strong))
+            Some((pending.added?, label(keys), strong))
         });
         Sight {
             me: state.id,
@@ -87,7 +86,7 @@ impl DeviceGroup {
                 .iter()
                 .map(|(id, known)| Seen {
                     id: *id,
-                    label: text(&known.keys.label),
+                    label: label(&known.keys),
                     strong: known.strong,
                     active_from: known.active_from,
                     frozen: known.frozen.is_some(),

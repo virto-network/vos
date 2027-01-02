@@ -46,10 +46,13 @@ use crate::home::Home;
 /// The handshake's pattern.
 const PATTERN: &str = "Noise_XXpsk3_25519_ChaChaPoly_BLAKE2b";
 
-/// The code's bytes in the QR: its version first.
-const VERSION: u8 = 2;
+/// The code's bytes in the QR: its version first. A build reads its own
+/// version alone, and so does the handshake, whose prologue names it: both
+/// sides agree on what each message holds, the hello's label padded and in
+/// the clear for the opener to seal.
+const VERSION: u8 = 3;
 const PSK: &[u8] = b"vos/personal/pairing/psk";
-const PROLOGUE: &[u8] = b"vos/personal/pairing/v2";
+const PROLOGUE: &[u8] = b"vos/personal/pairing/v3";
 const ITEM: &[u8] = b"vos/personal/pairing/item";
 const RECEIVED: &[u8] = b"vos/personal/pairing/received";
 const CHECK: &[u8] = b"vos/personal/pairing/check";
@@ -171,6 +174,8 @@ enum Verdict {
 /// agent.
 #[derive(Clone, PartialEq, Eq, Encode, Decode)]
 pub struct Hello {
+    /// Its label in the clear, zero-padded to
+    /// [`LABEL_BYTES`](crate::label::LABEL_BYTES): the opener seals it.
     pub device: NewDevice,
     pub key_package: Vec<u8>,
     pub handles: Vec<(Space, DeviceHandle)>,
@@ -247,8 +252,8 @@ fn psk(code: &[u8; 16], slot: &Scope, identity: &[u8; 32]) -> Zeroizing<[u8; 32]
     Zeroizing::new(crate::hash(PSK, &[code, slot, identity]))
 }
 
-fn prologue(slot: &Scope, identity: &[u8; 32]) -> Vec<u8> {
-    [PROLOGUE, &identity[..], &slot[..]].concat()
+fn prologue(version: &[u8], slot: &Scope, identity: &[u8; 32]) -> Vec<u8> {
+    [version, &identity[..], &slot[..]].concat()
 }
 
 fn received(handover: &[u8]) -> [u8; 32] {
@@ -276,12 +281,23 @@ fn handshake(
     code: &[u8; 16],
     initiator: bool,
 ) -> Result<snow::HandshakeState, PairError> {
+    handshake_of(PROLOGUE, slot, identity, code, initiator)
+}
+
+/// [`handshake`] of the version whose prologue starts with `version`.
+fn handshake_of(
+    version: &[u8],
+    slot: &Scope,
+    identity: &[u8; 32],
+    code: &[u8; 16],
+    initiator: bool,
+) -> Result<snow::HandshakeState, PairError> {
     let params: snow::params::NoiseParams = PATTERN.parse().expect("the pattern parses");
     let builder = snow::Builder::with_resolver(params, Box::new(noise::Resolver));
     let mut keypair = builder.generate_keypair()?;
     let private = Zeroizing::new(core::mem::take(&mut keypair.private));
     let psk = psk(code, slot, identity);
-    let prologue = prologue(slot, identity);
+    let prologue = prologue(version, slot, identity);
     let builder = builder
         .local_private_key(&private)?
         .psk(3, &psk)?
@@ -758,5 +774,58 @@ impl Joiner {
         channel.written += 1;
         self.state = Joining::Greeted(channel, None, Zeroizing::new(Vec::new()));
         Ok(put)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EARLIER: &[u8] = b"vos/personal/pairing/v2";
+    const IDENTITY: [u8; 32] = [5; 32];
+
+    fn opened() -> Code {
+        let offer = Offer {
+            home: Home {
+                space: [1; 32],
+                handle: [2; 32],
+                agent: 1,
+                identity: [3; 32],
+                homes: InstanceId(3),
+                credentials: InstanceId(9),
+            },
+            memberships: Vec::new(),
+        };
+        let (mut opener, drawn) = Opener::open(IDENTITY, offer, 1 << 10).unwrap();
+        opener.code(&drawn, 1, 7, InstanceId(1), Vec::new())
+    }
+
+    /// A code of another version does not read; and the first message of
+    /// either version fails under the other, so a joiner that took one for
+    /// its own sends nothing.
+    #[test]
+    fn another_version_pairs_with_neither_side() {
+        let mut code = opened();
+        let mut bytes = code.to_bytes().to_vec();
+        assert!(Code::from_bytes(&bytes).is_some());
+        for version in [VERSION - 1, VERSION + 1] {
+            bytes[0] = version;
+            assert_eq!(Code::from_bytes(&bytes), None);
+        }
+
+        let earlier = |initiator| {
+            handshake_of(EARLIER, &code.slot, &IDENTITY, &code.code, initiator).unwrap()
+        };
+        assert!(
+            earlier(false)
+                .read_message(&code.ephemeral, &mut [])
+                .is_err()
+        );
+        let mut first = [0; FIRST];
+        earlier(true).write_message(&[], &mut first).unwrap();
+        earlier(false).read_message(&first, &mut []).unwrap();
+        assert!(Joiner::scan(&code).is_ok());
+        code.ephemeral = first;
+        assert_eq!(Joiner::scan(&code).err(), Some(PairError::Handshake));
     }
 }

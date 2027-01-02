@@ -8896,6 +8896,7 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "tokio",
+ "vmls",
  "vos-agent-abi",
  "vos-api",
  "vos-chip",

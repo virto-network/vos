@@ -7,6 +7,7 @@ use vos_agent_abi::{Decode, Encode};
 use vos_personal::wire::NewDevice;
 
 use super::{DeviceGroup, GroupError};
+use crate::label;
 use crate::store::{Store, StoreError};
 
 /// The handovers standing, a row of its own beside the group's state: absent
@@ -17,9 +18,6 @@ const HANDED: &[u8] = b"g/handed";
 /// any is kept and answering the one dropped too. Only where each one kept
 /// ends by its own device's add is none owed for it.
 const KEPT: usize = 16;
-/// The bytes kept of a label. Nothing bounds the one a new device sends but
-/// its slot's item size.
-const LABEL: usize = 64;
 
 /// A device this one gave the space's keys to, and that did not join.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,16 +40,6 @@ pub(super) struct Handed {
     pub(super) epoch: u64,
 }
 
-/// `label` as a row keeps it: text, cut to [`LABEL`] at a character.
-fn kept(label: &[u8]) -> Vec<u8> {
-    let label = String::from_utf8_lossy(label);
-    let mut end = label.len().min(LABEL);
-    while !label.is_char_boundary(end) {
-        end -= 1;
-    }
-    label.as_bytes()[..end].to_vec()
-}
-
 pub(super) fn stored(store: &Store) -> Result<Vec<Handed>, StoreError> {
     match store.group_row(HANDED)? {
         Some(bytes) => Vec::decode_exact(&bytes).ok_or(StoreError::Corrupt),
@@ -65,10 +53,10 @@ pub(super) fn row(handed: &[Handed]) -> (Vec<u8>, Option<Vec<u8>>) {
 }
 
 impl DeviceGroup {
-    /// The group's keys are about to be handed over to `device` at `now`:
-    /// written down, and synced, before this returns. Failed, nothing may be
-    /// handed over, though the next open may find it written. Past sixteen
-    /// the oldest is dropped.
+    /// The group's keys are about to be handed over to `device`, its label
+    /// as its hello sent it, at `now`: written down, and synced, before this
+    /// returns. Failed, nothing may be handed over, though the next open may
+    /// find it written. Past sixteen the oldest is dropped.
     pub fn handing(&mut self, device: &NewDevice, now: u64) -> Result<(), GroupError> {
         let mut handed = self.handed.clone();
         handed.retain(|one| one.sync != device.sync);
@@ -77,7 +65,7 @@ impl DeviceGroup {
         }
         handed.push(Handed {
             sync: device.sync,
-            label: kept(&device.label),
+            label: label::text(&device.label).into_bytes(),
             at: now,
             epoch: self.state.confirmed,
         });
@@ -95,7 +83,7 @@ impl DeviceGroup {
             .iter()
             .filter(|handed| Some(handed.sync) != adding)
             .map(|handed| Handover {
-                label: String::from_utf8_lossy(&handed.label).into_owned(),
+                label: label::text(&handed.label),
                 at: handed.at,
             })
             .collect()

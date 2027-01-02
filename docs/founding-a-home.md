@@ -281,8 +281,10 @@ E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E5E7ACE3621
 - **Can see:** that an agent exists and when it was claimed; how many devices
   it has, their public keys and the recovery kit's, and when one comes or
   goes; when they sync, and how much. Tor hides where devices are.
-- **Cannot see:** what people store. The data is encrypted on the devices, and
-  the home holds no key to it.
+- **Cannot see:** what people store, or what they call their devices. Both are
+  encrypted on the devices, and the home holds no key to them. The exception
+  is a device named by an early build of the app, which sent its name in the
+  clear: that name stays readable in its agent.
 - **Chooses the program** each agent runs: the `Personal` package given to
   `found` and `top-up`, and to `upgrade`, which installs another over the
   agents in use.

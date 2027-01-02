@@ -34,6 +34,6 @@ pub use operator::packages;
 pub use phone::{Asked, Phone, Prompt, hmac};
 pub use reach::Reach;
 pub use world::{
-    Death, Delays, Hook, Kernels, Loopback, Seen, Step, World, address, artifacts, onion_of,
-    personal_package, policy, program, wall,
+    Death, Delays, Hook, Kernels, Loopback, Relist, Seen, Step, World, address, artifacts,
+    onion_of, personal_package, policy, program, wall,
 };
