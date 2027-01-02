@@ -101,7 +101,9 @@ pub enum Error {
     NoLeaf,
     /// `Homes` refused the claim.
     HomeRefused(HomesError),
-    /// The space no longer admits this app's proofs: update the app.
+    /// This app and the space are of different versions, so the space takes
+    /// none of the app's proofs: the app is to be updated, or the space is, by
+    /// whoever runs it.
     Update,
     /// A space's ingress refused a proven call.
     Rejected(String),
@@ -226,9 +228,7 @@ impl std::fmt::Display for Error {
             Error::UnknownAgent => f.write_str("the home's node knows no such agent"),
             Error::NoLeaf => f.write_str("the home's tree holds no leaf of this device"),
             Error::HomeRefused(error) => write!(f, "`Homes` refused the claim: {error:?}"),
-            Error::Update => {
-                f.write_str("the space no longer admits this app's proofs: update the app")
-            }
+            Error::Update => f.write_str("this app and the space are of different versions"),
             Error::Rejected(why) => write!(f, "the space's ingress: {why}"),
             Error::AgentRefused(error) => write!(f, "the personal agent refused: {error:?}"),
             Error::NotTakenYet => f.write_str("the agent has not taken the claim yet"),

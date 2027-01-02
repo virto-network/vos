@@ -254,6 +254,33 @@ fn an_open_claim_refused_behind_the_phrase_shows_new_words() {
     assert_eq!(first.space.status().unwrap().phase, Phase::Held);
 }
 
+/// A home that takes no proof of the program the app proves under, or of its
+/// format, is of another version than the app: the claim is held with the
+/// words written, and ends once the home takes it.
+#[test]
+fn a_home_of_another_version_keeps_the_claim() {
+    use vos_wire::ingress::{CredentialRefusal, Rejection, Response};
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x14);
+    let claim = || {
+        first
+            .space
+            .claim(&first.phone, request(&world, home, KitKind::Phrase))
+    };
+    for refusal in [CredentialRefusal::Binding, CredentialRefusal::Format] {
+        let refused = Response::Rejected(Rejection::Credential(refusal));
+        let mut state = world.state.lock().unwrap();
+        state.refusing.push_back((refused, None));
+        drop(state);
+        assert_eq!(claim(), Err(Error::Update));
+        assert_eq!(first.space.status().unwrap().phase, Phase::Claiming);
+    }
+    claim().unwrap();
+    assert_eq!(first.phone.phrases.lock().unwrap().len(), 1);
+    assert_eq!(first.space.status().unwrap().phase, Phase::Held);
+}
+
 /// A home that holds this device's nullifier spent (its device left or
 /// was removed there within the removal delay) is asked before a move
 /// leaves the space: the move is refused `Spent` with the space kept and

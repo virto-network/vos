@@ -133,14 +133,15 @@ pub fn answer<T: Decode, E: Decode>(outcome: &Outcome) -> Result<Result<T, E>, D
     }
 }
 
-/// Whether a proven call's `answer` refuses its proof's format, or the
-/// kernel release it was proved under, at apply: the space no longer
-/// admits this app's proofs, and the app is to be updated.
+/// Whether a proven call's `answer` refuses its proof's format, the program it
+/// was proved under, which the binding names (none of the window's), or, at
+/// apply, the kernel's release: this app and the space are of different
+/// versions, so the space takes none of its proofs.
 pub fn format_refused(answer: &[u8]) -> bool {
     use vos_agent_abi::abi::Refusal;
     use vos_wire::ingress::CredentialRefusal;
     match credentialed_answer(answer) {
-        Ok(Answer::Refused(CredentialRefusal::Format)) => true,
+        Ok(Answer::Refused(CredentialRefusal::Format | CredentialRefusal::Binding)) => true,
         Ok(Answer::Other(body)) => matches!(
             Response::decode_exact(&body),
             Some(Response::Refused(Refusal::Format | Refusal::Release))
