@@ -123,7 +123,9 @@ impl KitSecret {
             return None;
         }
         let mnemonic = bip39::Mnemonic::from_entropy(&self.bytes[..]).ok()?;
-        let mut words = Zeroizing::new(String::new());
+        // Room for all: one grown leaves what it outgrew unwiped. No word of
+        // the list is over eight letters.
+        let mut words = Zeroizing::new(String::with_capacity(24 * 9));
         for (i, word) in mnemonic.words().enumerate() {
             if i > 0 {
                 words.push(' ');
