@@ -84,16 +84,19 @@ impl<H: Host> Personal<H> {
                 .collect(),
             operations: open
                 .into_iter()
-                .map(|(index, operation)| Notice::Operation {
-                    index,
-                    by: operation.by,
-                    kind: Kind::of(&operation.op),
-                    target: Kind::target(&operation.op),
-                    matures: operation.matures,
-                    contested: operation.state == OpState::Contested,
-                    at: Some(operation.at),
-                    cannot_resolve: false,
-                    kit_only: false,
+                .map(|(index, operation)| {
+                    let contested = operation.state == OpState::Contested;
+                    Notice::Operation {
+                        index,
+                        by: operation.by,
+                        kind: Kind::of(&operation.op),
+                        target: Kind::target(&operation.op),
+                        matures: operation.matures,
+                        contested,
+                        at: Some(operation.at),
+                        cannot_resolve: contested,
+                        kit_only: contested,
+                    }
                 })
                 .collect(),
         })

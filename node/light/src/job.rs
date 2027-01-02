@@ -117,8 +117,9 @@ pub trait Control: Link {
 pub enum Notice {
     /// A device-set operation open at `index`, maturing at `matures`
     /// unless vetoed: `at` is when the log took it, if this pass read it.
-    /// Contested, it waits for a resolution: none of this device's when it
-    /// `cannot_resolve`, the kit's alone when `kit_only` ([`group::Open`]).
+    /// Contested, it waits for the kit's resolution, which alone settles
+    /// it: `cannot_resolve` and `kit_only` are each `contested`
+    /// ([`group::Open`]).
     Operation {
         index: u64,
         by: Signer,

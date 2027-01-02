@@ -401,10 +401,8 @@ pub fn restoring(
 /// An open operation of the device set as this device verified it, for
 /// the chrome: its index, signer and operation, when it matures, whether
 /// it is contested, the devices whose vetoes verified, and whether its
-/// own evidence did; and for a contest, whether this device cannot resolve
-/// it (one of its targets, or not a seasoned strong device, as the agent
-/// rules), and whether fewer than the two devices a resolution needs can,
-/// so the kit alone resolves it.
+/// own evidence did. The kit alone resolves a contest, so `cannot_resolve`
+/// (this device) and `kit_only` are each `contested`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Open {
     pub index: u64,
@@ -465,24 +463,6 @@ pub struct Newcomer {
     /// When its probation ends, by the agent's time: `None` while a removal
     /// against it holds the probation.
     pub ends: Option<u64>,
-}
-
-/// The devices an operation names as its target: those it removes, or
-/// whose admin key it replaces.
-fn targets(op: &Op) -> Vec<DeviceId> {
-    match op {
-        Op::Replace { device, .. } => vec![*device],
-        _ => removes(op),
-    }
-}
-
-/// The devices an operation removes.
-fn removes(op: &Op) -> Vec<DeviceId> {
-    match op {
-        Op::Remove(target) => vec![*target],
-        Op::Regroup(named) => named.clone(),
-        _ => Vec::new(),
-    }
 }
 
 /// A candidate processed on a copy, in memory: after a restart the logged
@@ -993,23 +973,6 @@ impl DeviceGroup {
                     })
                     .collect::<Vec<_>>();
                 let contested = call.rival.is_some() || !vetoes.is_empty();
-                // As the agent rules: a resolution is two seasoned strong
-                // devices', none of them a target of the operation (those
-                // it names) or of its rival (those it removes).
-                let mut named = targets(op);
-                if let Some(Act::Op { op: rival, .. }) = call
-                    .rival
-                    .and_then(|rival| state.call_at(rival))
-                    .map(|rival| &rival.act)
-                {
-                    named.extend(removes(rival));
-                }
-                let resolver = |id: DeviceId| {
-                    !named.contains(&id)
-                        && state.seasoned(id, state.time)
-                        && state.known(id).is_some_and(|known| known.strong)
-                };
-                let resolvers = state.devices.iter().filter(|(id, _)| resolver(*id)).count();
                 Some(Open {
                     index: call.index,
                     by: call.by,
@@ -1018,8 +981,8 @@ impl DeviceGroup {
                     contested,
                     vetoes,
                     verified: call.evidence == Check::Valid && call.awaits.is_none(),
-                    cannot_resolve: contested && !state.id.is_some_and(resolver),
-                    kit_only: contested && resolvers < 2,
+                    cannot_resolve: contested,
+                    kit_only: contested,
                 })
             })
             .collect()
