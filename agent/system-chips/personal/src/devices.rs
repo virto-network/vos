@@ -715,8 +715,8 @@ impl Personal {
     /// resolution decides its contest, and a device's veto of its own
     /// operation withdraws it, unless another device vetoed it since the
     /// veto's call: what one contested is the kit's to decide, so its signer
-    /// cannot withdraw it and open it again. A device's second signature or resolution, which
-    /// a log may hold, decides nothing.
+    /// cannot withdraw it and open it again. A device's second signature or
+    /// resolution, which a log may hold, decides nothing.
     pub(crate) fn evidenced_call(&mut self, ctx: &mut Command<Self>, index: u64, now: u64) {
         match self.log.entries.get(&index).map(|entry| entry.body) {
             Some(Body::Operation { .. }) => self.evidenced_leave(ctx, index, now),

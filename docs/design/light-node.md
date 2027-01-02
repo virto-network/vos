@@ -795,14 +795,17 @@ checks the same in `node/light/src/group/{set,state,follow}.rs`):
    contested; by `d` itself, a leave (rule 10).
 3. **Being targeted suspends no right,** the target's veto included.
 4. **Veto:** any active device may veto a pending operation: contested, it
-   does not mature. Its signer's own veto withdraws it while no other
-   device has vetoed it: cancelled at the veto's evidence, and a removal it
-   was contesting is contested by it no more. Once another device's veto
-   stands, its signer's changes nothing. **Why:** withdrawn then, it could
-   be opened again and again, each time needing a new veto.
+   does not mature. Its signer's own veto withdraws it: cancelled at the
+   veto's evidence, and a removal it was contesting is contested by it no
+   more and due a full delay from then, no sooner. Once another device's
+   veto stands the signer's is refused (`Vetoed`), and one called before it
+   withdraws nothing at its evidence. **Why:** withdrawn then, it could be
+   opened again and again, each time needing a new veto.
 5. **A contest is resolved** by the kit alone, at once (`resolve`). Two
-   removals aimed at each other are one contest. Without the kit, nothing
-   contested matures.
+   removals aimed at each other are one contest: the kit's word for one
+   drops the other, and its drop of one matures the other if that was opened
+   before the kit's call; one opened after it is pending for its own delay.
+   Without the kit, nothing contested matures.
 6. **No device makes another's operation sooner** [E45]: a device's
    `cosign` and `resolve` are refused (`NotSigner`), and each device counts
    neither in the log it reads, so it refuses a maturity granted on one
@@ -830,7 +833,9 @@ kit's cosign or resolution decides nothing until its evidence is logged.
 Keys an operation brings are claimed while it is open, so none can be
 squatted to cancel it. Operations spend no commit quota (the kit's spend
 its daily allowance, 4). Bounds: one open operation of each kind a target
-or agent, two a signer, eight live devices; a call settles at most four due
+or agent, two a signer, eight live devices, and eight withdrawn a device
+whose time has not come, with which it opens none but its leave
+(`Operations`); a call settles at most four due
 steps first, in time order, so no step grows with what an adversary queued
 (settling handlers declare 40M gas; the worst call in a full set takes
 15.2M [measured, deterministic gas], and a test holds it under 20M).
@@ -1067,7 +1072,9 @@ what a user reads is never fetched on demand (C10). A WorkManager job
 pushes, posts `alive` if a restore is pending, reads the log and each
 cursor, applies, and raises a local notification for a pending operation
 from the reading of its call on, unconfirmed until its evidence verified
-(`Notice::Operation`).
+(`Notice::Operation`). The notice says whether the operation is contested, as
+the agent holds it (by a veto without evidence too), and names the removal it
+is one contest with, which taking it back sets free.
 Android runs it late or not at all in the "rare" and "restricted" buckets,
 after a force-stop, and under some OEMs' battery managers; the chrome shows
 each device's last sync and recommends the battery exemption. *Known

@@ -31,7 +31,8 @@
 //!   on batch time, vetoed and contested, a contest resolved by the kit
 //!   alone; no device's signature shortens another operation's wait. The
 //!   kit's operations are cancelled by any device's veto, a restore by any
-//!   device's `alive` too, and a device's by its own. A device whose removal matured has no voice.
+//!   device's `alive` too, and a device's by its own. A device whose
+//!   removal matured has no voice.
 //! - **The lease:** past it the agent is in its grace, refusing pushes, the
 //!   inbox and any commit but one carrying a removal.
 //!

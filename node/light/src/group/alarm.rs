@@ -56,8 +56,8 @@ pub enum Alarm {
     Verdict { epoch: u64 },
     /// The log's entry at `index` asserts a maturity its evidence does not
     /// support: no verified operation, or one whose delay had not passed
-    /// with no verified second signature or resolution, or vetoed. It is
-    /// ignored.
+    /// with no verified second signature or resolution of the kit's, or
+    /// vetoed. It is ignored.
     #[codec(index = 6)]
     Unsigned { index: u64 },
     /// The device's clock and the agent's batch time disagree by `skew_ms`,

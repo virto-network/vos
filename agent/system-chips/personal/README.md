@@ -69,7 +69,8 @@ removal takes effect, even if it is new or lost.
 No device can shorten another's wait. A veto cancels what the recovery kit
 asked for. What a device asked for it only holds, until the kit decides
 (`resolve`): so keep the kit safe. A device takes back what it asked for
-with its own `veto`, as long as no other device has objected.
+with its own `veto`, as long as no other device has objected, and eight
+times at most while they would still be waiting.
 
 Whether an admin key is hardware-held is the device's own word. It decides
 only whether that device waits to add another. Only a device that has been
@@ -113,8 +114,8 @@ cargo test -p vos-testkit --test system personal::
 ```
 
 A few are beside the chip, in [`tests.rs`](src/tests.rs): they hold every
-table to its stored name, and the rules to what an older log may hold. Run
-them in `agent/system-chips`:
+table to its stored name, and the rules to entries a log may hold that no
+call adds. Run them in `agent/system-chips`:
 
 ```sh
 cargo test -p vos-personal

@@ -1,8 +1,9 @@
 //! The device set (`light-node.md` §3.5) on a test home's policy, a day a
 //! minute: standing and seasoning, operations and their delays, vetoes,
-//! contests and the kit's resolutions, a probation frozen under a removal, the kit's operations, a restore and its `R2`, kit rotation,
-//! admin-key replacement, a delayed admin's add, alone in the set and
-//! not, a regroup and a leave.
+//! contests and the kit's resolutions, a probation frozen under a removal,
+//! the kit's operations, a restore and its `R2`, kit rotation, admin-key
+//! replacement, a delayed admin's add, alone in the set and not, a regroup
+//! and a leave.
 
 use vos_personal::wire::{
     AdminClass, Attestation, Body, Cancel, DeviceView, Entry, NewAdmin, OpState, Operation,

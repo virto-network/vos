@@ -77,11 +77,12 @@ ABI and every freed heap block are searched for the secret by its
     kit, a restore among them, and contests a device's, the removal of its
     own device included, which the kit then resolves.
     A rotation it opens cancels the kit's;
-  - anything else it signs (an operation, a commit, a second signature, a
-    resolution) decides nothing, as its evidence is posted by the device's
-    sync key. Until it falls, an operation holds its place among those open,
-    the probation of a device it would remove stands still, and a commit
-    holds the next epoch's place;
+  - an operation or a commit it signs decides nothing, as its evidence is
+    posted by the device's sync key; its second signature and its resolution
+    are refused, as any device's. An operation holds its place among those
+    open, and the probation of a device it would remove stands still, until
+    it falls due, or, vetoed, by this key too, until the kit resolves it; a
+    commit holds the next epoch's place until it falls;
   - it wakes the agent, which settles what is due and decides nothing else;
   - it posts nothing else: no evidence, vote, `alive`, envelope or slot.
 
@@ -149,11 +150,13 @@ What they keep, and whose word they take:
   operation's own, and one of
   - its delay passed, with no verified veto of a device with a voice, no
     rival removal and, for a restore, no `alive` since; a cancelled rival is
-    none once this device verified that its signer's removal matured, or
-    that its signer withdrew it, by its own veto with no other device's
-    standing;
+    none once this device verified that its signer's removal matured; that
+    its signer withdrew it, by its own veto with no other device's standing,
+    from which the delay runs anew; or that the kit dropped it, in a call
+    before this operation's;
   - the kit's verified second signature, for a regroup;
-  - the kit's verified resolution naming it;
+  - the kit's verified resolution naming it, or dropping its rival in a call
+    after this operation's;
   - for a leave, nothing more: its evidence logged before the maturity,
     which is asserted at that entry's own time. Its signer's key is held as
     its own on its probation too, but not while the commit adding it is
