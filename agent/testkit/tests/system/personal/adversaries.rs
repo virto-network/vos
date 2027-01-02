@@ -788,9 +788,10 @@ proptest! {
 }
 
 /// One device and the kit remove every other device of the set, however
-/// many there are and whatever class each is, each vetoing every removal and
-/// one removing the owner's device: each at the kit's resolution, all of
-/// them inside one delay.
+/// many there are and whatever class each is, each vetoing every removal,
+/// signing that it is dropped, and one removing the owner's device, which
+/// each signs too: nothing they sign decides, and each is removed at the
+/// kit's resolution, all of them inside one delay.
 #[test]
 fn one_device_and_the_kit_remove_every_other_device() {
     for others in 1..=7u8 {
@@ -806,11 +807,20 @@ fn one_device_and_the_kit_remove_every_other_device() {
             home.call::<Recorded>(sync(n), "alive", ()).unwrap();
         }
         let started = home.now();
-        home.operate(admin(1), "remove", 0u32).unwrap();
+        let owners = home.operate(admin(1), "remove", 0u32).unwrap();
+        for n in 1..=others {
+            let refused = Err(PersonalError::NotSigner);
+            assert_eq!(home.operate(admin(n), "cosign", owners), refused, "{n}");
+        }
         for target in 1..=others {
             let removal = home.operate(admin(0), "remove", u32::from(target)).unwrap();
             for n in target..=others {
                 home.operate(admin(n), "veto", removal).unwrap();
+            }
+            for n in target..=others {
+                let refused = Err(PersonalError::NotSigner);
+                let drops = home.operate(admin(n), "resolve", (removal, false));
+                assert_eq!(drops, refused, "{n}");
             }
             home.operate(KIT, "resolve", (removal, true)).unwrap();
             let state = home.operation(sync(0), removal).state;
@@ -840,8 +850,48 @@ enum Signed {
     Rotate(u8),
     Regroup(u8),
     Add(u8),
+    /// The evidence of one of the calls it was withheld of.
+    Late(u8),
     /// Batch time passes, in seconds.
     Pass(u16),
+}
+
+/// The admin keys each of the four devices signs with, oldest first: those
+/// a replacement brought it too.
+type Keys = [Vec<[u8; 32]>; 4];
+
+/// A call in the log whose evidence is not: its signer, key, name, index
+/// and the `R2` that rides beside its evidence.
+type Withheld = (u8, [u8; 32], &'static str, u64, Attached);
+
+/// Device `who`'s call of `name`, by its latest admin key admitted: its log
+/// index. Its evidence is posted, or `withheld` kept in it.
+fn sign(
+    home: &mut Home,
+    (who, keys): (u8, &Keys),
+    withheld: Option<&mut Vec<Withheld>>,
+    name: &'static str,
+    (arguments, attached): (impl Encode + Clone, Attached),
+) -> Result<u64, PersonalError> {
+    let who = who % 4;
+    let mut called = Err(PersonalError::NotAdmitted);
+    for &key in keys[who as usize].iter().rev() {
+        let caller = Principal::Client(key);
+        called = home
+            .unevidenced(caller, name, arguments.clone())
+            .map(|index| (key, index));
+        if called != Err(PersonalError::NotAdmitted) {
+            break;
+        }
+    }
+    let (key, index) = called?;
+    match withheld {
+        Some(withheld) => withheld.push((who, key, name, index, attached)),
+        None => {
+            home.post(sync(who), key, name, index, attached)?;
+        }
+    }
+    Ok(index)
 }
 
 fn signed() -> impl Strategy<Value = Signed> {
@@ -856,6 +906,7 @@ fn signed() -> impl Strategy<Value = Signed> {
         1 => who.prop_map(Signed::Rotate),
         1 => who.prop_map(Signed::Regroup),
         2 => who.prop_map(Signed::Add),
+        2 => pick.prop_map(Signed::Late),
         3 => (1u16..200).prop_map(Signed::Pass),
     ]
 }
@@ -879,14 +930,15 @@ fn live_reader(home: &mut Home) -> Principal {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(cases()))]
 
-    /// Four seasoned devices, each of any class, sign anything in any order
-    /// with every call's evidence posted: no device cosigns or resolves, and
-    /// no operation but a leave matures before its delay. An add no one
+    /// Four seasoned devices, each of any class, sign anything in any order,
+    /// by an admin key a replacement brought too, each call's evidence posted
+    /// with it, later or never: no device cosigns or resolves, and no
+    /// operation but a leave matures before its delay. An add no one
     /// answers, opened last, matures at its time and not before.
     #[test]
     fn without_the_kit_nothing_takes_effect_before_its_delay(
         classes in prop::array::uniform4(any::<bool>()),
-        calls in prop::collection::vec(signed(), 1..32),
+        calls in prop::collection::vec((signed(), 0u8..5), 1..32),
     ) {
         let policy = Policy { probation_ms: 5 * MINUTE, ..minutes() };
         let keys = |n: u8| if classes[n as usize] { device(n) } else { delayed(n) };
@@ -900,35 +952,50 @@ proptest! {
         }
         let mut made: Vec<u64> = Vec::new();
         let mut brought = 0u8;
-        for call in calls {
+        let mut admins: Keys = std::array::from_fn(|n| vec![keys(n as u8).admin]);
+        let mut late: Vec<Withheld> = Vec::new();
+        let none = Attached::default;
+        for (call, withheld) in calls {
             let picked = |pick: u8| made.get(pick as usize % made.len().max(1)).copied();
-            let signer = |who: u8| admin(who % 4);
+            let withheld = (withheld == 0).then_some(&mut late);
             let result = match call {
+                Signed::Late(pick) => {
+                    if !late.is_empty() {
+                        let at = pick as usize % late.len();
+                        let (who, key, name, index, attached) = late.swap_remove(at);
+                        let _ = home.post(sync(who), key, name, index, attached);
+                    }
+                    continue;
+                }
                 Signed::Pass(seconds) => {
                     home.pass(u64::from(seconds) * 1000);
                     continue;
                 }
                 Signed::Veto(who, pick) => {
                     if let Some(index) = picked(pick) {
-                        let _ = home.operate(signer(who), "veto", index);
+                        let _ = sign(&mut home, (who, &admins), withheld, "veto", (index, none()));
                     }
                     continue;
                 }
                 Signed::Cosign(who, pick) => {
                     if let Some(index) = picked(pick) {
-                        prop_assert!(home.operate(signer(who), "cosign", index).is_err());
+                        let signer = (who, &admins);
+                        let cosigned = sign(&mut home, signer, None, "cosign", (index, none()));
+                        prop_assert!(cosigned.is_err());
                     }
                     continue;
                 }
                 Signed::Resolve(who, pick, upheld) => {
                     if let Some(index) = picked(pick) {
-                        let resolved = home.operate(signer(who), "resolve", (index, upheld));
+                        let (signer, named) = ((who, &admins), (index, upheld));
+                        let resolved = sign(&mut home, signer, None, "resolve", (named, none()));
                         prop_assert!(resolved.is_err());
                     }
                     continue;
                 }
                 Signed::Remove(who, pick) => {
-                    home.operate(signer(who), "remove", u32::from(pick % 4))
+                    let target = u32::from(pick % 4);
+                    sign(&mut home, (who, &admins), withheld, "remove", (target, none()))
                 }
                 Signed::Replace(who, pick) => {
                     let key = NewAdmin {
@@ -936,17 +1003,18 @@ proptest! {
                         class: AdminClass::Strong,
                         attestation: device(0).attestation,
                     };
-                    home.operate(signer(who), "replace", (u32::from(pick % 4), key))
+                    let (target, next) = (pick % 4, key.key);
+                    let named = (u32::from(target), key);
+                    let index =
+                        sign(&mut home, (who, &admins), withheld, "replace", (named, none()));
+                    if index.is_ok() {
+                        admins[target as usize].push(next);
+                    }
+                    index
                 }
                 Signed::Rotate(who) => {
                     let (kit, r2) = new_kit(brought);
-                    let index = home.operate(signer(who), "rotate", kit);
-                    if let Ok(index) = index {
-                        let n = who % 4;
-                        home.post(sync(n), device(n).admin, "rotate", index, with_r2(r2))
-                            .unwrap();
-                    }
-                    index
+                    sign(&mut home, (who, &admins), withheld, "rotate", (kit, with_r2(r2)))
                 }
                 Signed::Regroup(who) => {
                     let me = u32::from(who % 4);
@@ -956,14 +1024,18 @@ proptest! {
                         .filter(|view| view.id != me && view.device.status == Status::Live)
                         .map(|view| view.id)
                         .collect();
-                    home.operate(signer(who), "regroup", named)
+                    sign(&mut home, (who, &admins), withheld, "regroup", (named, none()))
                 }
-                Signed::Add(who) => home.operate(signer(who), "add", device(16 + brought)),
+                Signed::Add(who) => {
+                    let added = (device(16 + brought), none());
+                    sign(&mut home, (who, &admins), withheld, "add", added)
+                }
             };
             brought += 1;
             made.extend(result);
         }
-        let last = (0..4).find_map(|n| home.operate(admin(n), "add", device(60)).ok());
+        let last = (0..4)
+            .find_map(|n| sign(&mut home, (n, &admins), None, "add", (device(60), none())).ok());
         if let Some(index) = last {
             let reader = live_reader(&mut home);
             let matures = home.operation(reader, index).matures;
