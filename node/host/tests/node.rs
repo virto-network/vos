@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use ed25519_dalek::SigningKey;
-use vos_agent_abi::abi::Refusal;
+use vos_agent_abi::abi::{Failure, Refusal};
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, Session};
 use vos_agent_abi::message::Body;
 use vos_agent_abi::records::{Workflow, WorkflowState};
@@ -196,6 +196,38 @@ fn quiet(node: &Node) {
     wait_until("the node's thread sleeps", || {
         turns_in_a_second(node) <= QUIET
     });
+}
+
+/// A chip that only merge handlers write is refused at its install, before
+/// the agent's log holds anything of it: the log would run none of them.
+/// One with a command beside its merge handler installs after it, and the
+/// log runs that command and not the merge handler.
+#[test]
+fn a_chip_that_only_merges_is_refused() {
+    let programs = Programs::load();
+    let dir = tempfile::tempdir().unwrap();
+    let node = open(dir.path(), &programs);
+    let agent = node.create_agent().unwrap();
+    let before = results(&node, agent);
+    let notes = vos_testkit::programs::package("notes");
+    let refused = smol::block_on(node.install(agent, COUNTER, &notes, vec![]));
+    assert!(
+        matches!(&refused, Err(CallError::Failed(why)) if why.contains("only merge handlers")),
+        "{refused:?}"
+    );
+    assert_eq!(results(&node, agent), before);
+
+    let mixed = vos_testkit::programs::package("mixed");
+    installed(smol::block_on(node.install(agent, COUNTER, &mixed, vec![])));
+    let program = vos_testkit::programs::chip("mixed");
+    let mut session = Requests::new();
+    let mut call = |name| {
+        let method = vos_testkit::programs::method(&program, name);
+        smol::block_on(node.call(agent, session.request(method, 3u64)))
+    };
+    assert_eq!(done(call("increment")), 3);
+    let merged = call("add").unwrap();
+    assert_eq!(merged, Reply::Ran(Outcome::failed(Failure::Unknown)));
 }
 
 /// A node whose agents have nothing due sleeps, with no agent and with

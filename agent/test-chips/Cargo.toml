@@ -8,7 +8,7 @@ members = [
     "counter", "ledger", "poll", "caller", "tracker", "shop", "rounds", "kernels", "tainted", "bounds", "wide",
     "bulky", "greedy", "window", "reader", "accounts", "balance", "shard", "device", "device-next", "chip-device", "gated",
     "home", "personal-next", "door", "big", "huge", "lean", "compact", "ample", "roomy", "notes", "credentials-next", "device-book-next",
-    "forms", "asker", "scribe",
+    "forms", "asker", "scribe", "mixed",
 ]
 resolver = "3"
 

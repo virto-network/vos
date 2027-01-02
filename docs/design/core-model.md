@@ -192,6 +192,10 @@ concurrently without changing chip code.
   - A node's install does not read it, and takes a package that states none.
     A light node's package takes its release from it (`light-node.md` §3.2),
     and is not made of an ELF that states none.
+- **A node refuses to install a chip that only merge handlers write**
+  (§9.4): an agent's log runs none of them, so nothing could change its
+  state there. One with a command or a workflow beside them installs. The
+  check is the installing node's, before the entry: the kernel makes none.
 - **Installing derives the programs:** the chip's program and one kernel
   per attestable method (§11.1). The install record holds their hashes,
   the schema, the transpiler's version and the ELF's hash. An installed

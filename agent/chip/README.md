@@ -177,6 +177,12 @@ pub async fn refund(&mut self, seller: u32) -> Result<Sale, ShopError> {
     `Trapped`, and logs nothing.
   - An `#[attestable]` method's panic logs nothing, nor does any of a chip
     with a device kernel (`#[attestable(device)]`).
+- **Merge handlers and commands run in different places.** A light node
+  installs a chip of merge handlers and queries alone, none with a role, and
+  refuses any other by the name of the first method at fault. An agent on a
+  node, or of an app's `vos-embed` device, refuses a chip that merge
+  handlers alone write: it runs none, so nothing could change the chip's
+  state.
 - **`role` names who may call it.** Installing the chip gives each role name
   a number, and the agent's operator grants a caller that number.
 - **Other guards admit a caller by a proof** instead of a role. The handler

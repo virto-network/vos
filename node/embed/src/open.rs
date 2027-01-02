@@ -894,7 +894,8 @@ fn unopened(error: vos_node::Error) -> Error {
     }
 }
 
-/// The roles `package`'s methods name, each as the app's.
+/// The roles `package`'s methods name, each as the app's, or why no agent
+/// of the device holds its chip.
 fn roles(package: &[u8]) -> Result<Vec<(Vec<u8>, u8)>, Error> {
     let section =
         vos_pvm_compiler::schema(package).map_err(|error| Error::Package(error.to_string()))?;
@@ -904,6 +905,9 @@ fn roles(package: &[u8]) -> Result<Vec<(Vec<u8>, u8)>, Error> {
         return Err(Error::Package(
             "it admits only callers it lists, or that come over Tor, for its whole agent".into(),
         ));
+    }
+    if schema.only_merges() {
+        return Err(Error::OnlyMerges);
     }
     let device_kernel = |method: &MethodSchema| method.kind == Kind::Device;
     if vos_node::DEVICE_FORMATS.is_empty() && schema.methods.iter().any(device_kernel) {

@@ -323,10 +323,12 @@ impl Chip {
 
     /// Put another build of the chip, the ELF `package`, in its place: its
     /// state stays, for the new program to read. Every handle of the chip,
-    /// whichever made the upgrade, runs the new build once this ends. Any
-    /// chip's ELF is taken, and another chip's would misread the state. The
-    /// chip loses its grants, whatever build it is, in the write that puts it
-    /// there: [`Chip::grant`] them again to have it ask.
+    /// whichever made the upgrade, runs the new build once this ends. What
+    /// [`Agent::install`] refuses is refused here, and neither the chip's name
+    /// nor its release is looked at: an earlier release is taken, and another
+    /// chip's ELF, which would misread the state. The chip loses its grants,
+    /// whatever build it is, in the write that puts it there:
+    /// [`Chip::grant`] them again to have it ask.
     pub fn upgrade(&self, package: &[u8]) -> Pending<()> {
         self.agent.put(Some(self.id), package).then(|_| Ok(()))
     }

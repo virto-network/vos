@@ -359,7 +359,7 @@ fn an_operator_deletes_an_agent() {
 /// node derives its programs, the chip's and a kernel per attestable
 /// method, and the install prints their hashes, as the derivation here
 /// gives them. An ELF that is no package is refused before anything is
-/// sent, and the agent refuses an install whose roles leave one unmapped.
+/// sent, as is one whose state only merge handlers write, and the agent refuses an install whose roles leave one unmapped.
 #[test]
 fn an_operator_installs_a_package() {
     let dir = tempfile::tempdir().unwrap();
@@ -371,6 +371,8 @@ fn an_operator_installs_a_package() {
 
     let refused = vos_fails(instance_2(&program_elf("vos-agent")));
     assert!(refused.contains("vos_schema"), "{refused}");
+    let merges = vos_fails(instance_2(&chip_elf("notes")));
+    assert!(merges.contains("only merge handlers"), "{merges}");
     let unmapped = vos(instance_2(&ledger));
     assert!(unmapped.starts_with("failed 6"), "unknown: {unmapped}");
     let installed = vos([

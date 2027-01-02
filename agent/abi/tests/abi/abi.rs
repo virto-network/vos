@@ -267,6 +267,42 @@ fn schemas_read_back_from_their_section_and_validate() {
     );
 }
 
+/// Merge handlers alone write a chip's state when it has one, and neither a
+/// command nor a workflow: queries and attestable methods write none.
+#[test]
+fn a_chip_only_merges_without_a_command_or_a_workflow() {
+    use vos_agent_abi::schema::{Admission, MethodSchema, Schema};
+    let only_merges = |kinds: &[Kind]| {
+        let method = |(at, kind): (usize, &Kind)| MethodSchema {
+            id: MethodId(at as u32 + 1),
+            name: vec![b'a' + at as u8],
+            kind: *kind,
+            role: None,
+            gas: None,
+            linearizable: false,
+            credential: None,
+        };
+        let schema = Schema {
+            methods: kinds.iter().enumerate().map(method).collect(),
+            credentials: false,
+            admission: Admission::default(),
+        };
+        schema.only_merges()
+    };
+    assert!(only_merges(&[Kind::Merge]));
+    assert!(only_merges(&[Kind::Query, Kind::Merge, Kind::Attestable]));
+    for kinds in [
+        &[][..],
+        &[Kind::Query],
+        &[Kind::Attestable],
+        &[Kind::Command],
+        &[Kind::Merge, Kind::Command],
+        &[Kind::Workflow, Kind::Query, Kind::Merge],
+    ] {
+        assert!(!only_merges(kinds), "{kinds:?}");
+    }
+}
+
 /// An admission follows the credentials' part, which a chip that asks
 /// one but is no credential chip and guards nothing carries empty: a
 /// section without one keeps its bytes. An admission that asks nothing, an

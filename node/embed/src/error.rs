@@ -47,6 +47,9 @@ pub enum Error {
     File(String),
     /// The bytes given are no chip an agent of this device can hold.
     Package(String),
+    /// The chip's state is written by merge handlers alone
+    /// (`#[msg(merge)]`), which no agent of this device runs.
+    OnlyMerges,
     /// The chip has no method of that name.
     NoMethod {
         /// The name asked for.
@@ -135,6 +138,12 @@ impl fmt::Display for Error {
             ),
             Error::File(why) => write!(f, "the agent's file: {why}"),
             Error::Package(why) => write!(f, "the chip cannot be installed: {why}"),
+            Error::OnlyMerges => write!(
+                f,
+                "the chip cannot be installed: only merge handlers (`#[msg(merge)]`) write its \
+                 state, and no agent of this device runs one: let a command (`#[msg]` on \
+                 `&mut self`) write it"
+            ),
             Error::NoMethod { method, known } => write!(
                 f,
                 "the chip has no method `{method}`; it has {}",
