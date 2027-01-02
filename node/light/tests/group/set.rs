@@ -186,9 +186,18 @@ fn a_contested_removal_resolved_by_the_kit_is_carried() {
 
 /// Two removals aimed at each other, of which one's signer withdraws its
 /// own: every device closes it and shows the other uncontested, which
-/// matures at its time and is carried, no device raising an alarm.
+/// matures a full delay after the withdrawal, its own time passed or not,
+/// and is carried, no device raising an alarm.
 #[test]
 fn a_removal_whose_rival_is_withdrawn_is_carried() {
+    for waited in [0, policy().operation_delay_ms] {
+        carried_after_a_withdrawal(waited);
+    }
+}
+
+/// [`a_removal_whose_rival_is_withdrawn_is_carried`], the withdrawal made
+/// `waited` after the two removals.
+fn carried_after_a_withdrawal(waited: u64) {
     let (mut home, mut phones) = seasoned(3);
     let remove = |home: &mut Home, phone: &Phone, target: u32| {
         operate(
@@ -208,17 +217,25 @@ fn a_removal_whose_rival_is_withdrawn_is_carried() {
         assert!(open.iter().all(|open| open.contested), "{open:?}");
         assert_eq!(open.len(), 2);
     }
+    home.pass(waited);
+    let withdrawing = home.now();
     let (admin, sync) = (phones[2].admin.clone(), phones[2].sync.clone());
     operate(&mut home, &admin, &sync, "veto", withdrawn.encode(), None);
     assert_eq!(state(&home, &phones[0], ours), OpState::Pending);
+    let reader = phones[0].sync_key();
+    let matures = home
+        .query::<Operation>(reader, "operation", ours.encode())
+        .unwrap()
+        .matures;
+    assert!(matures >= withdrawing + policy().operation_delay_ms);
     signed(&settle(&mut home, &mut all(&mut phones)));
     for phone in &mut phones {
         let open = phone.group().operations();
         let open: Vec<_> = open
             .iter()
-            .map(|open| (open.index, open.contested))
+            .map(|open| (open.index, open.contested, open.matures))
             .collect();
-        assert_eq!(open, vec![(ours, false)]);
+        assert_eq!(open, vec![(ours, false, matures)]);
     }
     home.pass(policy().operation_delay_ms);
     phones[0].alive(&mut home);
@@ -231,6 +248,39 @@ fn a_removal_whose_rival_is_withdrawn_is_carried() {
     assert_eq!(owed(&home, &mut owners[0]), vec![2]);
     let events = relayed(&home, &owners[0], &mut removed[0]);
     assert!(events.contains(&Event::Removed), "{events:?}");
+}
+
+/// Operators assert that a removal matured before a full delay passed since
+/// its rival's withdrawal, its own time passed: it is `Unsigned` on every
+/// device.
+#[test]
+fn a_maturity_inside_the_delay_of_a_withdrawal_is_unsigned() {
+    let (mut home, mut phones) = seasoned(3);
+    let call = |home: &mut Home, phone: &Phone, name: &str, arguments: Vec<u8>| {
+        operate(home, &phone.admin, &phone.sync, name, arguments, None)
+    };
+    let withdrawn = call(&mut home, &phones[2], "remove", 0u32.encode());
+    let rival = call(&mut home, &phones[0], "remove", 2u32.encode());
+    home.pass(policy().operation_delay_ms);
+    call(&mut home, &phones[2], "veto", withdrawn.encode());
+    for phone in &mut phones {
+        let (cursor, before) = phone.group().view();
+        let mut entries = home.log(phone.sync_key(), cursor).unwrap();
+        let at = home.now() + policy().operation_delay_ms - 2;
+        let settled = Body::Settled {
+            op: rival,
+            state: OpState::Matured { at },
+        };
+        let index = append(&mut entries, before, at, settled);
+        append(&mut entries, before, at, Body::Matured { device: 2 });
+        let events = phone.group().follow(entries).unwrap();
+        assert!(
+            events.contains(&Event::Alarm(Alarm::Unsigned { index })),
+            "{events:?}"
+        );
+        assert!(!events.contains(&Event::Removed), "{events:?}");
+        assert!(owed(&home, phone).is_empty());
+    }
 }
 
 /// Operators assert that one of two removals aimed at each other was

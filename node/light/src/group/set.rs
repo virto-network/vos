@@ -8,7 +8,7 @@
 
 use vos_agent_abi::ids::MethodId;
 use vos_personal::msg;
-use vos_personal::wire::{AdminCall, AdminClass, DeviceId, Op, Signer};
+use vos_personal::wire::{AdminCall, AdminClass, Cancel, DeviceId, Op, Signer};
 use vos_wire::ingress::CallMessage;
 
 use super::follow::verifies;
@@ -715,46 +715,64 @@ impl DeviceGroup {
                     && matches!(&call.act, Act::Op { op, matures }
                         if *matures <= cutoff && removes(op).contains(&device))
                     && self.rival(call.index).is_none()
-                    && !state.set.operations.iter().any(|veto| {
-                        veto.act == Act::Veto(call.index)
-                            && veto.evidence != Check::Invalid
-                            && veto.device().is_some_and(|device| state.voiced(device))
-                    })
+                    && !self.vetoed(call.index, None)
             })
     }
 
-    /// The log closed the operation at `op` without its maturity. It
-    /// contests its rival no more on what this device verified, never on
-    /// the log's word alone: its signer's removal matured, or its signer
-    /// withdrew it, by its own verified veto and no veto of another device
-    /// with a voice.
-    pub(super) fn cancelled(&mut self, op: u64) {
-        let signer = self.state.call_at(op).and_then(Call::device);
-        let lifted = signer.is_some_and(|signer| {
-            let left = self.state.known(signer);
-            if left.is_some_and(|known| known.matured.is_some() || known.out) {
-                return true;
-            }
-            let vetoes = || {
-                let calls = self.state.set.operations.iter();
-                calls.filter(|call| call.act == Act::Veto(op))
-            };
-            let own = vetoes().any(|veto| {
-                veto.device() == Some(signer)
-                    && veto.evidence == Check::Valid
-                    && veto.awaits.is_none()
-            });
-            let others = vetoes().any(|veto| {
-                veto.evidence != Check::Invalid
-                    && veto
-                        .device()
-                        .is_some_and(|device| device != signer && self.state.voiced(device))
-            });
-            own && !others
+    /// Whether a veto of the operation at `op` stands: of a device with a
+    /// voice, other than `but`, and not found unsigned. One whose evidence
+    /// the log does not hold stands too, as at the agent.
+    pub(super) fn vetoed(&self, op: u64, but: Option<DeviceId>) -> bool {
+        let state = &self.state;
+        state.set.operations.iter().any(|veto| {
+            veto.act == Act::Veto(op)
+                && veto.evidence != Check::Invalid
+                && veto
+                    .device()
+                    .is_some_and(|device| Some(device) != but && state.voiced(device))
+        })
+    }
+
+    /// Whether the signer of the operation at `op` withdrew it: by its own
+    /// verified veto, with no other device's standing.
+    fn withdrawn(&self, op: u64) -> bool {
+        let Some(signer) = self.state.call_at(op).and_then(Call::device) else {
+            return false;
+        };
+        let own = self.state.set.operations.iter().any(|veto| {
+            veto.act == Act::Veto(op)
+                && veto.device() == Some(signer)
+                && veto.evidence == Check::Valid
+                && veto.awaits.is_none()
         });
-        if lifted {
+        own && !self.vetoed(op, Some(signer))
+    }
+
+    /// The log closed the operation at `op` without its maturity, for
+    /// `why`. It contests its rival no more on what this device verified,
+    /// never on the log's word alone: its signer's removal matured; or its
+    /// signer withdrew it, from which the rival waits a full delay.
+    pub(super) fn cancelled(&mut self, op: u64, why: Cancel) {
+        let (time, delay) = (self.state.time, self.state.policy.operation_delay_ms);
+        let earliest = match why {
+            Cancel::Signer => {
+                let signer = self.state.call_at(op).and_then(Call::device);
+                let left = signer.and_then(|signer| self.state.known(signer));
+                left.filter(|known| known.matured.is_some() || known.out)
+                    .map(|_| 0)
+            }
+            Cancel::Veto => self.withdrawn(op).then(|| time.saturating_add(delay)),
+            _ => None,
+        };
+        if let Some(earliest) = earliest {
             for call in &mut self.state.set.operations {
-                call.rival = call.rival.filter(|rival| *rival != op);
+                if call.rival != Some(op) {
+                    continue;
+                }
+                call.rival = None;
+                if let Act::Op { matures, .. } = &mut call.act {
+                    *matures = (*matures).max(earliest);
+                }
             }
         }
         if let Some((Op::Rotate(kit) | Op::Restore { kit, .. }, _)) =

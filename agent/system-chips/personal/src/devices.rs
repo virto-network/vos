@@ -699,7 +699,7 @@ impl Personal {
                         .prefix(&op)
                         .all(|(vetoer, ())| vetoer == by) =>
             {
-                self.cancel(op, Cancel::Veto, now);
+                self.withdraw(op, now);
             }
             _ => {}
         }
@@ -883,7 +883,7 @@ impl Personal {
     }
 
     /// Lift a contest left with no veto of a device with a voice and no
-    /// rival: pending again, due no sooner than `at`.
+    /// rival: pending again, due at its time, no sooner than `at`.
     fn reopen(&mut self, index: u64, at: u64, now: u64) {
         let Some(mut operation) = self.operations.by_index.get(&index) else {
             return;
@@ -942,6 +942,19 @@ impl Personal {
             self.thaw(target, now);
         }
         rival
+    }
+
+    /// Cancel the open operation at `index`, which its signer withdrew. The
+    /// removal it was contesting removes that signer, so it is due no sooner
+    /// than a full delay from `now`, whatever vetoes it still has.
+    fn withdraw(&mut self, index: u64, now: u64) {
+        let delayed = now.saturating_add(self.policy().operation_delay_ms);
+        if let Some(rival) = self.operations.rivals.get(&index) {
+            self.operations.by_index.update(&rival, |rival| {
+                rival.matures = rival.matures.max(delayed);
+            });
+        }
+        self.cancel(index, Cancel::Veto, now);
     }
 
     /// Cancel the open operation at `index`; its rival's contest is lifted.

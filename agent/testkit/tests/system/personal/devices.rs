@@ -332,20 +332,26 @@ fn its_signers_veto_withdraws_nothing_another_device_vetoed() {
 }
 
 /// Of two removals aimed at each other, the one its signer withdraws
-/// contests the other no more: pending again, it matures at its own time,
-/// unless another device vetoed it.
+/// contests the other no more: pending again, it matures a full delay after
+/// the withdrawal, its own time passed or not, unless another device vetoed
+/// it.
 #[test]
 fn a_withdrawn_removal_contests_its_rival_no_more() {
-    for vetoed in [false, true] {
+    for (vetoed, waited) in [(false, 0), (false, 10), (true, 0), (true, 10)] {
         let mut home = seasoned(3);
         let withdrawn = home.operate(admin(0), "remove", 1u32).unwrap();
         let rival = home.operate(admin(1), "remove", 0u32).unwrap();
-        let matures = home.operation(sync(0), rival).matures;
         if vetoed {
             home.operate(admin(2), "veto", rival).unwrap();
         }
+        home.pass(waited * MINUTE);
         assert_eq!(state(&home, sync(0), rival), OpState::Contested);
         home.operate(admin(0), "veto", withdrawn).unwrap();
+        let matures = home.operation(sync(0), rival).matures;
+        let OpState::Cancelled { at, .. } = state(&home, sync(0), withdrawn) else {
+            panic!("withdrawn");
+        };
+        assert_eq!(matures, at + minutes().operation_delay_ms);
         assert_eq!(
             cancelled(state(&home, sync(0), withdrawn)),
             Some(Cancel::Veto)
@@ -356,6 +362,9 @@ fn a_withdrawn_removal_contests_its_rival_no_more() {
             OpState::Pending
         };
         assert_eq!(state(&home, sync(0), rival), after);
+        home.pass(matures - 2 - home.now());
+        home.wake(sync(2)).unwrap();
+        assert_eq!(state(&home, sync(2), rival), after);
         home.pass(10 * MINUTE);
         home.wake(sync(2)).unwrap();
         let after = if vetoed {

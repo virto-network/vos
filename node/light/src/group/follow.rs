@@ -220,9 +220,9 @@ impl DeviceGroup {
                     self.state.sent.retain(|sent| sent.index != Some(op));
                     self.asserted(index, op, at, events)?
                 }
-                OpState::Cancelled { .. } => {
+                OpState::Cancelled { why, .. } => {
                     self.state.sent.retain(|sent| !sent.about(op));
-                    self.cancelled(op)
+                    self.cancelled(op, why)
                 }
                 OpState::Pending | OpState::Contested | OpState::Carried { .. } => {}
             },
