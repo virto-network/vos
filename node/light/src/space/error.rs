@@ -76,6 +76,9 @@ pub enum Error {
     /// The home asks more work of an open claim than this device does
     /// ([`Settings::max_work`](super::Settings::max_work)): none was done.
     TooMuchWork { difficulty: u8 },
+    /// The home takes no more open claims in the period it counts them by: one
+    /// is for later. No kit was shown.
+    NoClaimLeft,
     /// The home's registrar refused the open claim.
     OpenClaimRefused(String),
     /// The home has no agent to give.
@@ -219,6 +222,9 @@ impl std::fmt::Display for Error {
                 f,
                 "the home asks for {difficulty} bits of work, more than this device does for one"
             ),
+            Error::NoClaimLeft => {
+                f.write_str("the home takes no more claims for the moment: claim later")
+            }
             Error::OpenClaimRefused(why) => write!(f, "the open claim: {why}"),
             Error::NoAgentToGive => f.write_str("the home has no agent to give"),
             Error::NoAgentForKit => f.write_str("the home holds no agent for this kit"),

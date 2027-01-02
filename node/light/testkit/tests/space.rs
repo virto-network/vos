@@ -31,13 +31,15 @@ use vos_light::space::{
 use vos_light::{Config, Light};
 use vos_light_testkit::spaces::CREDENTIALS;
 use vos_light_testkit::{
-    Asked, Death, Delays, Phone, Prompt, Reach, Relist, Step, World, artifacts, policy,
+    Asked, Death, Delays, Phone, Prompt, Reach, Relist, Step, World, artifacts, packages, policy,
 };
 use vos_personal::msg;
 use vos_personal::wire::{
     Body, DeviceView, Entry, KitKind, NewDevice, PERSONAL, PersonalError, Policy, Standing, Vote,
     Voted, vote_message,
 };
+
+use vos_keeper::Change;
 
 const HOME: [u8; 32] = [0x61; 32];
 
@@ -279,6 +281,50 @@ fn a_home_of_another_version_keeps_the_claim() {
     claim().unwrap();
     assert_eq!(first.phone.phrases.lock().unwrap().len(), 1);
     assert_eq!(first.space.status().unwrap().phase, Phase::Held);
+}
+
+/// A home that takes no more claims in its period is refused before a kit is
+/// shown, but to a device it enrolled already, whose claim goes on.
+#[test]
+fn a_home_with_no_claim_left_shows_no_kit() {
+    let world = world();
+    let home = world.home_agent(HOME);
+    let mut founding = world.founding(HOME, 2, 4);
+    founding.opening.cap = 1;
+    let (packages, nothing) = (packages(), Change::Nothing);
+    let keeper = world.keeper(home);
+    keeper
+        .found(&founding, packages, nothing, &mut |_| {})
+        .unwrap();
+
+    let enrolled = device(&world, 0x16);
+    let root = world.root(home);
+    let declines = Asked {
+        phone: &enrolled.phone,
+        at: |prompt| {
+            if prompt != Prompt::Phrase {
+                return Ok(());
+            }
+            while world.root(home) == root {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            Err(Error::Declined)
+        },
+    };
+    let claim = |device: &Device, prompts: &dyn Prompts| {
+        device
+            .space
+            .claim(prompts, request(&world, home, KitKind::Phrase))
+    };
+    assert_eq!(claim(&enrolled, &declines), Err(Error::KitNotWritten));
+
+    let late = device(&world, 0x17);
+    for _ in 0..2 {
+        assert_eq!(claim(&late, &late.phone), Err(Error::NoClaimLeft));
+        assert_eq!(late.space.status().unwrap().phase, Phase::None);
+    }
+    assert_eq!(late.phone.phrases.lock().unwrap().len(), 0);
+    claim(&enrolled, &enrolled.phone).unwrap();
 }
 
 /// A home that holds this device's nullifier spent (its device left or

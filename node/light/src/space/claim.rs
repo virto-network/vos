@@ -98,6 +98,14 @@ fn voided(why: &str) -> String {
          ones."
     )
 }
+/// What a registrar answered an open claim's call.
+enum Opened {
+    Made,
+    /// The member was enrolled before.
+    Enrolled,
+    Refused(String),
+}
+
 /// The pages of a home's feed one read of its tree follows: a claim looks
 /// at its deadline between two reads, so each is a short one.
 const FEED_PAGES: usize = 64;
@@ -193,20 +201,42 @@ impl<H: Host> Personal<H> {
             &|| !stop.is_stopped(),
         )
         .ok_or(Error::Stopped)?;
+        match self.open_call(stop, home, member, nonce)? {
+            Opened::Made | Opened::Enrolled => Ok(()),
+            Opened::Refused(why) => Err(Error::OpenClaimRefused(why)),
+        }
+    }
+
+    /// Whether the registrar at `home` enrolled `member` before. An open claim
+    /// with no work done tells: the registrar looks at that first, then at the
+    /// claims left, then at the work.
+    fn member_at(&self, stop: &Stop, home: &Home, member: &[u8; 32]) -> Result<bool, Error> {
+        let opened = self.open_call(stop, home, member, 0)?;
+        Ok(!matches!(opened, Opened::Refused(_)))
+    }
+
+    /// The open claim's call of `member` at `home`, its work's answer `nonce`.
+    fn open_call(
+        &self,
+        stop: &Stop,
+        home: &Home,
+        member: &[u8; 32],
+        nonce: u64,
+    ) -> Result<Opened, Error> {
         let now = self.time(stop, To::Home(home.handle), Purpose::Member)?;
         let request = home::open_claim(home, member, nonce, now).map_err(failed)?;
         let outcome =
             wire::outcome(&self.ask(stop, To::Home(home.handle), Purpose::Member, &request)?)
                 .map_err(failed)?;
-        match &outcome {
-            Outcome::Done(_) => Ok(()),
+        Ok(match &outcome {
+            Outcome::Done(_) => Opened::Made,
             Outcome::Failed { detail, .. }
                 if CredentialError::decode_exact(detail) == Some(CredentialError::Enrolled) =>
             {
-                Ok(())
+                Opened::Enrolled
             }
-            other => Err(Error::OpenClaimRefused(format!("{other:?}"))),
-        }
+            other => Opened::Refused(format!("{other:?}")),
+        })
     }
 
     /// What a claim does while its kit is written down, one at a time,
@@ -607,6 +637,9 @@ impl<H: Host> Personal<H> {
         let kept = &request.home;
         let home = &kept.home;
         let terms = self.opening(stop, home)?;
+        if terms.left == 0 && !self.member_at(stop, home, member)? {
+            return Err(Error::NoClaimLeft);
+        }
         let agent = self.pooled(stop, home)?;
         let nullifier = home.nullifier(secret);
         self.holds_no_other(stop, home, &nullifier, None)?;
