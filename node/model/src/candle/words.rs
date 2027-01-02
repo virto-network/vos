@@ -1,5 +1,7 @@
 //! The model's words: text to tokens and back, and the grammar of a schema.
 
+use std::fs::File;
+use std::io::Read;
 use std::path::Path;
 
 use llguidance::api::TopLevelGrammar;
@@ -8,6 +10,10 @@ use llguidance::{Matcher, ParserFactory};
 use serde_json::Value;
 use tokenizers::Tokenizer;
 use toktrie_hf_tokenizers::ByteTokenizer;
+
+/// The most bytes of a `tokenizer.json`: room for several hundred thousand
+/// words.
+const MOST: u64 = 64 << 20;
 
 pub struct Words {
     tokenizer: Tokenizer,
@@ -20,7 +26,18 @@ impl Words {
     /// The words in the `tokenizer.json` at `path`, of a model that knows
     /// `vocabulary` tokens and ends a text with one of `ends`.
     pub fn read(path: &Path, vocabulary: usize, ends: &[u32]) -> Result<Self, String> {
-        let tokenizer = Tokenizer::from_file(path).map_err(|error| error.to_string())?;
+        let mut file = Vec::new();
+        let read = File::open(path).and_then(|from| from.take(MOST + 1).read_to_end(&mut file));
+        read.map_err(|error| error.to_string())?;
+        if file.len() as u64 > MOST {
+            return Err(format!("it is over {} MiB", MOST >> 20));
+        }
+        let tokenizer = Tokenizer::from_bytes(&file).map_err(|error| error.to_string());
+        let mut tokenizer = tokenizer?;
+        // A prompt is read whole and as it is, or refused.
+        let whole = tokenizer.with_truncation(None).map(|_| ());
+        whole.map_err(|error| error.to_string())?;
+        tokenizer.with_padding(None);
         let mut words = ByteTokenizer::from_tokenizer(tokenizer.clone());
         let known = words.as_ref().map(|words| words.tokrx_info().vocab_size);
         let known = known.map_err(|error| error.to_string())?;

@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use candle_core::quantized::gguf_file::{Content, TensorInfo, Value};
+use candle_core::quantized::gguf_file::{Content, Value};
 use candle_core::{CpuStorage, utils};
 
 use super::map::Map;
@@ -62,36 +62,56 @@ struct Layer {
     down: Matrix,
 }
 
+/// What the app is told of a model whose weights are damaged.
+const NO_NUMBER: &str = "what it computes is no number";
+
 /// The tensors of a file, each taken once.
 struct Tensors<'a> {
     map: &'a Arc<Map>,
-    start: u64,
-    left: HashMap<&'a str, &'a TensorInfo>,
+    /// The dimensions of each one left, and where it is.
+    left: HashMap<&'a str, (&'a [usize], Place)>,
 }
 
-impl Tensors<'_> {
+impl<'a> Tensors<'a> {
+    /// Those of `content`, if each is whole in the file, in bytes of its own.
+    fn of(content: &'a Content, map: &'a Arc<Map>) -> Result<Self, String> {
+        let (start, end) = (content.tensor_data_offset, map.bytes().len());
+        let mut left = HashMap::new();
+        for (name, info) in &content.tensor_infos {
+            let (shape, kind) = (info.shape.dims(), info.ggml_dtype);
+            // With what is read from the file, none of this may wrap.
+            let place = || {
+                let mut sizes = shape.iter();
+                let count = sizes.try_fold(1usize, |all, n| all.checked_mul(*n))?;
+                let len = (count / kind.block_size()).checked_mul(kind.type_size())?;
+                let at = usize::try_from(start.checked_add(info.offset)?).ok()?;
+                // Each row is blocks of its own.
+                let whole = shape.last()?.is_multiple_of(kind.block_size());
+                let fits = at.checked_add(len)? <= end;
+                (whole && fits).then_some(Place { kind, at, len })
+            };
+            let place = place().ok_or_else(|| format!("`{name}` is not whole in the file"))?;
+            left.insert(name.as_str(), (shape, place));
+        }
+        let places = left
+            .values()
+            .map(|(_, place)| (place.at, place.at + place.len));
+        let mut places: Vec<_> = places.collect();
+        places.sort_unstable();
+        if places.windows(2).any(|two| two[0].1 > two[1].0) {
+            return Err("its tensors overlap".into());
+        }
+        Ok(Self { map, left })
+    }
+
     /// Where the tensor `name` is, which is to have the dimensions `shape`.
     fn take(&mut self, name: &str, shape: &[usize]) -> Result<Place, String> {
-        let info = self.left.remove(name);
-        let info = info.ok_or_else(|| format!("it has no `{name}`"))?;
-        if info.shape.dims() != shape {
-            let found = info.shape.dims();
-            return Err(format!("`{name}` is {found:?}, where {shape:?} is right"));
+        let found = self.left.remove(name);
+        let (found, place) = found.ok_or_else(|| format!("it has no `{name}`"))?;
+        match found == shape {
+            true => Ok(place),
+            false => Err(format!("`{name}` is {found:?}, where {shape:?} is right")),
         }
-        let kind = info.ggml_dtype;
-        // With what is read from the file, none of this may wrap.
-        let place = || {
-            let count = shape
-                .iter()
-                .try_fold(1usize, |all, n| all.checked_mul(*n))?;
-            let blocks = count / kind.block_size();
-            let len = blocks.checked_mul(kind.type_size())?;
-            let at = usize::try_from(self.start.checked_add(info.offset)?).ok()?;
-            let whole = count.is_multiple_of(kind.block_size());
-            let fits = at.checked_add(len)? <= self.map.bytes().len();
-            (whole && fits).then_some(Place { kind, at, len })
-        };
-        place().ok_or_else(|| format!("`{name}` is not whole in the file"))
     }
 
     fn matrix(&mut self, name: &str, shape: (usize, usize)) -> Result<Matrix, String> {
@@ -102,7 +122,11 @@ impl Tensors<'_> {
     fn vector(&mut self, name: &str, count: usize) -> Result<Vec<f32>, String> {
         let place = self.take(name, &[count])?;
         let vector = place.vector(self.map, count);
-        vector.map_err(|error| format!("`{name}`: {error}"))
+        let vector = vector.map_err(|error| format!("`{name}`: {error}"))?;
+        match vector.iter().all(|one| one.is_finite()) {
+            true => Ok(vector),
+            false => Err(format!("`{name}` holds what is no number")),
+        }
     }
 }
 
@@ -184,14 +208,9 @@ impl Llama {
                 "it is of the kind {kind:?}, and {KIND:?} is handled"
             ));
         }
-        let infos = content.tensor_infos.iter();
-        let mut tensors = Tensors {
-            map,
-            start: content.tensor_data_offset,
-            left: infos.map(|(name, info)| (name.as_str(), info)).collect(),
-        };
+        let mut tensors = Tensors::of(content, map)?;
         let vocabulary = match tensors.left.get("token_embd.weight") {
-            Some(info) => info.shape.dims().first().copied().unwrap_or(0),
+            Some((shape, _)) => shape.first().copied().unwrap_or(0),
             None => 0,
         };
         let shape = Shape::read(content, vocabulary)?;
@@ -217,19 +236,14 @@ impl Llama {
         }
         let norm = tensors.vector("output_norm.weight", width)?;
         let words = (vocabulary, width);
+        let place = tensors.take("token_embd.weight", &[vocabulary, width])?;
+        let matrix = || Matrix::new(map, place, words).map_err(|error| error.to_string());
         // Without one of its own, the output is the words' matrix again.
         let out = match tensors.left.contains_key("output.weight") {
             true => tensors.matrix("output.weight", words)?,
-            false => {
-                let place = tensors.take("token_embd.weight", &[vocabulary, width])?;
-                let info = content.tensor_infos.get_key_value("token_embd.weight");
-                tensors
-                    .left
-                    .extend(info.map(|(name, info)| (name.as_str(), info)));
-                Matrix::new(map, place, words).map_err(|error| error.to_string())?
-            }
+            false => matrix()?,
         };
-        let words = tensors.matrix("token_embd.weight", words)?;
+        let words = matrix()?;
 
         let base = float(content, "rope.freq_base").unwrap_or(10_000.0);
         let pairs = shape.head / 2;
@@ -261,6 +275,20 @@ impl Llama {
 
     pub fn context(&self) -> usize {
         self.shape.context
+    }
+
+    /// How many bytes [`Llama::memory`] takes for `tokens` tokens, if it can
+    /// be counted.
+    pub fn memory_size(&self, tokens: usize) -> Option<usize> {
+        let Shape {
+            key_heads, head, ..
+        } = self.shape;
+        let token = key_heads
+            .checked_mul(head)?
+            .checked_mul(2 * size_of::<f32>())?;
+        let layers = token.checked_mul(self.layers.len())?;
+        let angles = self.turns.len().checked_mul(2 * size_of::<f32>())?;
+        layers.checked_add(angles)?.checked_mul(tokens)
     }
 
     /// Room for the keys and values of `tokens` tokens.
@@ -360,7 +388,15 @@ impl Llama {
             return Ok(Vec::new());
         }
         let last = normal(&x[(count - 1) * width..], &self.norm, epsilon);
-        Ok(self.out.times(&CpuStorage::F32(last))?)
+        // Some kernels take what is no number for 0: looked at before the last.
+        if !last.iter().all(|one| one.is_finite()) {
+            return Err(Unmet::Broken(NO_NUMBER.into()));
+        }
+        let likelihoods = self.out.times(&CpuStorage::F32(last))?;
+        match likelihoods.iter().all(|one| one.is_finite()) {
+            true => Ok(likelihoods),
+            false => Err(Unmet::Broken(NO_NUMBER.into())),
+        }
     }
 }
 

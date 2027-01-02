@@ -1,5 +1,6 @@
 //! The backend that runs a model with candle, on the processor.
 
+mod header;
 mod llama;
 mod map;
 mod matrix;
@@ -7,7 +8,7 @@ mod words;
 
 use std::fs::File;
 use std::io::Cursor;
-use std::panic::catch_unwind;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
 use candle_core::quantized::gguf_file::Content;
@@ -15,6 +16,7 @@ use candle_core::utils;
 use llguidance::toktrie::SimpleVob;
 
 use crate::backend::{Backend, Loaded, Stop, Task, Unmet};
+use crate::model::plain;
 use crate::{About, Completion, ModelError, Sampling};
 use llama::Llama;
 use map::Map;
@@ -22,6 +24,11 @@ use words::Words;
 
 /// The most tokens of a context, unless [`Candle::context`] sets others.
 const CONTEXT: u32 = 4_096;
+/// How many times the size of its file a model's keys and values may take: in
+/// a model of use they take a fraction of it.
+const MEMORY: usize = 4;
+/// What they may take whatever the file's size.
+const SMALL: usize = 256 << 20;
 /// How many tokens of a prompt are read at once.
 const BATCH: usize = 128;
 
@@ -63,6 +70,11 @@ impl Candle {
 
 impl Backend for Candle {
     fn load(&mut self, stop: &Stop) -> Result<Box<dyn Loaded>, String> {
+        // A panic on one of its threads leaves candle none, for good.
+        let threads = AssertUnwindSafe(|| utils::barrier_pool().execute(|_| {}));
+        if catch_unwind(threads).is_err() {
+            return Err("candle lost its threads to a panic: the app is to start again".into());
+        }
         // What reads these files panics at some that are damaged.
         let loaded = catch_unwind(|| Ready::read(self, stop));
         let loaded = loaded.unwrap_or_else(|_| Err("a file of it is damaged".into()))?;
@@ -75,7 +87,8 @@ impl Backend for Candle {
                 "more threads than big cores: CANDLE_NUM_THREADS"
             );
         }
-        tracing::debug!(threads, name = loaded.about.name, "the model is loaded");
+        let name = plain(&loaded.about.name, About::NAME);
+        tracing::debug!(threads, name, "the model is loaded");
         Ok(Box::new(loaded))
     }
 }
@@ -122,6 +135,7 @@ impl Ready {
         let weights = |error: String| of(&candle.weights, error);
         let file = File::open(&candle.weights).map_err(|error| weights(error.to_string()))?;
         let map = Map::of(&file).map_err(|error| weights(error.to_string()))?;
+        header::check(map.bytes()).map_err(weights)?;
         let content = Content::read(&mut Cursor::new(map.bytes()));
         let content = content.map_err(|error| weights(error.to_string()))?;
         let model = Llama::read(&content, &map).map_err(weights)?;
@@ -142,6 +156,16 @@ impl Ready {
             name: name.unwrap_or_default(),
             context: context.min(candle.context),
         };
+        let most = map.bytes().len().saturating_mul(MEMORY).max(SMALL);
+        if model
+            .memory_size(about.context as usize)
+            .is_none_or(|size| size > most)
+        {
+            let context = about.context;
+            return Err(weights(format!(
+                "a context of {context} tokens takes too much memory for a file of its size"
+            )));
+        }
         Ok(Self {
             about,
             model,

@@ -5,7 +5,7 @@ mod asking;
 #[path = "tiny/mod.rs"]
 mod tiny_model;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use asking::{ask, complete, prompt};
@@ -388,4 +388,117 @@ fn what_a_file_may_leave_out_or_add() {
         tiny.put(name, out.clone(), &[384, 256], GgmlDType::F32);
     }
     assert_eq!(said(&tiny), shared);
+}
+
+/// Where the file `bytes` says what the tensor `name` is: its dimensions'
+/// count and each, its type, and where it is.
+fn info(bytes: &[u8], name: &str) -> usize {
+    let mut names = bytes.windows(name.len());
+    names.position(|some| some == name.as_bytes()).unwrap() + name.len()
+}
+
+/// Each tensor is rows of whole blocks, in bytes of its own.
+#[test]
+fn a_tensor_that_is_not_its_own_rows_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let fails = |(weights, tokenizer): (PathBuf, PathBuf), spoil: &dyn Fn(&mut [u8])| {
+        let mut bytes = std::fs::read(&weights).unwrap();
+        spoil(&mut bytes);
+        std::fs::write(&weights, bytes).unwrap();
+        let said = complete(&Model::new(weights, tokenizer), &prompt("a", 3));
+        said == Err(ModelError::Model)
+    };
+    let tiny = Tiny::new(GgmlDType::Q4K);
+    assert!(!fails(tiny.write(dir.path()), &|_| {}));
+    let up = "blk.0.ffn_up.weight";
+    let at = 4 + 2 * 8 + 4;
+    assert!(fails(tiny.write(dir.path()), &|bytes| {
+        let from = info(bytes, "blk.0.ffn_gate.weight") + at;
+        let to = info(bytes, up) + at;
+        bytes.copy_within(from..from + 8, to);
+    }));
+    // Blocks are of 256: 256 rows of 100 are as many as 100 of 256.
+    let mut tiny = Tiny::new(GgmlDType::Q4K);
+    let hidden = "llama.feed_forward_length".to_string();
+    tiny.metadata.insert(hidden, Value::U32(100));
+    for layer in 0..2 {
+        for part in ["ffn_gate", "ffn_up", "ffn_down"] {
+            let name = format!("blk.{layer}.{part}.weight");
+            tiny.put(&name, vec![0.1; 25_600], &[100, 256], GgmlDType::Q4K);
+        }
+    }
+    assert!(fails(tiny.write(dir.path()), &|bytes| {
+        for layer in 0..2 {
+            let down = info(bytes, &format!("blk.{layer}.ffn_down.weight")) + 4;
+            bytes[down..down + 16].rotate_left(8);
+        }
+    }));
+}
+
+/// A prompt is the chip's, whatever the tokenizer's file would do to one.
+#[test]
+fn a_prompt_is_neither_cut_nor_filled_up() {
+    let dir = tempfile::tempdir().unwrap();
+    let (weights, tokenizer) = Tiny::new(GgmlDType::Q4K).write(dir.path());
+    let said = |text: &str, tokens| {
+        let model = Model::new(&weights, &tokenizer);
+        complete(&model, &prompt(text, tokens))
+    };
+    let text = "the answer is ";
+    let right = said(text, 20).unwrap();
+    let words = std::fs::read_to_string(&tokenizer).unwrap();
+    let cut = r#"{"direction": "Right", "max_length": 8, "strategy": "LongestFirst", "stride": 0}"#;
+    let fill = r#"{"strategy": {"Fixed": 64}, "direction": "Right", "pad_to_multiple_of": null,
+        "pad_id": 0, "pad_type_id": 0, "pad_token": "<unk>"}"#;
+    let changed = words
+        .replace(r#""truncation": null"#, &format!(r#""truncation": {cut}"#))
+        .replace(r#""padding": null"#, &format!(r#""padding": {fill}"#));
+    assert!(changed.contains(cut) && changed.contains(fill));
+    std::fs::write(&tokenizer, changed).unwrap();
+    assert_eq!(said(text, 20).unwrap(), right);
+    let long = "a".repeat(CONTEXT as usize);
+    assert_eq!(said(&long, 1), Err(ModelError::Prompt));
+}
+
+/// A model that computes no numbers is at fault, and not what it was asked.
+#[test]
+fn a_model_without_numbers_has_failed() {
+    let dir = tempfile::tempdir().unwrap();
+    for (name, shape) in [
+        ("blk.1.ffn_norm.weight", &[256][..]),
+        ("blk.0.ffn_down.weight", &[256, 512]),
+        ("output.weight", &[384, 256]),
+    ] {
+        let mut tiny = Tiny::new(GgmlDType::Q4K);
+        let none = vec![f32::NAN; shape.iter().product()];
+        tiny.put(name, none, shape, GgmlDType::F32);
+        let (weights, tokenizer) = tiny.write(dir.path());
+        let model = Model::new(weights, tokenizer).schemas();
+        for asked in [prompt("a", 3), bound("{}", 3)] {
+            assert_eq!(complete(&model, &asked), Err(ModelError::Model), "{name}");
+        }
+    }
+}
+
+/// What the files take is bounded.
+#[test]
+fn a_context_or_a_tokenizer_out_of_bounds_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut tiny = Tiny::new(GgmlDType::Q4K);
+    let context = "llama.context_length".to_string();
+    tiny.metadata.insert(context, Value::U32(10_000_000));
+    let (weights, tokenizer) = tiny.write(dir.path());
+    let candle = Candle::new(&weights, &tokenizer);
+    let said = |candle: &Candle| complete(&Model::with(candle.clone()), &prompt("a", 3));
+    assert!(said(&candle).is_ok());
+    let all = candle.clone().context(u32::MAX);
+    assert_eq!(said(&all), Err(ModelError::Model));
+
+    // The same words, and spaces after them.
+    let words = std::fs::read_to_string(&tokenizer).unwrap();
+    for (size, right) in [(1 << 20, true), ((64 << 20) + 1, false)] {
+        let spaces = " ".repeat(size - words.len());
+        std::fs::write(&tokenizer, words.clone() + &spaces).unwrap();
+        assert_eq!(said(&candle).is_ok(), right, "{size}");
+    }
 }
