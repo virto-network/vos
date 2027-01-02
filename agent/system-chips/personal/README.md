@@ -56,17 +56,24 @@ list wait, and the other devices can object with a `veto`. The common ones:
 | add a device, from one with a hardware-held admin key | no wait; the newcomer cannot change the list for 72 hours | any device in use, by voting no (`nack`) |
 | add a device, from any other while it is the only one and there is a recovery kit | no wait; the newcomer cannot change the list for 72 hours | no one: no other device is there yet, and the newcomer can be removed while it is new |
 | add a device, from any other, beside another device | 72 hours | any active device |
-| remove another device | 72 hours, or none once two trusted devices sign | any active device |
+| remove another device | 72 hours | any active device |
+| change the recovery kit | 72 hours | any active device |
+| start a new group from one device | 72 hours, or none once the recovery kit signs too | any active device |
+| replace another device's admin key | 72 hours | any active device, its own included |
 | leave, a device removing itself | no wait | no one |
 | anything the recovery kit asks for | 7 days | any active device; a restore also stops when any old device shows it is still in use |
 
 A device counts as another one from the commit that adds it until its
 removal takes effect, even if it is new or lost.
 
-A **trusted** device has a hardware-held admin key and has been active for
-seven days. A veto cancels what the recovery kit asked for. It only holds
-what a device asked for, until two trusted devices or the kit decide
-(`resolve`). A device takes back what it asked for with its own `veto`.
+No device can shorten another's wait. A veto cancels what the recovery kit
+asked for. What a device asked for it only holds, until the kit decides
+(`resolve`): so keep the kit safe. A device takes back what it asked for
+with its own `veto`.
+
+Whether an admin key is hardware-held is the device's own word. It decides
+only whether that device waits to add another. Only a device that has been
+active for seven days may replace another's admin key or start a new group.
 
 The home sets these times, and the limits on storage, when the agent is
 claimed. The values here are the defaults, `Policy::DEFAULT` in

@@ -179,7 +179,9 @@ pub fn vote_message(
     message
 }
 
-/// How a device's admin key is held (`light-node.md` §3.5).
+/// How a device's admin key is held, as the device reports it itself and
+/// nobody verifies (`light-node.md` §3.5): it decides whether the device
+/// adds another without waiting, and nothing else.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 #[repr(u8)]
 pub enum AdminClass {

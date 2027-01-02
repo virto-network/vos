@@ -141,6 +141,7 @@ reads none of it.
 | E42 | A refused read of a pairing slot does not end the joiner's pairing; it reads again until the slot expires. |
 | E43 | A nullifier whose device left or was removed stays spent at `Homes` for the removal delay (72 h): one agent per nullifier per delay. |
 | E44 | A commit names its place as every device-set call does (§3.5). |
+| E45 | No device's signature makes another operation take effect sooner, and no device settles a contest: a removal, a kit rotation, an admin-key replacement and a regroup a device asks for each wait their delay, any active device may stop them, and the kit alone settles what was stopped. A device's class is its own report and decides only whether it adds a device without waiting. |
 
 ### 1.2 Goals
 
@@ -793,15 +794,17 @@ checks the same in `node/light/src/group/{set,state,follow}.rs`):
 2. **Remove `d`:** by an active device, pending 72 h, then matures unless
    contested; by `d` itself, a leave (rule 10).
 3. **Being targeted suspends no right,** the target's veto included.
-4. **Veto:** any active device may veto a pending removal: contested, it
+4. **Veto:** any active device may veto a pending operation: contested, it
    does not mature. Its signer's own veto withdraws it: cancelled at the
    veto's evidence, contested or not, and a removal it was contesting is
    contested by it no more.
-5. **A contest is resolved** only by two seasoned active devices other
-   than the target (`resolve`) or by the kit, at once. Two removals aimed
-   at each other are one contest. With neither, nothing matures.
-6. **Immediate removal:** two seasoned active devices other than the
-   target sign it (`cosign`).
+5. **A contest is resolved** by the kit alone, at once (`resolve`). Two
+   removals aimed at each other are one contest. Without the kit, nothing
+   contested matures.
+6. **No device makes another's operation sooner** [E45]: a device's
+   `cosign` and `resolve` are refused (`NotSigner`), and each device counts
+   neither in the log it reads, so it refuses a maturity granted on one
+   (`Unsigned`). The kit's `cosign` makes a regroup immediate.
 7. **The kit** signs its own operations (restore, kit rotation, a removal)
    and resolves contests, never vetoes. Its operations wait 7 days and any
    active device's veto cancels them; a **restore** is also cancelled by
@@ -818,17 +821,17 @@ checks the same in `node/light/src/group/{set,state,follow}.rs`):
     (`Alone`), nor one whose only other live device is the one its pending
     candidate adds (`AwaitsVotes`).
 
-Two-device rules need strong admins: a delayed admin's veto counts, its
-signature makes nothing immediate. A cosign or resolution decides nothing
-until its evidence is logged. Keys an operation brings are claimed while it
-is open, so none can be squatted to cancel it. Operations spend no commit
-quota (the kit's spend its daily allowance, 4). Bounds: one open operation
-of each kind a target or agent, two a signer, eight live devices; a call
-settles at most four due steps first, in time order, so no step grows with
-what an adversary queued (settling handlers declare 40M gas; the worst call
-in a full set takes 13.9M [measured, deterministic gas]). Delays are the
-policy's (`operation_delay_ms`, `kit_delay_ms`, `probation_ms`,
-`seasoning_ms`).
+A device's class, strong or delayed, is what the device reports of its own
+key, which nobody verifies: it decides rule 1's wait and nothing else. The
+kit's cosign or resolution decides nothing until its evidence is logged.
+Keys an operation brings are claimed while it is open, so none can be
+squatted to cancel it. Operations spend no commit quota (the kit's spend
+its daily allowance, 4). Bounds: one open operation of each kind a target
+or agent, two a signer, eight live devices; a call settles at most four due
+steps first, in time order, so no step grows with what an adversary queued
+(settling handlers declare 40M gas; the worst call in a full set takes
+15.2M [measured, deterministic gas]). Delays are the policy's
+(`operation_delay_ms`, `kit_delay_ms`, `probation_ms`, `seasoning_ms`).
 
 *Why a leave waits on nothing:* it only lowers its signer's power; the
 delay and veto exist so a removal a device did not ask for can be answered,
@@ -839,12 +842,13 @@ others commit it, the left device's leaf holds the epoch's keys.
 
 *What is conceded, and only this* (A4): a thief who passes the owner's
 strong biometric holds an active device and can always contest. The owner
-wins with one device and the kit, or two other seasoned devices with strong
-admins. With the kit alone the owner still wins against a thief holding only
-a sync key: the kit's removal can be cancelled only by an admin key's veto,
-so it matures in 7 days, then the phone's `alive` is ignored and the kit's
-restore matures 7 days later (A3; `Personal::remove_by_kit`,
-`resolve_by_kit`, the set read under the kit, `kit_view`). Property-tested
+wins with one device and the kit, and no number of devices settles the
+contest without the kit. With the kit alone the owner still wins against a
+thief holding only a sync key: the kit's removal can be cancelled only by
+an admin key's veto, so it matures in 7 days, then the phone's `alive` is
+ignored and the kit's restore matures 7 days later (A3;
+`Personal::remove_by_kit`, `resolve_by_kit`, the set read under the kit,
+`kit_view`). Property-tested
 (`agent/testkit/tests/system/personal/adversaries.rs`): an owner reacting
 before a paired device's probation ends removes every thief device within
 the delay of its first move. The same is conceded of one approval on a lone
@@ -869,7 +873,7 @@ once the user compares the check both show.
 **Regroup** (a device that cannot follow the confirmed epoch, with no
 device to re-pair from, A24): an active seasoned device runs the restore
 flow under its admin key instead of the kit, pending 72 h and contestable,
-or immediate with two seasoned devices or the kit; at maturity every other
+or immediate with the kit's second signature; at maturity every other
 device is removed and pairs again from the regrouper's new group. It names
 every other live device, else it is refused; one added while it is open is
 removed with them. A regrouper removed before it starts its group frees the
@@ -925,7 +929,7 @@ others to commit.
   home gone or withholding then leaves it nothing; with every device and the
   kit lost the personal space is gone (D2).
 - **Kit rotation:** a new kit and `R`, the old `R2` deleted, the envelopes
-  re-sealed; at once with two seasoned devices, else pending 72 h.
+  re-sealed; pending 72 h, the old kit admitted until it matures.
 - **On the phone** [E32] (`personal::Sitting`): the restore screen holds
   the kit in `:vos` for one sitting, whose ends, and what is wiped at them,
   are `node/light/SECURITY.md`'s ("The recovery kit and `R`"); a flow past
@@ -1057,7 +1061,9 @@ and 0.55 s a round trip, the small-envelope case is past PG6's 20 s.
 **Background sync:** devices are full replicas fetching on a schedule, so
 what a user reads is never fetched on demand (C10). A WorkManager job
 pushes, posts `alive` if a restore is pending, reads the log and each
-cursor, applies, and raises a local notification for a pending operation.
+cursor, applies, and raises a local notification for a pending operation,
+a device's from the reading of its call on, unconfirmed until its evidence
+verified (`Notice::Operation`).
 Android runs it late or not at all in the "rare" and "restricted" buckets,
 after a force-stop, and under some OEMs' battery managers; the chrome shows
 each device's last sync and recommends the battery exemption. *Known
@@ -1218,7 +1224,7 @@ group starts, so a retry after a lost answer sends the same claim.
 
 **Retiring a phone** (every few years, or a stolen one, A22): pair the new
 phone from the old (enrolled everywhere at once); once it shows the data,
-remove the old one (at once by two seasoned devices, else 72 h) and revoke
+remove the old one (72 h, or at once by its own leave) and revoke
 its leaves in every space (`revoke_device`, from the book's handles); the
 old phone sees `Event::Removed`, where the app offers to wipe it. A user
 with no other device uses the kit and each registrar's process. A
@@ -1323,8 +1329,8 @@ serve a removed device data sealed before its removal's epoch is confirmed,
 up to six days in all. Alone it can hold back a genuine commit and name a
 quiet device absent, locking it out until it re-pairs; it cannot make a
 commit, shorten a delay (§3.4), keep the old `R` past a removal (§3.5), or
-silence a view or a dropped call (§3.6). The owner's remedies are two
-seasoned devices' immediate removal and moving home. A home that loses its
+silence a view or a dropped call (§3.6). The owner's remedies are a removal
+the kit resolves and moving home. A home that loses its
 quorum stops sync and device changes; local work continues (B9).
 
 **Linkability rules** [E10, E17]: sign-in, owner and spend proofs go from
@@ -2016,10 +2022,10 @@ full vanguards on, PoW when a release declares it.
 `sign_in` and `pay` (the trusted chrome, the pins, the two prompts,
 `identity-and-authority.md` §7), and the personal space on its own screens
 over `IVosPersonal`: `claim`, pairing, retiring a phone, the devices
-(remove, veto, resolve, kit rotation, admin-key replacement, each behind
-the admin key's prompt), `restore`, `move_home`, regroup, leave, and local
-notifications. It builds on VOS's pinned nightly because of the prover; s4
-builds nothing of VOS.
+(remove, veto, kit rotation, admin-key replacement, each behind the admin
+key's prompt, and a contest resolved with the kit), `restore`, `move_home`,
+regroup, leave, and local notifications. It builds on VOS's pinned nightly
+because of the prover; s4 builds nothing of VOS.
 - **Tor:** one arti runtime in `:vos` (state in `files/tor`); one `Client`
   whose spaces are set from the onions pinned at enrollment, each with its
   SSH host key, its clearnet only the per-space opt-out. A sign-in's and
@@ -2115,7 +2121,7 @@ builds nothing of VOS.
 ## 8. The attacks and failures considered
 
 Each has a label, which the text and the tests cite, and the sections that
-handle it. No C3 is used. E1–E44 are the decisions of §1.1.
+handle it. No C3 is used. E1–E45 are the decisions of §1.1.
 
 | devices and keys | | |
 |---|---|---|

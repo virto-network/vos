@@ -114,9 +114,10 @@ impl AdminOffer {
 
 /// A device of the set, as a screen lists it: its id and label (its own text,
 /// which nothing vouches for; `None` when this device cannot open it), whether
-/// its admin is strong, its standing, its last call the agent took (0 before
-/// any, or before the agent was asked), whether it is removed, and whether it
-/// is this device.
+/// its admin is strong (its own report, which nothing vouches for either: it
+/// decides only whether the device adds another without waiting), its
+/// standing, its last call the agent took (0 before any, or before the agent
+/// was asked), whether it is removed, and whether it is this device.
 ///
 /// Removed is once its removal matured, by the log this device verified: a
 /// removal still waiting its delay leaves it a device of the set, and is

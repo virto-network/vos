@@ -75,7 +75,7 @@ ABI and every freed heap block are searched for the secret by its
     scope together with the kit the restore began with, and not without;
   - its veto counts at the agent at once: it cancels an operation of the
     kit, a restore among them, and contests a device's, the removal of its
-    own device included: in a set of two, the kit then resolves that contest.
+    own device included, which the kit then resolves.
     A rotation it opens cancels the kit's;
   - anything else it signs (an operation, a commit, a second signature, a
     resolution) decides nothing, as its evidence is posted by the device's
@@ -150,9 +150,8 @@ What they keep, and whose word they take:
   - its delay passed, with no verified veto of a device with a voice, no
     rival removal and, for a restore, no `alive` since; a rival its signer
     withdrew, by its own verified veto, is none;
-  - a verified second signature;
-  - verified resolutions naming it: the kit's, or the latest of each of two
-    seasoned devices with strong admins;
+  - the kit's verified second signature, for a regroup;
+  - the kit's verified resolution naming it;
   - for a leave, nothing more: its evidence logged before the maturity,
     which is asserted at that entry's own time. Its signer's key is held as
     its own on its probation too, but not while the commit adding it is
@@ -162,6 +161,12 @@ What they keep, and whose word they take:
   batch time goes back stops the reading. Evidence that comes after the
   maturity is waited for until the confirm window has passed; a maturity it
   never supports raises `Unsigned` and moves nothing.
+- **A device's second signature or resolution counts for nothing** in the
+  log a device reads, whatever its evidence: a maturity the agent grants on
+  one is refused (`Unsigned`).
+- **A device's operation is told as it is called,** its evidence posted or
+  not: until the evidence verifies the notice says so (`verified` false),
+  and it is the agent's word alone. The kit's is told once it verified.
 - **A route cannot replay or reorder an admin call a device read,** as each
   names the log's head its signer read (§3.5, "The place"): a vetoed
   removal logged again does not mature, and a voided commit logged again
@@ -438,8 +443,9 @@ explained where `light-node.md` §8 places its label; the home's side is
   commits nor signs a device-set operation: the admin key stays in the
   hardware keystore behind the strong biometric.
 - **A thief who passes the biometric** can always contest (A4). The owner
-  wins with one device and the kit, or two other seasoned devices with
-  strong admins; a thief holding only a sync key loses to the kit alone.
+  wins with one device and the kit, and no number of devices settles the
+  contest without the kit; a thief holding only a sync key loses to the kit
+  alone.
 - **One approval of a strong admin** adds a device at once, and so does one
   of a delayed admin while its device is alone in its set (A19). On its
   72 h probation the new device changes nothing and cannot veto its

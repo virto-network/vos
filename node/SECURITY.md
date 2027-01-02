@@ -386,8 +386,8 @@ admitted. What its operators are trusted with (`light-node.md` §3.10):
   thief's operations first and serve a removed device data for up to six
   days; acting alone they can hold back a genuine commit until a device is
   quiet and name it absent, locking it out until it re-pairs or regroups
-  (B8). The owner's remedies are two seasoned devices' immediate removal
-  and moving home.
+  (B8). The owner's remedies are a removal the kit resolves and moving
+  home.
 - **What the operators see:** the agent's id, its sync keys and admin keys,
   each scope's opaque id, the sizes, counts and times of its envelopes and
   commits (padded, not hidden, C8), its quota and lease; not a byte of the
