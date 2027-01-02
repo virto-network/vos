@@ -4749,6 +4749,10 @@ fn a_device_that_starts_over_claims_at_the_same_home() {
         [None, None, Some(only)]
     );
     assert_eq!(first.space.status().unwrap().phase, Phase::None);
+    let moved = first
+        .space
+        .move_home(&first.phone, world.home_of(home), KitKind::Phrase);
+    assert_eq!(moved, Err(Error::NoSpace), "no label is left to move with");
     claims(&world, home, &first).unwrap();
     assert!(![old, new].contains(&agent(&first)));
     assert_eq!(world.members(home), 3, "an enrollment each");
