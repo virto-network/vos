@@ -42,7 +42,7 @@ const BATCH: usize = 128;
 /// reads that.
 ///
 /// It works on candle's threads, which the whole process shares: see
-/// [`big_cores`].
+/// [`most_threads`].
 #[derive(Clone, Debug)]
 pub struct Candle {
     weights: PathBuf,
@@ -83,12 +83,11 @@ impl Backend for Candle {
         let loaded = catch_unwind(|| Ready::read(self, stop));
         let loaded = loaded.unwrap_or_else(|_| Err("a file of it is damaged".into()))?;
         let threads = utils::barrier_pool().n_workers() + 1;
-        let big = big_cores();
-        if big.is_some_and(|big| threads > big) {
+        if too_many(threads, &capacities(), PARKS) {
             tracing::warn!(
                 threads,
-                big,
-                "more threads than big cores: CANDLE_NUM_THREADS"
+                most = most_threads(),
+                "more threads than the big cores take: CANDLE_NUM_THREADS"
             );
         }
         let name = plain(&loaded.about.name, About::NAME);
@@ -103,15 +102,47 @@ impl Backend for Candle {
     }
 }
 
-/// How many of the processor's cores are big, if some are smaller, as on
-/// most phones: the most threads that help a model there, since each waits
-/// for the slowest.
+/// The most threads that help a model here, if some cores are small: one for
+/// each of the [`big_cores`], since each thread waits for the slowest, and on
+/// Android one fewer, since it may park one of them. None on Android with fewer
+/// than three: how many help there was not measured.
 ///
 /// Candle reads how many threads to work on from the environment variable
 /// `CANDLE_NUM_THREADS`, once, when a model is first loaded. Without it, it
 /// takes the big cores on Linux, and every core elsewhere, Android included.
+pub fn most_threads() -> Option<usize> {
+    most(big_cores()?, PARKS)
+}
+
+/// Whether the system may leave a big core parked under load.
+const PARKS: bool = cfg!(target_os = "android");
+
+/// For so many `big` cores, one of which the system `parks` or not.
+fn most(big: usize, parks: bool) -> Option<usize> {
+    match parks {
+        true => big.checked_sub(1).filter(|most| *most > 1),
+        false => Some(big),
+    }
+}
+
+/// Whether so many `threads` hold each other up on cores of these `capacities`:
+/// more than [`most`], or one for every core where that is not known.
+fn too_many(threads: usize, capacities: &[u64], parks: bool) -> bool {
+    big(capacities).is_some_and(|big| match most(big, parks) {
+        Some(most) => threads > most,
+        None => threads >= capacities.len(),
+    })
+}
+
+/// How many of the processor's cores are big, if some are smaller, as on
+/// most phones.
 pub fn big_cores() -> Option<usize> {
-    let cores = std::fs::read_dir("/sys/devices/system/cpu").ok()?;
+    big(&capacities())
+}
+
+/// How fast each core is beside the others, where the system tells.
+fn capacities() -> Vec<u64> {
+    let cores = std::fs::read_dir("/sys/devices/system/cpu");
     let capacity = |core: PathBuf| {
         let number = core.file_name()?.to_str()?.strip_prefix("cpu")?;
         number.parse::<usize>().ok()?;
@@ -119,8 +150,8 @@ pub fn big_cores() -> Option<usize> {
         let capacity = read("cpu_capacity")?;
         capacity.trim().parse::<u64>().ok()
     };
-    let cores = cores.flatten().map(|core| core.path());
-    big(&cores.filter_map(capacity).collect::<Vec<_>>())
+    let cores = cores.into_iter().flatten().flatten();
+    cores.filter_map(|core| capacity(core.path())).collect()
 }
 
 /// How many of `capacities` are close to the largest, if not all.
@@ -318,6 +349,27 @@ mod tests {
         assert_eq!(big(&[1024, 980, 980, 980, 290, 290, 290, 290]), Some(4));
         assert_eq!(big(&[1024; 8]), None);
         assert_eq!(big(&[]), None);
+    }
+
+    #[test]
+    fn a_thread_has_a_big_core_though_one_is_parked() {
+        let parked = [2, 3, 4].map(|big| most(big, true));
+        assert_eq!(parked, [None, Some(2), Some(3)]);
+        assert_eq!(most(4, false), Some(4));
+    }
+
+    /// The log says when a small core holds the big ones up, of a phone with
+    /// too few big ones to give a number too.
+    #[test]
+    fn threads_on_small_cores_are_too_many() {
+        let four = [300, 300, 300, 300, 950, 950, 950, 1024];
+        let one = [300, 300, 300, 300, 700, 700, 700, 1024];
+        let warns = |capacities, parks| [3, 4, 8].map(|all| too_many(all, capacities, parks));
+        assert_eq!(warns(&four, true), [false, true, true]);
+        assert_eq!(warns(&four, false), [false, false, true]);
+        assert_eq!(warns(&one, true), [false, false, true]);
+        assert_eq!(warns(&[1024; 8], true), [false; 3]);
+        assert_eq!(warns(&[], true), [false; 3]);
     }
 
     /// A seed draws each token about as often as it is likely, and the same

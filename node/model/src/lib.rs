@@ -11,7 +11,7 @@ use vos_extension::{Decode, Encode, scale};
 
 pub use backend::{Backend, Loaded, Stop, Task, Unmet};
 #[cfg(feature = "candle")]
-pub use candle::{Candle, big_cores};
+pub use candle::{Candle, big_cores, most_threads};
 pub use model::{Model, PER_AGENT, WAITING};
 pub use schema::{COUNT, DEPTH, PARTS, SCHEMA};
 /// What a [`Model`] is, and what its tests make to ask it.
