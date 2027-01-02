@@ -7,9 +7,10 @@ use vos_personal::msg;
 use vos_personal::wire::{DeviceView, KitKind, NewDevice, PersonalError, RECOVERY};
 
 use super::kit::Asked;
-use super::link::Signer;
+use super::link::{AgentLink, Signer};
 use super::prompts::{entered_kit, new_kit, secret};
 use super::state::Restoring;
+use super::status::facts;
 use super::stop::Stop;
 use super::{
     ClaimRequest, Claimed, Error, Host, KnownHome, Locked, PERSONAL, Personal, Posted, Prompts,
@@ -28,7 +29,8 @@ impl<H: Host> Personal<H> {
     /// device of the set answers `alive`; then [`Personal::restored`]. What
     /// the restore makes is kept before its call: called again with the
     /// kit, a restore cut short is resumed, its call sent if the agent
-    /// never took it and its evidence posted, no new kit shown.
+    /// never took it and its evidence posted, no new kit shown. A kit that
+    /// another device's restore has replaced is [`Error::NoAgentForKit`].
     pub fn restore(
         &self,
         prompts: &dyn Prompts,
@@ -64,13 +66,28 @@ impl<H: Host> Personal<H> {
         let kit = entered_kit(prompts, old)?;
         stop.check()?;
         if out == Some(true) {
-            self.forget(&mut held)?;
+            self.let_go(&mut held)?;
         }
         drop(held);
         // A restore kept from before is resumed unless it was cancelled;
         // then a new one is opened.
         if let Some(posted) = self.open_restore(stop, &kit, &kept)? {
             return Ok(posted);
+        }
+        no_claim(&*self.hold(stop)?)?;
+        // Before anything of the new one is made or shown: a restore of
+        // another device's that is due replaces this kit.
+        match self.with_kit(stop, &kept, &kit, None, |link, _| replaced(link)) {
+            Ok(false) => {}
+            Ok(true) | Err(Error::NoAgentForKit) => {
+                // The keys of one cancelled before restore nothing any more.
+                let mut held = self.hold(stop)?;
+                if facts(&held)?.keys {
+                    self.let_go(&mut held)?;
+                }
+                return Err(Error::NoAgentForKit);
+            }
+            Err(error) => return Err(error),
         }
         self.split_restore(stop, prompts, request, old, &kit)?;
         self.open_restore(stop, &kit, &kept)?
@@ -96,18 +113,7 @@ impl<H: Host> Personal<H> {
         if held.state.restoring_at(&request.home.home.handle).is_some() {
             return Ok(());
         }
-        // A claim under way holds the home and agent it claims.
-        if crate::home::Claim::pending(held.light.store())
-            .map_err(failed)?
-            .is_some()
-        {
-            let home = held
-                .state
-                .home
-                .as_ref()
-                .map_or([0; 32], |at| at.home.handle);
-            return Err(Error::ClaimElsewhere { home });
-        }
+        no_claim(&held)?;
         let kept = request.home;
         let agent = self.agent_of(stop, &kept.home, kit)?;
         // Every prompt that can refuse before the new kit is shown.
@@ -142,7 +148,9 @@ impl<H: Host> Personal<H> {
 
     /// The restore kept for `home`, called by `kit` unless the log holds
     /// it: `None` with none kept, or one cancelled since (an `alive`, a
-    /// veto, no evidence), which is kept no more.
+    /// veto, no evidence), which is kept no more. One that another device's
+    /// restore came before is let go with all that was kept for it
+    /// ([`Error::NoAgentForKit`]).
     fn open_restore(
         &self,
         stop: &Stop,
@@ -153,18 +161,36 @@ impl<H: Host> Personal<H> {
             Some((restoring, agent)) => (restoring.call(), agent),
             None => return Ok(None),
         };
+        let mut lost = false;
         // Nothing due is settled before the log is read: a restore matured
         // replaces this kit, whose key the agent admits no more.
         let logged = self.with_kit(stop, home, kit, Some(agent), |link, identity| {
-            let (entries, made) = self.made_by_kit(link, kit, identity, &restore)?;
-            match made {
+            let read = self.made_by_kit(link, kit, identity, &restore);
+            let called = read.and_then(|(entries, made)| match made {
                 Asked::Logged(logged) => Ok(Some(logged)),
                 Asked::Cancelled => Ok(None),
                 Asked::New => self
                     .sign_by_kit(link, kit, identity, &entries, &restore)
                     .map(Some),
+            });
+            if matches!(called, Err(Error::AgentRefused(PersonalError::NotAdmitted))) {
+                lost = replaced(link)?;
             }
-        })?;
+            called
+        });
+        if lost && !self.restored_there(stop, home, agent)? {
+            let mut held = self.hold(stop)?;
+            if held
+                .state
+                .restoring
+                .as_ref()
+                .is_some_and(|kept| kept.is(&restore))
+            {
+                self.let_go(&mut held)?;
+            }
+            return Err(Error::NoAgentForKit);
+        }
+        let logged = logged?;
         let mut held = self.held()?;
         let restoring = held.state.restoring.as_mut();
         // Unless the device keeps another by now, or none.
@@ -180,6 +206,20 @@ impl<H: Host> Personal<H> {
             self.keep(&held.light, &held.state)?;
         }
         Ok(logged.map(|logged| logged.posted))
+    }
+
+    /// Whether the agent holds this device, by its sync key: the restore it
+    /// opened is the one that replaced the kit.
+    fn restored_there(
+        &self,
+        stop: &Stop,
+        home: &KnownHome,
+        agent: (u32, [u8; 32]),
+    ) -> Result<bool, Error> {
+        let mut held = self.hold(stop)?;
+        let key = held.light.sync_key().clone();
+        let mut link = self.link(stop, home, Purpose::Personal, agent, &key, &mut held.sync);
+        admitted(&mut link)
     }
 
     /// The restore matured: the kit it began with entered again opens `R1`,
@@ -327,6 +367,40 @@ impl<H: Host> Personal<H> {
             agent: agent.0,
             device: id,
         })
+    }
+}
+
+/// Refused while a claim is under way, which holds the home and agent it
+/// claims.
+fn no_claim(held: &Locked) -> Result<(), Error> {
+    let claim = crate::home::Claim::pending(held.light.store()).map_err(failed)?;
+    if claim.is_none() {
+        return Ok(());
+    }
+    let at = held.state.home.as_ref();
+    Err(Error::ClaimElsewhere {
+        home: at.map_or([0; 32], |at| at.home.handle),
+    })
+}
+
+/// Whether the agent admits the key `link` calls by.
+fn admitted<H: Host>(link: &mut AgentLink<'_, H>) -> Result<bool, Error> {
+    match answered(link.query(&msg::Overview {})) {
+        Ok(_) => Ok(true),
+        Err(Error::AgentRefused(PersonalError::NotAdmitted)) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+/// What fell due settled by the kit whose key `link` calls by: whether that
+/// replaced the kit, or it was replaced before. The agent says so itself, the
+/// key it took the wake of no more admitted: the home's index of kits follows
+/// by a message of the agent's, and may name the agent for the old kit until
+/// then.
+fn replaced<H: Host>(link: &mut AgentLink<'_, H>) -> Result<bool, Error> {
+    match answered(link.settle()) {
+        Ok(()) | Err(Error::AgentRefused(PersonalError::NotAdmitted)) => Ok(!admitted(link)?),
+        Err(error) => Err(error),
     }
 }
 

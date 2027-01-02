@@ -10,8 +10,8 @@ use std::time::{Duration, Instant};
 
 use vos_chip::context::Message;
 use vos_light::space::{
-    CREDENTIAL_BOOK, ClaimRequest, Closed, DEVICE_BOOK, Error, Network, NetworkError, Parts, Phase,
-    Prompts, Running, Settings, Stage, TOR_DIRECTORY, Waited,
+    CREDENTIAL_BOOK, ClaimRequest, Closed, DEVICE_BOOK, Error, ForgetCase, Network, NetworkError,
+    Parts, Phase, Prompts, Running, Settings, Stage, TOR_DIRECTORY, Waited,
 };
 use vos_light::tor::BootstrapError;
 use vos_light_testkit::{
@@ -682,5 +682,27 @@ fn a_close_ends_a_pass() {
     let space = device.open();
     device.near.waits(about(15));
     assert_eq!(space.last_pass().unwrap().stopped, None);
+    device.close(space);
+}
+
+/// A space forgotten by an app over the library's own host: the home asked
+/// nothing, and no pass left to run.
+#[test]
+fn a_space_forgotten_makes_no_pass() {
+    let device = Device::new();
+    let space = device.claimed();
+    device.near.waits(about(15));
+    device.world.trace_from_now(TAG);
+    let case = space.forget_case().unwrap();
+    assert!(matches!(case, ForgetCase::OnlyDevice { .. }), "{case:?}");
+    device.phone.will_enter(device.phone.phrase());
+    space.check_kit(&device.phone, KitKind::Phrase).unwrap();
+    space.forget(&device.phone).unwrap();
+    assert_eq!(space.status().unwrap().phase, Phase::None);
+    assert!(space.keys().unwrap().admins.is_empty());
+    space.start_over(&device.phone).unwrap();
+    assert!(space.keys().unwrap().is_empty());
+    space.pass().unwrap();
+    assert_eq!(device.world.trace(TAG), []);
     device.close(space);
 }

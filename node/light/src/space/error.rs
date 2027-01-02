@@ -6,6 +6,8 @@ use vos_credentials::wire::CredentialError;
 use vos_homes::wire::HomesError;
 use vos_personal::wire::PersonalError;
 
+use super::Membership;
+
 /// Why a flow stopped.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Error {
@@ -49,6 +51,10 @@ pub enum Error {
     NotAKit,
     /// The kit opens no archive the agent holds.
     WrongKit,
+    /// That kit is none of the set's.
+    NotTheKit,
+    /// The set has no kit.
+    NoKit,
     /// Not a pairing code.
     NotAPairingCode,
     /// Not a device's admin-key code.
@@ -74,9 +80,20 @@ pub enum Error {
     OpenClaimRefused(String),
     /// The home has no agent to give.
     NoAgentToGive,
-    /// The home holds no agent for this kit.
+    /// The home holds no agent for this kit, or its agent does not admit it:
+    /// another device's restore replaced it. That is the word of the home's
+    /// node, which nothing signs, and a restore this device kept is let go on
+    /// it, one it read in the agent's log too
+    /// ([`Personal::restore`](super::Personal::restore)). The space is not lost
+    /// by it: if that restore matures all the same, its new kit restores the
+    /// space, after another delay. So the user keeps the words or the key of
+    /// both kits, the one entered and the new one, until one of them has
+    /// restored the space. That a restore was kept is read before the call:
+    /// [`Phase::Restoring`](super::Phase::Restoring).
     NoAgentForKit,
-    /// This device holds an agent at that home already.
+    /// That home holds an agent under this device's secret source already, of
+    /// a space or a claim this device holds no more: it gives no second one
+    /// ([`Personal::start_over`](super::Personal::start_over)).
     HoldsAgentThere,
     /// The home's node knows no such agent.
     UnknownAgent,
@@ -127,6 +144,10 @@ pub enum Error {
     NotEnrolled,
     /// Nothing is owed there.
     NothingOwed,
+    /// This device owes these confirmations, which its secret source makes:
+    /// it starts over ([`Personal::start_over`](super::Personal::start_over))
+    /// once each is made or given up.
+    Owes(Vec<Membership>),
     /// The registrar's replacements are spent for the year.
     Spent,
     /// The registrar refused, with its error if it named one.
@@ -176,6 +197,8 @@ impl std::fmt::Display for Error {
             ),
             Error::NotAKit => f.write_str("those are not the kit's 24 words"),
             Error::WrongKit => f.write_str("the kit opens no archive the agent holds"),
+            Error::NotTheKit => f.write_str("that is not the kit of this space"),
+            Error::NoKit => f.write_str("this space has no kit"),
             Error::NotAPairingCode => f.write_str("not a pairing code"),
             Error::NotAnOffer => f.write_str("that is no device's admin-key code"),
             Error::StaleOffer => {
@@ -198,7 +221,7 @@ impl std::fmt::Display for Error {
             Error::NoAgentToGive => f.write_str("the home has no agent to give"),
             Error::NoAgentForKit => f.write_str("the home holds no agent for this kit"),
             Error::HoldsAgentThere => {
-                f.write_str("this device holds an agent at that home already")
+                f.write_str("that home holds an agent of this device already")
             }
             Error::UnknownAgent => f.write_str("the home's node knows no such agent"),
             Error::NoLeaf => f.write_str("the home's tree holds no leaf of this device"),
@@ -239,6 +262,11 @@ impl std::fmt::Display for Error {
                  pair from a device whose key is, or remove the other device first",
             ),
             Error::NotEnrolled => f.write_str("this device is not enrolled in that space here yet"),
+            Error::Owes(owed) => write!(
+                f,
+                "this device owes {} confirmation(s) in other spaces: make or give up each first",
+                owed.len()
+            ),
             Error::NothingOwed => f.write_str("nothing is owed there"),
             Error::Spent => f.write_str("replacements spent; next year, or ask the registrar"),
             Error::RegistrarRefused(error) => write!(f, "the registrar refused: {error:?}"),

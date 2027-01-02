@@ -7,7 +7,7 @@
 use vos_credentials::wire::Onion;
 use zeroize::Zeroizing;
 
-use super::{Error, NetworkSaid, Stop};
+use super::{Error, ForgetCase, NetworkSaid, Stop};
 use crate::route::{Purpose, Route};
 use crate::{AuthWitness, Call, DeviceSecret};
 
@@ -157,6 +157,25 @@ impl AdminKey {
     }
 }
 
+/// Keys of the app's keystore that the personal space uses
+/// ([`Personal::keys`](super::Personal::keys)), or uses no more
+/// ([`Prompts::keys_let_go`]), by what the app knows them by.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Keys {
+    /// The admin keys by their public halves, as [`Prompts::sign_admin`]
+    /// takes them: the device's, and those offered to replace it.
+    pub admins: Vec<[u8; 32]>,
+    /// The secret source's reference, as [`Prompts::evaluate_source`] takes
+    /// it.
+    pub source: Option<Vec<u8>>,
+}
+
+impl Keys {
+    pub fn is_empty(&self) -> bool {
+        self.admins.is_empty() && self.source.is_none()
+    }
+}
+
 /// A kit's card, shown with it: the home a restore goes to, by its handle
 /// (stable across a re-founding), and each onion with its SSH host key.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -212,7 +231,7 @@ pub enum Stage {
 /// ([`Error::InsideFlow`]). An app that answers its prompts on another
 /// thread, its interface's say, must not call there what waits for the space
 /// while one is asked (any flow, `pass`, `read_devices`, `scope_key`,
-/// `memberships`, `acknowledge_alarms`): that thread would wait for the
+/// `memberships`, `keys`, `acknowledge_alarms`): that thread would wait for the
 /// flow, and the flow for its answer. `status`, `devices`, `operations`,
 /// `grouped`, `sync_key` and `stop` wait for none.
 pub trait Prompts {
@@ -242,6 +261,17 @@ pub trait Prompts {
     /// On the new device: the pairing's `check`, shown while the user
     /// confirms it on the other device; whether they go on.
     fn show_pairing(&self, check: &str) -> bool;
+    /// Whether the user gives up the personal space this device holds, for
+    /// good: `case` says what is lost and what stays, in the app's words
+    /// ([`Personal::forget`](super::Personal::forget)). The enrollments this
+    /// device owes the set's other devices go too, and `case` does not count
+    /// them: [`Personal::memberships`](super::Personal::memberships), read
+    /// before the flow, lists them ([`Owed::Enroll`](super::Owed::Enroll)).
+    fn confirm_forget(&self, case: ForgetCase) -> bool;
+    /// Whether the user starts over, this device a new one at every home:
+    /// what is lost of the space it holds, if it holds one, and that the home
+    /// keeps what it has ([`Personal::start_over`](super::Personal::start_over)).
+    fn confirm_start_over(&self, case: Option<ForgetCase>) -> bool;
 
     /// A new secret source's key: its reference, which
     /// [`Prompts::evaluate_source`] takes.
@@ -262,4 +292,18 @@ pub trait Prompts {
     /// The admin key `key`'s Ed25519 signature over `message`, prepared
     /// here, after the biometric.
     fn sign_admin(&self, key: &[u8; 32], message: &[u8]) -> Result<[u8; 64], Error>;
+    /// The library uses `keys` no more: the app destroys them in its
+    /// keystore. Told as the flow that let them go ends, however it ends, once
+    /// what the device holds without them is written. Those that a pass or a
+    /// read let go are told as the next flow ends, one declined or refused
+    /// too. A process that ends first tells of none: what
+    /// [`Personal::keys`](super::Personal::keys) does not name is the app's to
+    /// destroy as it opens the space.
+    ///
+    /// An admin key is destroyed at once: until a device of the space it was
+    /// of removes this one, that space's agent takes its calls still. A
+    /// source is destroyed once no enrollment the app keeps names it
+    /// ([`Enrolled::source`](super::Enrolled)): it alone proves this device
+    /// there.
+    fn keys_let_go(&self, keys: &Keys);
 }

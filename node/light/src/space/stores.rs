@@ -12,6 +12,7 @@ use vos_agent_abi::result::Outcome;
 use super::state::{self, State};
 use super::{Artifacts, Error, store_failed};
 use crate::group::DeviceGroup;
+use crate::store::Change;
 use crate::{Config, Light};
 
 /// The light node's store, under the personal space's directory: the
@@ -36,7 +37,10 @@ pub(super) fn light_dir(directory: &Path, generation: u32) -> PathBuf {
 pub(super) fn open(directory: &Path, artifacts: &Artifacts) -> Result<(u32, Light), Error> {
     let generations = generations(directory)?;
     let Some(generation) = generations.iter().copied().max() else {
-        return Ok((0, fresh(directory, artifacts, 0, &State::default())?));
+        return Ok((
+            0,
+            fresh(directory, artifacts, 0, &State::default(), Vec::new())?,
+        ));
     };
     let light = Light::open(
         &light_dir(directory, generation),
@@ -60,15 +64,17 @@ pub(super) fn partial(directory: &Path, generation: u32) -> PathBuf {
 }
 
 /// A store made anew as generation `generation`, its local chips
-/// installed, made the device's by its first batch, which writes `state`:
-/// all of it under a partial directory, renamed to the generation's once
-/// written, so a store cut short is never one the next open takes. A
-/// generation already there is refused: nothing named is written over.
+/// installed, made the device's by its first batch, which writes `state` and
+/// the rows `owed` beside it: all of it under a partial directory, renamed to
+/// the generation's once written, so a store cut short is never one the next
+/// open takes. A generation already there is refused: nothing named is written
+/// over.
 pub(super) fn fresh(
     directory: &Path,
     artifacts: &Artifacts,
     generation: u32,
     state: &State,
+    owed: Vec<Change>,
 ) -> Result<Light, Error> {
     let dir = light_dir(directory, generation);
     if dir.exists() {
@@ -87,7 +93,7 @@ pub(super) fn fresh(
         install(&light, &artifacts.books)?;
         light
             .store()
-            .write_group_rows(state.first_rows())
+            .write_group_rows([state.first_rows(), owed].concat())
             .map_err(store_failed)?;
     }
     std::fs::rename(&making, &dir).map_err(store_failed)?;

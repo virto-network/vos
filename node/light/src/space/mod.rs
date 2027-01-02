@@ -24,13 +24,13 @@
 //!   removed device; one in a personal space leaves it first); the
 //!   memberships a pairing leaves; the device set's operations; a restore
 //!   from the kit; a move home.
-//! - **Forgetting** (`Personal::forget`): a device gives up the personal
+//! - **Forgetting** ([`Personal::forget`]): a device gives up the personal
 //!   space it holds with no call to its agent: its light node's store made
-//!   anew, as at a fresh install. A move home is a leave of this kind and a
-//!   claim at the new home, a removed device paired again one and a
-//!   pairing: nothing is carried, since the personal space holds
-//!   the credential book and the device book alone, which each device
-//!   writes again from what it holds ([`Artifacts`]).
+//!   anew, as at a fresh install. A move home is one and a claim at the new
+//!   home, a removed device paired again one and a pairing: nothing of the
+//!   space is carried, since it holds the credential book and the device book
+//!   alone, which each device writes again from what it holds
+//!   ([`Artifacts`]).
 //! - **Leaving** ([`Personal::leave`]): the device's own removal, signed by
 //!   its admin key and read through to `Out`, then the space forgotten; the
 //!   other devices commit the removal.
@@ -56,6 +56,7 @@
 mod claim;
 mod code;
 mod error;
+mod forget;
 mod host;
 mod kit;
 pub mod link;
@@ -108,7 +109,8 @@ pub use error::Error;
 pub(crate) use error::{
     answered, evidenced, failed, logged, passed, store_failed, synced, unreached,
 };
-pub use host::{AdminKey, Approval, Card, Enrolled, Host, Prompts, Proof, Stage};
+pub use forget::ForgetCase;
+pub use host::{AdminKey, Approval, Card, Enrolled, Host, Keys, Prompts, Proof, Stage};
 pub use kit::KitView;
 pub use members::{Membership, Owed};
 pub use onions::ONIONS_EVERY_MS;
@@ -132,7 +134,7 @@ pub const DEVICE_BOOK: InstanceId = InstanceId(2);
 /// The light node's artifacts: the agent kernel, and the local
 /// chips' packages. The local chips are the credential book and the
 /// device book, which each device writes again from what it holds: so a
-/// leave, a move home among them, carries nothing (`Personal::forget`). A
+/// space forgotten carries nothing ([`Personal::forget`]). A
 /// local chip holding what no device writes again needs the move to carry
 /// its scope first.
 #[derive(Clone)]
@@ -413,8 +415,11 @@ pub struct Personal<H: Host> {
     home: Mutex<Option<(KnownHome, OnionSet)>>,
     /// When the home's onion set was last asked for, read or not.
     onions_tried: AtomicU64,
+    /// The keys let go that no flow told the app of yet
+    /// ([`Prompts::keys_let_go`]).
+    gone: Mutex<Keys>,
     /// The personal space's directory, and the artifacts a store made anew
-    /// installs (`Personal::forget`).
+    /// installs ([`Personal::forget`]).
     directory: PathBuf,
     artifacts: Artifacts,
     /// The most work an open claim does, in bits.
@@ -506,6 +511,7 @@ impl<H: Host> Personal<H> {
             owed,
             home,
             onions_tried: AtomicU64::new(0),
+            gone: Mutex::default(),
             directory: directory.to_path_buf(),
             artifacts: artifacts.clone(),
             max_work,
@@ -618,35 +624,6 @@ impl<H: Host> Personal<H> {
         *self.home.lock().unwrap_or_else(|e| e.into_inner()) = state.homed();
     }
 
-    /// Forget the personal space this device holds, for good, with no call
-    /// to its agent: a store made anew under the next generation's
-    /// directory, its local chips installed there, then made the device's
-    /// by its first batch, which keeps the source and the label and drops
-    /// the home, the agent, the admin key and every flow's state; the old
-    /// store's directory deleted after. The device then holds no personal
-    /// space, as at a fresh install: it claims, or pairs, with new sync and
-    /// admin keys. Cut short before the new store is named, the old space
-    /// stands; after, the old directory goes at the next open.
-    fn forget(&self, held: &mut Locked) -> Result<(), Error> {
-        let generation = held.generation + 1;
-        let state = State {
-            source: held.state.source.clone(),
-            label: held.state.label.clone(),
-            ..State::default()
-        };
-        let light = stores::fresh(&self.directory, &self.artifacts, generation, &state)?;
-        *self.owed.0.lock().unwrap_or_else(|e| e.into_inner()) = light.store().clone();
-        held.sync = Signer::new(light.sync_key().verifying_key().to_bytes());
-        held.admin = Signer::new([0; 32]);
-        held.group = None;
-        held.pairing = None;
-        held.light = light;
-        held.generation = generation;
-        self.adopt(held, state);
-        stores::drop_others(&self.directory, generation);
-        Ok(())
-    }
-
     /// How long a flow waits for the agent (ms), [`WAIT_MS`] unless set:
     /// tests shorten it.
     #[doc(hidden)]
@@ -739,7 +716,7 @@ impl<H: Host> Personal<H> {
             self.book(light, device);
         }
         if left(&pass) || group.left() {
-            self.forget(&mut held)?;
+            self.let_go(&mut held)?;
             return Ok(Passed::default());
         }
         if !stop.is_stopped() {
@@ -824,9 +801,9 @@ impl<H: Host> Personal<H> {
     /// flow was told to stop.
     fn ask(&self, stop: &Stop, to: To, purpose: Purpose, request: &[u8]) -> Result<Vec<u8>, Error> {
         stop.check()?;
-        self.host
-            .request(&to.routes(), purpose, request, stop)
-            .map_err(|why| stop.unanswered(why))
+        let answer = self.host.request(&to.routes(), purpose, request, stop);
+        self.clocks.heard(&to.routes(), answer.is_ok(), stop);
+        answer.map_err(|why| stop.unanswered(why))
     }
 
     /// The node's time at `to`, under `purpose`: a kept-open purpose's
@@ -897,7 +874,7 @@ impl<H: Host> Personal<H> {
     /// followed and every vote, evidence and `alive` posted, the scopes
     /// pushed and read. Whether it left the device with nothing a flow
     /// waits for ([`crate::job::complete`]). A pass that reads this
-    /// device's own leave through forgets the space (`Personal::forget`).
+    /// device's own leave through lets go of the space.
     fn follow(&self, held: &mut Locked) -> Result<bool, Error> {
         let now = self.host.now();
         let (complete, left) = self
@@ -917,7 +894,7 @@ impl<H: Host> Personal<H> {
             })
             .inspect_err(|_| self.say(held))?;
         if left {
-            self.forget(held)?;
+            self.let_go(held)?;
         }
         self.say(held);
         Ok(complete)

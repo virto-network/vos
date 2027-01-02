@@ -226,10 +226,13 @@ impl<H: Host> Personal<H> {
                 .is_some_and(|admin| admin.key != view.device.keys.admin)
             && let Some(next) = held.state.next_admin(&view.device.keys.admin)
         {
+            let before = held.state.keys().admins;
             held.state.admin = Some(next);
             held.state.next_admin.clear();
             held.admin = Signer::new(next.key);
             self.keep(&held.light, &held.state)?;
+            let gone = before.into_iter().filter(|key| *key != next.key);
+            self.gone().admins.extend(gone);
         }
         Ok(())
     }
@@ -281,7 +284,7 @@ impl<H: Host> Personal<H> {
     /// its admin key (on its probation too), which the agent matures once
     /// its evidence is posted; the log then read through to `Out`, as a
     /// removed device reads its removal, and the space forgotten at once
-    /// by the follow that read it (`Personal::forget`): the group's MLS
+    /// by the follow that read it, as [`Personal::forget`] does: the group's MLS
     /// state, the key archive and `R`'s share, the kit's state, the home,
     /// the agent, the admin key's public half, every flow's state and the
     /// local chips' rows go with the store; the secret source's key and
@@ -304,7 +307,7 @@ impl<H: Host> Personal<H> {
                 .is_some_and(|group| group.course() == crate::group::Course::Out)
         };
         if out(held) {
-            return self.forget(held);
+            return self.let_go(held);
         }
         let me = held
             .group
@@ -317,7 +320,7 @@ impl<H: Host> Personal<H> {
             Ok(group.adding())
         });
         if out(held) {
-            return self.forget(held);
+            return self.let_go(held);
         }
         if adding? {
             return Err(Error::AwaitsVotes);
@@ -326,7 +329,7 @@ impl<H: Host> Personal<H> {
         if let Err(error) = self.operate(held, prompts, &leave, None) {
             // Read out by its own leave, maybe in an earlier sitting.
             if out(held) {
-                return self.forget(held);
+                return self.let_go(held);
             }
             return Err(error);
         }
@@ -425,8 +428,9 @@ impl<H: Host> Personal<H> {
         let kit = entered_kit(prompts, kind)?;
         let next = prompts.create_admin()?;
         let admin = new_admin(next);
-        held.state.set_next_admin(next);
+        let oldest = held.state.set_next_admin(next);
         self.keep(&held.light, &held.state)?;
+        self.gone().admins.extend(oldest.map(|admin| admin.key));
         let kept = held.state.home.clone().ok_or(Error::NoSpace)?;
         let agent = held.state.agent.ok_or(Error::NoSpace)?;
         drop(held);
@@ -461,8 +465,9 @@ impl<H: Host> Personal<H> {
         let next = prompts.create_admin()?;
         let (_, identity) = held.state.agent.ok_or(Error::NoSpace)?;
         let admin = held.state.admin.ok_or(Error::NoSpace)?.key;
-        held.state.set_next_admin(next);
+        let oldest = held.state.set_next_admin(next);
         self.keep(&held.light, &held.state)?;
+        self.gone().admins.extend(oldest.map(|admin| admin.key));
         let mut offer = AdminOffer {
             device: me,
             key: next.key,

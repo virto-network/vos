@@ -9,7 +9,7 @@ use ed25519_dalek::{Signer as _, SigningKey};
 use hmac::{Hmac, Mac as _};
 use zeroize::Zeroizing;
 
-use vos_light::space::{AdminKey, Approval, Card, Error, Prompts, Stage};
+use vos_light::space::{AdminKey, Approval, Card, Error, ForgetCase, Keys, Prompts, Stage};
 
 /// HMAC-SHA-256 of `input` under `key`: a keystore key's and a security
 /// key's output.
@@ -51,6 +51,12 @@ pub struct Phone {
     pub signed: Mutex<Option<[u8; 32]>>,
     /// Every approval asked.
     pub approvals: Mutex<Vec<Approval>>,
+    /// What each space forgotten was asked to be given up as.
+    pub forgotten: Mutex<Vec<ForgetCase>>,
+    /// The keys each flow let go.
+    pub let_go: Mutex<Vec<Keys>>,
+    /// What each start over was asked to give up.
+    pub started_over: Mutex<Vec<Option<ForgetCase>>>,
     /// The prompts still to decline, counted down at each.
     pub declines: Mutex<usize>,
     /// The keystore keys' evaluations so far.
@@ -102,6 +108,9 @@ impl Phone {
             said: Mutex::new(Vec::new()),
             signed: Mutex::new(None),
             approvals: Mutex::new(Vec::new()),
+            forgotten: Mutex::new(Vec::new()),
+            let_go: Mutex::new(Vec::new()),
+            started_over: Mutex::new(Vec::new()),
             declines: Mutex::new(0),
             uses: Mutex::new(0),
             failures: Mutex::new(0),
@@ -307,6 +316,26 @@ impl Prompts for Phone {
         true
     }
 
+    fn confirm_forget(&self, case: ForgetCase) -> bool {
+        if self.dead() {
+            return false;
+        }
+        self.forgotten.lock().unwrap().push(case);
+        !self.declines()
+    }
+
+    fn keys_let_go(&self, keys: &Keys) {
+        self.let_go.lock().unwrap().push(keys.clone());
+    }
+
+    fn confirm_start_over(&self, case: Option<ForgetCase>) -> bool {
+        if self.dead() {
+            return false;
+        }
+        self.started_over.lock().unwrap().push(case);
+        !self.declines()
+    }
+
     fn create_source(&self) -> Result<Vec<u8>, Error> {
         if self.dead() {
             return Err(Error::Declined);
@@ -386,6 +415,10 @@ pub enum Prompt {
     /// that scans it.
     Confirm,
     Check,
+    /// The space this device holds, to give up.
+    Forget,
+    /// Every home, to be a new device at.
+    StartOver,
     MakeSource,
     Source,
     MakeKitKey,
@@ -438,6 +471,18 @@ impl<F: Fn(Prompt) -> Result<(), Error>> Prompts for Asked<'_, F> {
 
     fn show_pairing(&self, check: &str) -> bool {
         self.goes_on(Prompt::Check) && self.phone.show_pairing(check)
+    }
+
+    fn confirm_forget(&self, case: ForgetCase) -> bool {
+        self.goes_on(Prompt::Forget) && self.phone.confirm_forget(case)
+    }
+
+    fn keys_let_go(&self, keys: &Keys) {
+        self.phone.keys_let_go(keys);
+    }
+
+    fn confirm_start_over(&self, case: Option<ForgetCase>) -> bool {
+        self.goes_on(Prompt::StartOver) && self.phone.confirm_start_over(case)
     }
 
     fn create_source(&self) -> Result<Vec<u8>, Error> {

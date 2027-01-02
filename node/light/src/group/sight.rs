@@ -4,6 +4,7 @@
 
 use vos_personal::wire::{DeviceId, KitKind, NewDevice, Standing};
 
+use super::set::removes;
 use super::state::Course;
 use super::{Adds, DeviceGroup, Handover, Newcomer, Other};
 use crate::label;
@@ -20,6 +21,8 @@ struct Seen {
     frozen: bool,
     /// Its removal matured, or a commit carried it out.
     removed: bool,
+    /// A removal against it is open, contested or not.
+    removing: bool,
 }
 
 impl Seen {
@@ -73,6 +76,11 @@ impl DeviceGroup {
             let strong = keys.class == vos_personal::wire::AdminClass::Strong;
             Some((pending.added?, label(keys), strong))
         });
+        let operations = self.operations();
+        let removing = |id| {
+            let mut removes = operations.iter().flat_map(|open| removes(&open.op));
+            removes.any(|target| *target == id)
+        };
         Sight {
             me: state.id,
             course: state.course,
@@ -91,6 +99,7 @@ impl DeviceGroup {
                     active_from: known.active_from,
                     frozen: known.frozen.is_some(),
                     removed: known.matured.is_some() || known.out,
+                    removing: removing(*id),
                 })
                 .collect(),
             handovers: self.handovers(),
@@ -122,6 +131,32 @@ impl Sight {
         self.devices.iter().filter(|device| !device.removed)
     }
 
+    /// Whether no other device is sure to keep the space: one whose add is
+    /// undecided is not in the set yet, and void never will be; one a removal
+    /// is open against is out of it once that matures.
+    pub(crate) fn alone(&self) -> bool {
+        let adding = self.adding.as_ref().map(|(id, ..)| *id);
+        self.me.is_some()
+            && self.course != Course::Out
+            && self
+                .voiced()
+                .all(|device| device.removing || [self.me, adding].contains(&Some(device.id)))
+    }
+
+    /// The latest time the log read names.
+    pub(crate) fn time(&self) -> u64 {
+        self.time
+    }
+
+    /// When the agent's lease ended, if it has at `at`.
+    pub(crate) fn lapsed(&self, at: u64) -> Option<u64> {
+        self.lease.filter(|until| *until < self.at(at))
+    }
+
+    pub(crate) fn out(&self) -> bool {
+        self.course == Course::Out
+    }
+
     /// [`DeviceGroup::adds`].
     pub(crate) fn adds(&self, at: u64) -> Option<Adds> {
         let following = self.course == Course::Following;
@@ -132,7 +167,7 @@ impl Sight {
             let ends = me.probation_ends();
             return Some(Adds::Probation { ends });
         }
-        if self.lease.is_some_and(|until| until < at) {
+        if self.lapsed(at).is_some() {
             return Some(Adds::Lapsed);
         }
         let ready = if self.pending {

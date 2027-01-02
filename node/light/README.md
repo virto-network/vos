@@ -24,6 +24,11 @@ let claimed = space.claim(&prompts, request)?;
   `release` feature (`vos_light::release`).
 - **The prompts** (`space::Prompts`) are the app's: the kit's words, the
   confirmations, the keys the user holds.
+- **A device gives up its space** by `leave`, which another device of the set is
+  needed for, or by `forget`, which works in any state and asks the home nothing.
+  `forget_case` says what is lost, `check_kit` whether the kit the user has is
+  the space's, and `start_over` makes the device a new one at every home. The app
+  destroys in its keystore the keys it is told of (`keys_let_go`).
 - **A flow blocks** its thread, for minutes where it waits for the home or the
   user: call it off the interface's thread. `Running` is shared by reference, so
   another thread reads `status`, waits for it to change (`wait_changed`), stops a
