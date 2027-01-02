@@ -4,6 +4,9 @@
 no server, no network and no account: the app links the crate, opens a
 directory, and calls its chips.
 
+Its licence is AGPL-3.0-or-later, as the whole workspace's, and that is the
+licence an app takes on by linking it.
+
 | word | meaning |
 |---|---|
 | **chip** | a small program with its own state and methods, such as a counter or a notebook |
