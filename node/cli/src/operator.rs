@@ -86,7 +86,20 @@ impl AgentCommand {
                 }
                 other => Err(format!("{other:?}")),
             },
-            AgentCommand::Delete { operator, agent } => {
+            AgentCommand::Delete {
+                operator,
+                agent,
+                yes: false,
+            } => Err(format!(
+                "this would delete agent {agent} of the node at {}, with its chips and their \
+                 state, for good: give --yes to delete it",
+                operator.data.display()
+            )),
+            AgentCommand::Delete {
+                operator,
+                agent,
+                yes: true,
+            } => {
                 match operator_of(&operator)?
                     .delete(AgentId(agent))
                     .map_err(failed)?

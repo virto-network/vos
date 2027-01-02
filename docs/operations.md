@@ -92,11 +92,12 @@ that ended for it, or the new space inherits the fault).
 
 For an agent whose only replica is the node's:
 
-    vos agent delete --data DIR --agent A
+    vos agent delete --data DIR --agent A --yes
 
-It is for good: the chips and their state go, and the number names no other
-agent on that node. An agent with more replicas and the representative are
-refused (`design/core-model.md` §10.1).
+Without `--yes` it says what it would delete, and deletes nothing. It is for
+good: the chips and their state go, and the number names no other agent on
+that node. An agent with more replicas and the representative are refused
+(`design/core-model.md` §10.1).
 
 ## The representative's alerts
 

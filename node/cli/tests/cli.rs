@@ -325,7 +325,7 @@ fn a_client_calls_an_agent_the_operator_installed() {
     assert!(after.contains(&format!("at {agent} ")), "{after}");
 }
 
-/// An agent is deleted once, and takes no call after.
+/// An agent is deleted once, and only with `--yes`, and takes no call after.
 #[test]
 fn an_operator_deletes_an_agent() {
     let dir = tempfile::tempdir().unwrap();
@@ -343,8 +343,14 @@ fn an_operator_deletes_an_agent() {
     let delete = [
         "agent", "delete", "--node", &url, "--data", &data, "--agent", &agent,
     ];
-    assert_eq!(vos(delete), "");
-    let refused = vos_fails(delete);
+    let asked = vos_fails(delete);
+    assert!(asked.contains(&format!("agent {agent} ")), "{asked}");
+    assert!(asked.contains("--yes"), "{asked}");
+    let kept = vos(client.invoke("query", "1", "value", ""));
+    assert_eq!(kept, "done 0500000000000000");
+    let delete = [&delete[..], &["--yes"]].concat();
+    assert_eq!(vos(&delete), "");
+    let refused = vos_fails(&delete);
     assert!(refused.contains("NoAgent"), "{refused}");
     vos_fails(client.invoke("call", "1", "increment", "0200000000000000"));
 }

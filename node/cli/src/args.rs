@@ -241,6 +241,10 @@ pub enum AgentCommand {
         operator: OperatorArgs,
         #[arg(long)]
         agent: u32,
+        /// Delete it: without this the command says what it would delete,
+        /// and deletes nothing.
+        #[arg(long)]
+        yes: bool,
     },
 }
 
