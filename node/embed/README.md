@@ -145,9 +145,10 @@ is set back, they wait until it catches up.
 
 - `store/` and `blobs/`: the agents, their chips and their state.
 - `node.key`: the node's public key.
-- `app.key`: the app's key, made at the first open. It is who the app is to
-  its chips, and it holds every role a chip asks for. If it is missing and
-  the directory has agents, opening gives `Error::KeyLost`.
+- `app.key`: the app's key, a file made at the first open. An app cannot
+  supply a key of its own. It is who the app is to its chips, and it holds
+  every role a chip asks for. If it is missing and the directory has agents,
+  opening gives `Error::KeyLost`.
 
 There is no socket and no listener. Back the directory up whole, while no
 device has it open.
