@@ -1,5 +1,4 @@
-//! Text from a language model on the device, for the chips that ask for it: an
-//! extension, whose model a [`Backend`] runs: [`Candle`].
+#![doc = include_str!("../README.md")]
 #![deny(unsafe_code)]
 
 mod backend;

@@ -9538,6 +9538,7 @@ dependencies = [
  "tokenizers",
  "toktrie_hf_tokenizers",
  "tracing",
+ "vos-chip",
  "vos-embed",
  "vos-extension",
  "vos-testkit",

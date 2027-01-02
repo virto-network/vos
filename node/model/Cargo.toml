@@ -45,6 +45,8 @@ llguidance = { version = "1", default-features = false, features = ["lark"], opt
 # The tiny model the tests make, written as a model file.
 candle-core = { version = "=0.11.1", default-features = false }
 tempfile = "3"
+# What a chip is written with, for the one the README shows.
+vos-chip = { workspace = true }
 # A chip that asks the model on a device, and that device.
 scribe = { path = "../../agent/test-chips/scribe" }
 vos-embed = { path = "../embed" }
