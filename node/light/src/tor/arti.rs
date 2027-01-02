@@ -167,8 +167,8 @@ impl std::fmt::Display for BootstrapError {
 impl std::error::Error for BootstrapError {}
 
 /// The earliest time a right clock can show: the pinned arti's release,
-/// 2026-10-01, in seconds since the epoch.
-const RELEASED: u64 = 1_790_812_800;
+/// 2026-12-01, in seconds since the epoch.
+const RELEASED: u64 = 1_796_083_200;
 
 /// What a failed bootstrap left to name it by.
 #[derive(Clone, Debug, Default)]
@@ -209,7 +209,7 @@ fn named(signals: Signals) -> BootstrapError {
 }
 
 /// How long arti hands a directory circuit out after its first use; 10 minutes
-/// by default. arti 0.48.0 looks whether a circuit is due at the time it set
+/// by default. arti 0.49.0 looks whether a circuit is due at the time it set
 /// as it made it, 3 minutes on until it has timed 100 circuits and 30 to 60
 /// after: one due later than that it looks at again at each tick of the
 /// timer, about a thousand times a second, until another directory request or

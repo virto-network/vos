@@ -196,7 +196,7 @@ async fn circuit_streams(
             Err(_) => continue,
         };
         let port = match request.request() {
-            IncomingStreamRequest::Begin(begin) => begin.port(),
+            IncomingStreamRequest::Begin(begin) => begin.port().get(),
             _ => 0,
         };
         if !front.serves(port) {
