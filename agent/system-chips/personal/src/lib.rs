@@ -493,11 +493,11 @@ impl Personal {
     }
 
     /// Propose `epoch`'s commit: an admin call by an active device, placed
-    /// as every admin call is ([`Personal::placed`]), taken as the
+    /// as every admin call is (`Personal::placed`), taken as the
     /// candidate when `epoch` is the confirmed epoch plus one and none is
     /// pending, its effect carrying every matured removal, and with any
     /// removal the kit re-sealed under a new `R`, and adding inline for an
-    /// admin whose add is taken at once ([`Personal::adds_at_once`]) or a
+    /// admin whose add is taken at once (`Personal::adds_at_once`) or a
     /// matured add operation's device. A commit already taken answers as it
     /// did, or `Decided` once decided.
     #[msg(gas = 40_000_000)]
