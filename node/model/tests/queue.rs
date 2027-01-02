@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use asking::{Coming, LONG, ask, complete, prompt};
-use vos_extension::Failure;
+use asking::{Coming, LONG, ask, ask_as, complete, prompt};
+use vos_extension::{AgentId, Ask, Extension, Failure, InstanceId, Responder, method};
 use vos_model::{
     About, Backend, Complete, Completion, Loaded, Model, ModelError, Sampling, Stop, Task, Unmet,
 };
@@ -72,7 +72,8 @@ fn held() -> (Model, Hand) {
         go,
         counts,
     };
-    (Model::with(backend), hand)
+    // As many as one likes, by the one agent of most tests.
+    (Model::with(backend).per_agent(usize::MAX), hand)
 }
 
 impl Backend for Held {
@@ -117,6 +118,10 @@ impl Loaded for Ready {
                 while !stop.is_due() {
                     thread::yield_now();
                 }
+                return Err(Unmet::Stopped);
+            }
+            "deaf" => {
+                let _ = self.go.lock().unwrap().recv();
                 return Err(Unmet::Stopped);
             }
             "long" => "é".repeat(Completion::TEXT),
@@ -173,6 +178,47 @@ fn requests_are_answered_in_turn_and_refused_past_the_queue() {
     assert_eq!(hand.loads(), 1);
 }
 
+/// One agent has its number of requests, the one answered among them, and
+/// another finds a place.
+#[test]
+fn an_agent_has_its_share_of_the_places() {
+    let (model, hand) = held();
+    let model = model.waiting(3).per_agent(2);
+    let asks = |agent, text| {
+        ask_as(
+            AgentId(agent),
+            &model,
+            "complete",
+            &prompt(text, 1),
+            Duration::MAX,
+        )
+    };
+    let busy = Ok(Err(ModelError::Busy));
+    let first = asks(1, "first");
+    assert_eq!(hand.next(), "first");
+    let second = asks(1, "second");
+    assert_eq!(asks(1, "more").came::<Completion>(), busy);
+    let others = ["third", "fourth"].map(|text| asks(2, text));
+    assert_eq!(asks(2, "more").came::<Completion>(), busy);
+    // No place is left, whoever asks.
+    assert_eq!(asks(3, "more").came::<Completion>(), busy);
+    hand.go.send(()).unwrap();
+    assert_eq!(first.came(), says("first"));
+    // Each answer makes room for one more of the agent.
+    let fifth = asks(1, "fifth");
+    assert_eq!(asks(1, "more").came::<Completion>(), busy);
+    let [third, fourth] = others;
+    for (coming, text) in [
+        (second, "second"),
+        (third, "third"),
+        (fourth, "fourth"),
+        (fifth, "fifth"),
+    ] {
+        hand.go.send(()).unwrap();
+        assert_eq!(coming.came(), says(text));
+    }
+}
+
 /// With nothing to wait, one is answered at a time, and one alone is.
 #[test]
 fn a_queue_may_hold_none() {
@@ -203,14 +249,13 @@ fn a_request_has_its_time() {
     let forever = ask(&model, "complete", &prompt("forever", 1), second);
     assert_eq!(forever.came::<Completion>(), over);
     assert_eq!(hand.next(), "forever");
-    // One that waits: its place is another's once its time is over, and the
-    // model never hears of it.
+    // One that waits is answered once its time is over, whatever the model is
+    // at, which never hears of it. Its place is another's.
     let first = asks(&model, "first");
     assert_eq!(hand.next(), "first");
     let late = ask(&model, "complete", &prompt("late", 1), short);
-    thread::sleep(2 * short);
-    let next = asks(&model, "next");
     assert_eq!(late.came::<Completion>(), over);
+    let next = asks(&model, "next");
     let late = ask(&model, "complete", &prompt("late", 1), Duration::ZERO);
     assert_eq!(late.came::<Completion>(), Ok(Err(ModelError::Busy)));
     hand.go.send(()).unwrap();
@@ -218,6 +263,25 @@ fn a_request_has_its_time() {
     assert_eq!(hand.next(), "next");
     hand.go.send(()).unwrap();
     assert_eq!(next.came(), says("next"));
+}
+
+/// A request is answered in its time though the model looks at no clock, and
+/// the next one once it is done.
+#[test]
+fn a_model_that_does_not_stop_keeps_no_one_waiting() {
+    let (model, hand) = held();
+    let asked = Instant::now();
+    let within = Duration::from_secs(5);
+    let deaf = ask(&model, "complete", &prompt("deaf", 1), within);
+    assert_eq!(hand.next(), "deaf");
+    assert_eq!(deaf.came::<Completion>(), Ok(Err(ModelError::Time)));
+    assert!(asked.elapsed() < within, "{:?}", asked.elapsed());
+    let next = asks(&model, "next");
+    for _ in 0..2 {
+        hand.go.send(()).unwrap();
+    }
+    assert_eq!(next.came(), says("next"));
+    assert_eq!(hand.next(), "next");
 }
 
 #[test]
@@ -251,13 +315,43 @@ fn a_model_that_fails_is_loaded_again() {
     assert_eq!(none.came::<Completion>(), Ok(Err(ModelError::Model)));
     for failing in ["panic", "broken"] {
         let fails = asks(&model, failing);
-        assert_eq!(fails.came::<Completion>(), Err(Failure::Trapped as u8));
+        assert_eq!(fails.came::<Completion>(), Ok(Err(ModelError::Model)));
         assert_eq!(hand.next(), failing);
         until("it is let go", || hand.held() == 0);
     }
     hand.go.send(()).unwrap();
     assert_eq!(asks(&model, "text").came(), says("text"));
     assert_eq!(hand.loads(), 5);
+}
+
+/// What takes an answer may panic, on the thread that gives it.
+#[test]
+fn an_answer_that_panics_is_the_last_of_none() {
+    let (model, hand) = held();
+    for within in [Duration::MAX, Duration::from_millis(100)] {
+        let from = (AgentId(1), InstanceId(2));
+        let text = if within == Duration::MAX {
+            "a"
+        } else {
+            "forever"
+        };
+        let arguments = vos_extension::Encode::encode(&prompt(text, 1));
+        let ask = Ask::new(from, 1 << 32, method("complete"), arguments, within);
+        model.ask(ask, Responder::new(|_| panic!("the test's")));
+        assert_eq!(hand.next(), text);
+        for _ in 0..1 + usize::from(text == "a") {
+            hand.go.send(()).unwrap();
+        }
+        assert_eq!(asks(&model, "text").came(), says("text"));
+        assert_eq!(hand.next(), "text");
+    }
+    let short = ask(
+        &model,
+        "complete",
+        &prompt("forever", 1),
+        Duration::from_millis(50),
+    );
+    assert_eq!(short.came::<Completion>(), Ok(Err(ModelError::Time)));
 }
 
 /// Dropped, it ends what is under way, answers nobody, and leaves no thread

@@ -45,7 +45,8 @@ pub enum Unmet {
     Refused(ModelError),
     /// It was told to stop.
     Stopped,
-    /// The model failed, as the app's log is told. It is loaded anew.
+    /// The model failed, as the app's log is told, and the chip by
+    /// [`ModelError::Model`]. It is loaded anew.
     Broken(String),
 }
 

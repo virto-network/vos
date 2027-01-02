@@ -1,4 +1,6 @@
 //! What a chip asks a model, and what it gets, without a chip.
+// Each of the tests uses a part of it.
+#![allow(dead_code)]
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
@@ -7,7 +9,7 @@ use std::time::Duration;
 use vos_extension::{
     AgentId, Answer, Ask, Decode, Encode, Extension, InstanceId, Responder, method,
 };
-use vos_model::{Complete, Completion, Model, ModelError};
+use vos_model::{Complete, Completion, ModelError};
 
 /// Past what any step a test waits for takes.
 pub const LONG: Duration = Duration::from_secs(60);
@@ -33,11 +35,26 @@ impl Coming {
     }
 }
 
-pub fn ask(model: &Model, name: &str, arguments: &impl Encode, within: Duration) -> Coming {
+pub fn ask(
+    model: &impl Extension,
+    name: &str,
+    arguments: &impl Encode,
+    within: Duration,
+) -> Coming {
+    ask_as(AgentId(1), model, name, arguments, within)
+}
+
+pub fn ask_as(
+    agent: AgentId,
+    model: &impl Extension,
+    name: &str,
+    arguments: &impl Encode,
+    within: Duration,
+) -> Coming {
     static REQUEST: AtomicU64 = AtomicU64::new(0);
     let request = REQUEST.fetch_add(1, Ordering::Relaxed);
     let (sender, receiver) = channel();
-    let from = (AgentId(1), InstanceId(2));
+    let from = (agent, InstanceId(2));
     let ask = Ask::new(from, request, method(name), arguments.encode(), within);
     let answered = move |answer| {
         let _ = sender.send(answer);
@@ -56,7 +73,7 @@ pub fn prompt(prompt: &str, tokens: u32) -> Complete {
     }
 }
 
-pub fn complete(model: &Model, complete: &Complete) -> Result<Completion, ModelError> {
+pub fn complete(model: &impl Extension, complete: &Complete) -> Result<Completion, ModelError> {
     let coming = ask(model, "complete", complete, Duration::MAX);
     coming.came().expect("an answer of the model's")
 }

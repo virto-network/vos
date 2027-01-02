@@ -11,7 +11,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use vos_extension::{Ask, Extension, Failure, Responder};
+use vos_extension::{AgentId, Ask, Extension, Failure, Responder};
 
 use crate::backend::{Backend, Loaded, Stop, Task, Unmet};
 #[cfg(feature = "candle")]
@@ -21,6 +21,14 @@ use crate::{About, Complete, Completion, ModelError, Sampling, schema};
 /// How many requests wait beside the one answered, unless
 /// [`Model::waiting`] sets another number.
 pub const WAITING: usize = 8;
+
+/// How many requests one agent has here at once, the one answered among them,
+/// unless [`Model::per_agent`] sets another number.
+pub const PER_AGENT: usize = 2;
+
+/// How long before its time is over a request is answered at the latest, so
+/// that the answer arrives in time: a tenth of that time if it is less.
+const EARLY: Duration = Duration::from_secs(1);
 
 /// The stack of the thread that answers, of which only what is used takes
 /// memory: compiling a schema recurses.
@@ -36,9 +44,13 @@ pub struct Model {
     shared: Arc<Shared>,
     /// The most requests that wait.
     waiting: usize,
+    /// The most requests of one agent.
+    per_agent: usize,
 }
 
 struct Shared {
+    /// What the thread that answers works with, for as long as it runs.
+    backend: Mutex<Box<dyn Backend>>,
     state: Mutex<State>,
     /// A request came, or `dropped` was set.
     changed: Condvar,
@@ -49,19 +61,26 @@ struct State {
     requests: VecDeque<Request>,
     /// What the model said of itself when it last loaded.
     about: Option<About>,
-    /// The thread that answers, from the first request on.
-    thread: Option<JoinHandle<()>>,
-    /// What that thread takes as it starts.
-    backend: Option<Box<dyn Backend>>,
-    /// That thread is at a request.
-    answering: bool,
+    /// The thread that answers, and the one that keeps the time, from the
+    /// first request on.
+    threads: Vec<JoinHandle<()>>,
+    /// Whose request the model is at, until it is free.
+    at: Option<AgentId>,
+    /// Who waits for that request's answer, until it is given.
+    running: Option<Waiter>,
     /// How long the model stays loaded with nothing asked.
     idle: Option<Duration>,
 }
 
 struct Request {
+    agent: AgentId,
     asked: Asked,
-    /// When nobody waits for it any more.
+    waiter: Waiter,
+}
+
+/// Whom an answer goes to.
+struct Waiter {
+    /// When it is to be there at the latest.
     until: Option<Instant>,
     responder: Responder,
 }
@@ -71,7 +90,7 @@ enum Asked {
     Complete(Task),
 }
 
-impl Request {
+impl Waiter {
     fn is_over(&self, now: Instant) -> bool {
         self.until.is_some_and(|until| now >= until)
     }
@@ -92,12 +111,13 @@ impl Model {
         let state = State {
             requests: VecDeque::new(),
             about: None,
-            thread: None,
-            backend: Some(Box::new(backend)),
-            answering: false,
+            threads: Vec::new(),
+            at: None,
+            running: None,
             idle: None,
         };
         let shared = Shared {
+            backend: Mutex::new(Box::new(backend)),
             state: Mutex::new(state),
             changed: Condvar::new(),
             dropped: Arc::default(),
@@ -105,6 +125,7 @@ impl Model {
         Self {
             shared: Arc::new(shared),
             waiting: WAITING,
+            per_agent: PER_AGENT,
         }
     }
 
@@ -115,6 +136,13 @@ impl Model {
         self
     }
 
+    /// Let one agent have `requests` here at once, the one answered among
+    /// them, and refuse more ([`ModelError::Busy`]): the others find a place.
+    pub fn per_agent(mut self, requests: usize) -> Self {
+        self.per_agent = requests;
+        self
+    }
+
     /// Drop the model, and the memory it takes, once nothing was asked for
     /// `time`. The next request loads it again.
     pub fn idle(self, time: Duration) -> Self {
@@ -122,22 +150,52 @@ impl Model {
         self
     }
 
-    fn take(&self, asked: Asked, within: Duration, responder: Responder) {
-        let now = Instant::now();
+    /// What a chip asked, as far as it can be checked without the model.
+    fn task(&self, complete: Complete) -> Result<Task, ModelError> {
+        let Complete {
+            prompt,
+            tokens,
+            schema,
+            sampling,
+        } = complete;
+        if prompt.is_empty() {
+            return Err(ModelError::Prompt);
+        }
+        if tokens == 0 {
+            return Err(ModelError::Tokens);
+        }
+        let temperatures = 1..=Sampling::HOTTEST;
+        if sampling.is_some_and(|sampling| !temperatures.contains(&sampling.temperature)) {
+            return Err(ModelError::Sampling);
+        }
+        let schema = match schema {
+            Some(schema) => Some(schema::read(&schema).ok_or(ModelError::Schema)?),
+            None => None,
+        };
+        Ok(Task {
+            prompt,
+            tokens,
+            schema,
+            sampling,
+        })
+    }
+
+    fn take(&self, ask: &Ask, asked: Asked, responder: Responder) {
+        let agent = ask.agent;
+        let early = EARLY.min(ask.within / 10);
+        let until = Instant::now().checked_add(ask.within - early);
         let request = Request {
+            agent,
             asked,
-            until: now.checked_add(within),
-            responder,
+            waiter: Waiter { until, responder },
         };
         let mut state = self.shared.lock();
-        // Nobody waits for these, and they take places.
-        let (over, requests) = std::mem::take(&mut state.requests)
-            .into_iter()
-            .partition::<VecDeque<_>, _>(|request| request.is_over(now));
-        state.requests = requests;
-        // One beside those that wait, unless the thread is at it.
-        let places = self.waiting.saturating_add(usize::from(!state.answering));
-        let refused = match state.requests.len() < places {
+        // One beside those that wait, unless the model is at it.
+        let places = self.waiting.saturating_add(usize::from(state.at.is_none()));
+        let waiting = state.requests.iter().filter(|other| other.agent == agent);
+        let its = waiting.count() + usize::from(state.at == Some(agent));
+        let free = state.requests.len() < places && its < self.per_agent.max(1);
+        let refused = match free {
             true => {
                 state.requests.push_back(request);
                 None
@@ -154,31 +212,23 @@ impl Model {
         drop(state);
         self.shared.changed.notify_all();
         // Answered with nothing locked.
-        for request in over {
-            request.responder.refuse(&ModelError::Time);
-        }
         if let Some(request) = refused {
-            request.responder.refuse(&ModelError::Busy);
+            request.waiter.responder.refuse(&ModelError::Busy);
         }
         for request in lost {
-            request.responder.refuse(&ModelError::Model);
+            request.waiter.responder.refuse(&ModelError::Model);
         }
     }
 
-    /// Start the thread that answers, if none did.
+    /// Start the threads, but those that run.
     fn start(&self, state: &mut State) -> std::io::Result<()> {
-        if state.thread.is_some() {
-            return Ok(());
+        let work: [fn(&Shared); 2] = [Shared::keep_time, Shared::answer];
+        for work in &work[state.threads.len()..] {
+            let (shared, work) = (Arc::clone(&self.shared), *work);
+            let thread = thread::Builder::new().name("model".into());
+            let thread = thread.stack_size(STACK).spawn(move || work(&shared))?;
+            state.threads.push(thread);
         }
-        let shared = Arc::clone(&self.shared);
-        let answer = move || {
-            let backend = shared.lock().backend.take();
-            if let Some(backend) = backend {
-                shared.answer(backend);
-            }
-        };
-        let thread = thread::Builder::new().name("model".into());
-        state.thread = Some(thread.stack_size(STACK).spawn(answer)?);
         Ok(())
     }
 }
@@ -192,7 +242,7 @@ impl Extension for Model {
             let about = self.shared.lock().about.clone();
             return match about {
                 Some(about) => responder.reply(&about),
-                None => self.take(Asked::About, ask.within, responder),
+                None => self.take(&ask, Asked::About, responder),
             };
         }
         if !ask.is("complete") {
@@ -201,8 +251,8 @@ impl Extension for Model {
         let Some(complete) = ask.arguments::<Complete>() else {
             return responder.fail(Failure::Trapped);
         };
-        match task(complete) {
-            Ok(task) => self.take(Asked::Complete(task), ask.within, responder),
+        match self.task(complete) {
+            Ok(task) => self.take(&ask, Asked::Complete(task), responder),
             Err(error) => responder.refuse(&error),
         }
     }
@@ -212,15 +262,18 @@ impl Drop for Model {
     fn drop(&mut self) {
         self.shared.dropped.store(true, Ordering::Relaxed);
         let mut state = self.shared.lock();
-        let thread = state.thread.take();
-        let requests = std::mem::take(&mut state.requests);
+        let threads = std::mem::take(&mut state.threads);
+        // Nobody is answered any more: dropped, each fails.
+        let waiters = (state.running.take(), std::mem::take(&mut state.requests));
         drop(state);
         self.shared.changed.notify_all();
-        drop(requests);
-        // Its own thread drops it if a responder holds the last of it.
+        drop(waiters);
+        // One of them drops it if a responder holds the last of it.
         let own = thread::current().id();
-        if let Some(thread) = thread.filter(|thread| thread.thread().id() != own) {
-            let _ = thread.join();
+        for thread in threads {
+            if thread.thread().id() != own {
+                let _ = thread.join();
+            }
         }
     }
 }
@@ -231,79 +284,103 @@ impl fmt::Debug for Model {
     }
 }
 
-/// What a chip asked, as far as it can be checked without the model.
-fn task(complete: Complete) -> Result<Task, ModelError> {
-    let Complete {
-        prompt,
-        tokens,
-        schema,
-        sampling,
-    } = complete;
-    if prompt.is_empty() {
-        return Err(ModelError::Prompt);
-    }
-    if tokens == 0 {
-        return Err(ModelError::Tokens);
-    }
-    let temperatures = 1..=Sampling::HOTTEST;
-    if sampling.is_some_and(|sampling| !temperatures.contains(&sampling.temperature)) {
-        return Err(ModelError::Sampling);
-    }
-    let schema = match schema {
-        Some(schema) => Some(schema::read(&schema).ok_or(ModelError::Schema)?),
-        None => None,
-    };
-    Ok(Task {
-        prompt,
-        tokens,
-        schema,
-        sampling,
-    })
-}
-
 impl Shared {
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Answer what comes, until the extension is dropped.
-    fn answer(&self, mut backend: Box<dyn Backend>) {
-        let mut loaded: Option<Box<dyn Loaded>> = None;
-        while let Some(request) = self.next(&mut loaded) {
-            let Request {
-                asked,
-                until,
-                responder,
-            } = request;
-            let stop = Stop::new(&self.dropped, until);
-            let met = AssertUnwindSafe(|| self.meet(&mut *backend, &mut loaded, &asked, &stop));
-            let met = match stop.is_due() {
-                true => Ok(Err(Unmet::Stopped)),
-                // The responder is outside: dropped, it fails the request.
-                false => catch_unwind(met),
-            };
-            if matches!(met, Ok(Err(Unmet::Broken(_))) | Err(_)) {
-                loaded = None;
+    /// Answer those whose time is over, waiting or not, until the extension
+    /// is dropped. The model may be at what nothing interrupts.
+    fn keep_time(&self) {
+        let mut state = self.lock();
+        while !self.dropped.load(Ordering::Relaxed) {
+            let now = Instant::now();
+            let (over, requests) = std::mem::take(&mut state.requests)
+                .into_iter()
+                .partition::<VecDeque<_>, _>(|request| request.waiter.is_over(now));
+            state.requests = requests;
+            let running = state.running.take_if(|waiter| waiter.is_over(now));
+            if running.is_some() || !over.is_empty() {
+                drop(state);
+                let over = over.into_iter().map(|request| request.waiter);
+                for waiter in running.into_iter().chain(over) {
+                    refuse(waiter, ModelError::Time);
+                }
+                state = self.lock();
+                continue;
             }
-            // Before the answer: whoever gets it may ask again at once.
-            self.lock().answering = false;
-            match met {
-                Ok(Ok(Met::About(about))) => responder.reply(&about),
-                Ok(Ok(Met::Complete(completion))) => responder.reply(&completion),
-                Ok(Err(Unmet::Refused(error))) => responder.refuse(&error),
-                // Dropped, the extension answers nobody.
-                Ok(Err(Unmet::Stopped)) if self.dropped.load(Ordering::Relaxed) => {}
-                Ok(Err(Unmet::Stopped)) => responder.refuse(&ModelError::Time),
-                Ok(Err(Unmet::Broken(error))) => tracing::warn!(%error, "the model failed"),
-                // The panic's own message is in the app's stderr.
-                Err(_) => {}
+            let waiting = state.requests.iter().map(|request| &request.waiter);
+            let next = waiting.chain(&state.running).filter_map(|one| one.until);
+            state = match next.min() {
+                None => self.changed.wait(state),
+                Some(next) => match self.changed.wait_timeout(state, next - now) {
+                    Ok((state, _)) => Ok(state),
+                    Err(poisoned) => Err(PoisonError::new(poisoned.into_inner().0)),
+                },
+            }
+            .unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
+    /// Answer what comes, until the extension is dropped, past any panic.
+    fn answer(&self) {
+        let mut backend = self.backend.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut answer = || self.answer_by(&mut **backend);
+        while catch_unwind(AssertUnwindSafe(&mut answer)).is_err() {
+            if let Some(waiter) = self.free() {
+                refuse(waiter, ModelError::Model);
             }
         }
     }
 
-    /// The next request, or none once dropped. The model is let go while
-    /// waiting for it, past the time it may be idle.
-    fn next(&self, loaded: &mut Option<Box<dyn Loaded>>) -> Option<Request> {
+    fn answer_by(&self, backend: &mut dyn Backend) {
+        let mut loaded: Option<Box<dyn Loaded>> = None;
+        while let Some((asked, until)) = self.next(&mut loaded) {
+            let stop = Stop::new(&self.dropped, until);
+            let met = AssertUnwindSafe(|| self.meet(&mut *backend, &mut loaded, &asked, &stop));
+            let met = match stop.is_due() {
+                true => Err(Unmet::Stopped),
+                // The panic's own message is in the app's stderr.
+                false => {
+                    catch_unwind(met).unwrap_or_else(|_| Err(Unmet::Broken("it panicked".into())))
+                }
+            };
+            let met = met.map_err(|unmet| match unmet {
+                Unmet::Refused(error) => error,
+                Unmet::Stopped => ModelError::Time,
+                Unmet::Broken(error) => {
+                    let error = plain(&error, LOGGED);
+                    tracing::warn!(%error, "the model failed");
+                    loaded = None;
+                    ModelError::Model
+                }
+            });
+            // Free before the answer: whoever gets it may ask again at once.
+            // Answered already, its time was over.
+            let Some(waiter) = self.free() else {
+                continue;
+            };
+            match met {
+                Ok(Met::About(about)) => waiter.responder.reply(&about),
+                Ok(Met::Complete(completion)) => waiter.responder.reply(&completion),
+                // Dropped, the extension answers nobody.
+                Err(ModelError::Time) if self.dropped.load(Ordering::Relaxed) => {}
+                Err(error) => waiter.responder.refuse(&error),
+            }
+        }
+    }
+
+    /// The model is at no request: who waits for the last one, if anyone.
+    fn free(&self) -> Option<Waiter> {
+        let mut state = self.lock();
+        state.at = None;
+        state.running.take()
+    }
+
+    /// The next request, and when its answer is to be there, or none once
+    /// dropped. The model is let go while waiting for it, past the time it
+    /// may be idle.
+    fn next(&self, loaded: &mut Option<Box<dyn Loaded>>) -> Option<(Asked, Option<Instant>)> {
         let since = Instant::now();
         let mut state = self.lock();
         loop {
@@ -311,8 +388,10 @@ impl Shared {
                 return None;
             }
             if let Some(request) = state.requests.pop_front() {
-                state.answering = true;
-                return Some(request);
+                let until = request.waiter.until;
+                state.at = Some(request.agent);
+                state.running = Some(request.waiter);
+                return Some((request.asked, until));
             }
             let changed = &self.changed;
             state = match state.idle.filter(|_| loaded.is_some()) {
@@ -348,11 +427,12 @@ impl Shared {
                     if stop.is_due() {
                         return Unmet::Stopped;
                     }
+                    let error = plain(&error, LOGGED);
                     tracing::warn!(%error, "the model cannot be used");
                     Unmet::Refused(ModelError::Model)
                 })?;
                 let mut about = model.about();
-                truncate(&mut about.name, About::NAME);
+                about.name = plain(&about.name, About::NAME);
                 self.lock().about = Some(about);
                 loaded.insert(model)
             }
@@ -377,6 +457,12 @@ impl Shared {
     }
 }
 
+/// Refuse `waiter`, whatever its answer then does.
+fn refuse(waiter: Waiter, error: ModelError) {
+    let refuse = || waiter.responder.refuse(&error);
+    let _ = catch_unwind(AssertUnwindSafe(refuse));
+}
+
 /// What a request came to.
 enum Met {
     About(About),
@@ -390,4 +476,37 @@ fn truncate(text: &mut String, most: usize) {
         end -= 1;
     }
     text.truncate(end);
+}
+
+/// The most bytes the log takes of what a model's files say.
+pub(crate) const LOGGED: usize = 1_024;
+
+/// `text` in at most `most` bytes, with a space for each character that shows
+/// nothing itself but may change how the rest is shown.
+pub(crate) fn plain(text: &str, most: usize) -> String {
+    let hidden = |one: char| {
+        let marks = [
+            '\u{200b}'..='\u{200f}',
+            '\u{2028}'..='\u{202e}',
+            '\u{2060}'..='\u{206f}',
+        ];
+        one.is_control() || one == '\u{feff}' || marks.iter().any(|marks| marks.contains(&one))
+    };
+    let shown = text.chars().map(|one| if hidden(one) { ' ' } else { one });
+    let mut plain: String = shown.take(most).collect();
+    truncate(&mut plain, most);
+    plain
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_a_file_says_is_shown_plainly() {
+        assert_eq!(plain("Llama 3.2 é", 64), "Llama 3.2 é");
+        assert_eq!(plain("a\n\u{1b}[31mb\u{202e}c", 64), "a  [31mb c");
+        assert_eq!(plain("ééé", 5), "éé");
+        assert_eq!(plain("\u{2028}a", 1), " ");
+    }
 }

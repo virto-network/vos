@@ -12,7 +12,7 @@ use vos_extension::{Decode, Encode, scale};
 pub use backend::{Backend, Loaded, Stop, Task, Unmet};
 #[cfg(feature = "candle")]
 pub use candle::{Candle, big_cores};
-pub use model::{Model, WAITING};
+pub use model::{Model, PER_AGENT, WAITING};
 pub use schema::{COUNT, DEPTH, SCHEMA};
 /// What a [`Model`] is, and what its tests make to ask it.
 pub use vos_extension;
@@ -80,7 +80,7 @@ impl About {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 #[repr(u8)]
 pub enum ModelError {
-    /// The app's model cannot be used: the app's log says why.
+    /// The app's model cannot be used, or failed: the app's log says why.
     #[codec(index = 0)]
     Model = 0,
     /// The prompt is empty, or does not fit the model's context.
@@ -97,14 +97,14 @@ pub enum ModelError {
     /// The temperature is none there is.
     #[codec(index = 4)]
     Sampling = 4,
-    /// Too many requests wait: ask again later.
+    /// Too many requests wait, or too many are the agent's: ask again later.
     #[codec(index = 5)]
     Busy = 5,
     /// The tokens, or the reply, ended before the answer satisfied its
     /// schema.
     #[codec(index = 6)]
     Unfinished = 6,
-    /// The request's time was over before its answer.
+    /// The request's time was about to end before its answer.
     #[codec(index = 7)]
     Time = 7,
 }
