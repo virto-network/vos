@@ -41,3 +41,13 @@ test-group = "masked"
 [[profile.gate.overrides]]
 filter = "package(vos-pvm-recursion) | package(vos-pvm-device)"
 test-group = "masked"
+
+# A model works on every core at once, in each of its processes: beside
+# others its threads wait for one another, and a second's work takes a minute.
+[[profile.default.overrides]]
+filter = "package(vos-model) & (binary(tiny) | binary(chip))"
+threads-required = "num-test-threads"
+
+[[profile.gate.overrides]]
+filter = "package(vos-model) & (binary(tiny) | binary(chip))"
+threads-required = "num-test-threads"

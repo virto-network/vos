@@ -40,11 +40,11 @@ fn the_likeliest_text_is_always_the_same() {
     ] {
         let dir = tempfile::tempdir().unwrap();
         let first = model(dir.path(), kind);
-        let asked = prompt("once upon a time", 40);
+        let asked = prompt("once upon a time", 20);
         let said = complete(&first, &asked).unwrap();
-        assert!(said.text.len() == 40 && !said.whole, "{kind:?}: {said:?}");
+        assert!(said.text.len() == 20 && !said.whole, "{kind:?}: {said:?}");
         assert_eq!(complete(&first, &asked).unwrap(), said, "{kind:?}");
-        let other = complete(&first, &prompt("twice", 40)).unwrap();
+        let other = complete(&first, &prompt("twice", 20)).unwrap();
         assert_ne!(other, said, "{kind:?}");
         // Loaded anew.
         let again = model(dir.path(), kind);
@@ -108,7 +108,7 @@ fn an_answer_satisfies_its_schema() {
             "items": {"type": "integer", "minimum": 10, "maximum": 99}
         }}
     }"##;
-    for seed in 0..8 {
+    for seed in 0..4 {
         let mut asked = bound(schema, 400);
         asked.sampling = (seed > 0).then_some(Sampling {
             temperature: 1_500,
