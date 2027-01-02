@@ -627,8 +627,9 @@ impl Personal {
 
     /// The kit's resolution of the contest of the operation at `index`:
     /// `upheld`, it matures and its rival is dropped; else it is dropped and
-    /// its rival matures, at the resolution's evidence
-    /// ([`Personal::evidenced_call`]). A device's is refused.
+    /// its rival, if it was opened before this call, matures: at the
+    /// resolution's evidence ([`Personal::evidenced_call`]). A device's is
+    /// refused.
     pub(crate) fn resolve_operation(
         &mut self,
         now: u64,
@@ -688,7 +689,7 @@ impl Personal {
                 op,
                 upheld,
                 ..
-            }) => self.evidenced_resolution(ctx, op, upheld, now),
+            }) => self.evidenced_resolution(ctx, (op, upheld), index, now),
             Some(Body::Veto { by, op, .. })
                 if self
                     .open_at(op)
@@ -710,8 +711,8 @@ impl Personal {
     fn evidenced_resolution(
         &mut self,
         ctx: &mut Command<Self>,
-        index: u64,
-        upheld: bool,
+        (index, upheld): (u64, bool),
+        resolution: u64,
         now: u64,
     ) {
         let Ok(operation) = self.open_at(index) else {
@@ -720,10 +721,13 @@ impl Personal {
         if operation.state != OpState::Contested {
             return;
         }
+        // A rival opened after the resolution's call is none the kit
+        // decided: freed by the drop, it is pending for its own delay.
         let winner = if upheld {
             Some(index)
         } else {
-            self.operations.rivals.get(&index)
+            let rival = self.operations.rivals.get(&index);
+            rival.filter(|rival| *rival < resolution)
         };
         // A replacement upheld still waits out its new key's probation:
         // due at its own time.

@@ -250,6 +250,83 @@ fn carried_after_a_withdrawal(waited: u64) {
     assert!(events.contains(&Event::Removed), "{events:?}");
 }
 
+/// The kit drops a removal, and its target's removal of its signer comes
+/// between the kit's call and its evidence, with its own evidence or
+/// without, the device that vetoed the first leaving meanwhile or not: the
+/// later removal is pending for its own delay on every device as at the
+/// agent, and no device raises an alarm; a maturity of it on the kit's
+/// resolution is `Unsigned`.
+#[test]
+fn a_removal_opened_after_the_kits_drop_waits_its_delay() {
+    for (evidenced, leaves) in [(true, false), (true, true), (false, true)] {
+        let (mut home, mut phones) = seasoned(4);
+        let call = |home: &mut Home, phone: &Phone, name: &str, arguments: Vec<u8>| {
+            operate(home, &phone.admin, &phone.sync, name, arguments, None)
+        };
+        let dropped = call(&mut home, &phones[0], "remove", 1u32.encode());
+        call(&mut home, &phones[3], "veto", dropped.encode());
+        let (index, message, signature) =
+            unevidenced(&mut home, &kit(0), "resolve", (dropped, false).encode());
+        let (rival, signed_by, signature_of) =
+            unevidenced(&mut home, &phones[1].admin, "remove", 0u32.encode());
+        if evidenced {
+            let poster = phones[1].sync.clone();
+            post(&mut home, &poster, rival, signed_by, signature_of, None);
+        }
+        if leaves {
+            call(&mut home, &phones[3], "remove", 3u32.encode());
+        }
+        post(&mut home, &kit(0), index, message, signature, None);
+        assert_eq!(state(&home, &phones[0], rival), OpState::Pending);
+        // What the agent might claim instead: the rival matured with it.
+        if evidenced {
+            let phone = &mut phones[2];
+            let (cursor, before) = phone.group().view();
+            let mut entries = home.log(phone.sync_key(), cursor).unwrap();
+            let at = entries
+                .iter()
+                .position(|(_, entry)| {
+                    matches!(entry.body, Body::Settled { op, state: OpState::Cancelled { .. } }
+                        if op == dropped)
+                })
+                .unwrap();
+            entries.truncate(at);
+            let now = home.now();
+            let settled = Body::Settled {
+                op: rival,
+                state: OpState::Matured { at: now },
+            };
+            let index = append(&mut entries, before, now, settled);
+            let events = phone.group().follow(entries).unwrap();
+            assert!(
+                events.contains(&Event::Alarm(Alarm::Unsigned { index })),
+                "{events:?}"
+            );
+            phones.remove(2);
+        }
+        let last = phones.len() - usize::from(leaves);
+        let phones = &mut phones[..last];
+        signed(&settle(&mut home, &mut all(phones)));
+        home.pass(policy().operation_delay_ms);
+        phones[1].alive(&mut home);
+        signed(&settle(&mut home, &mut all(&mut phones[1..])));
+        let rivals = state(&home, &phones[1], rival);
+        if evidenced {
+            assert!(matches!(rivals, OpState::Matured { .. }), "{rivals:?}");
+            assert!(owed(&home, &mut phones[1]).contains(&0));
+        } else {
+            let unevidenced = matches!(
+                rivals,
+                OpState::Cancelled {
+                    why: Cancel::Unevidenced,
+                    ..
+                }
+            );
+            assert!(unevidenced, "{rivals:?}");
+        }
+    }
+}
+
 /// Operators assert that a removal matured before a full delay passed since
 /// its rival's withdrawal, its own time passed: it is `Unsigned` on every
 /// device.

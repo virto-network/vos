@@ -565,10 +565,12 @@ impl DeviceGroup {
         for other in kits {
             let supports = match other.act {
                 Act::Cosign(named) => named == maturity.op && self.cosigns(other, call, op),
-                Act::Resolve { op: named, upheld } => {
-                    let over = named == maturity.op || Some(named) == maturity.rival;
-                    over && upheld == (named == maturity.op)
-                }
+                // Dropping the one it names, it matures a rival opened
+                // before it alone.
+                Act::Resolve { op: named, upheld } => match upheld {
+                    true => named == maturity.op,
+                    false => Some(named) == maturity.rival && maturity.op < other.index,
+                },
                 Act::Op { .. } | Act::Veto(_) => false,
             };
             match other.evidence {
@@ -748,25 +750,39 @@ impl DeviceGroup {
         own && !self.vetoed(op, Some(signer))
     }
 
+    /// The kit's first verified resolution dropping the operation at `op`.
+    fn dropped(&self, op: u64) -> Option<u64> {
+        let drop = Act::Resolve { op, upheld: false };
+        let calls = self.state.set.operations.iter();
+        calls
+            .filter(|call| call.act == drop && call.evidence == Check::Valid)
+            .map(|call| call.index)
+            .min()
+    }
+
     /// The log closed the operation at `op` without its maturity, for
     /// `why`. It contests its rival no more on what this device verified,
-    /// never on the log's word alone: its signer's removal matured; or its
-    /// signer withdrew it, from which the rival waits a full delay.
+    /// never on the log's word alone: its signer's removal matured; its
+    /// signer withdrew it, from which the rival waits a full delay; or the
+    /// kit dropped it, the rival opened after the kit's call.
     pub(super) fn cancelled(&mut self, op: u64, why: Cancel) {
         let (time, delay) = (self.state.time, self.state.policy.operation_delay_ms);
-        let earliest = match why {
+        // The index a rival freed is past, and the time it is due no sooner
+        // than.
+        let freed = match why {
             Cancel::Signer => {
                 let signer = self.state.call_at(op).and_then(Call::device);
                 let left = signer.and_then(|signer| self.state.known(signer));
                 left.filter(|known| known.matured.is_some() || known.out)
-                    .map(|_| 0)
+                    .map(|_| (0, 0))
             }
-            Cancel::Veto => self.withdrawn(op).then(|| time.saturating_add(delay)),
+            Cancel::Veto => (self.withdrawn(op)).then(|| (0, time.saturating_add(delay))),
+            Cancel::Resolved => self.dropped(op).map(|resolution| (resolution, 0)),
             _ => None,
         };
-        if let Some(earliest) = earliest {
+        if let Some((after, earliest)) = freed {
             for call in &mut self.state.set.operations {
-                if call.rival != Some(op) {
+                if call.rival != Some(op) || call.index < after {
                     continue;
                 }
                 call.rival = None;

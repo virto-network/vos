@@ -5,7 +5,7 @@
 //! not, a regroup and a leave.
 
 use vos_personal::wire::{
-    AdminClass, Attestation, Body, Cancel, DeviceView, Entry, NewAdmin, OpState, RECOVERY,
+    AdminClass, Attestation, Body, Cancel, DeviceView, Entry, NewAdmin, OpState, Operation, RECOVERY,
     RecoveryView, Standing, Verdict, Void,
 };
 
@@ -373,6 +373,42 @@ fn a_withdrawn_removal_contests_its_rival_no_more() {
             OpState::Matured { at: matures }
         };
         assert_eq!(state(&home, sync(2), rival), after);
+    }
+}
+
+/// The kit's resolution dropping an operation decides over a rival opened
+/// before its call alone: over one opened between the call and its evidence
+/// it decides nothing, and that one, freed, is pending for its own delay.
+#[test]
+fn the_kits_drop_matures_no_rival_opened_after_its_call() {
+    for after in [false, true] {
+        let mut home = seasoned(4);
+        let dropped = home.operate(admin(0), "remove", 1u32).unwrap();
+        home.operate(admin(3), "veto", dropped).unwrap();
+        let rival = |home: &mut Home| home.operate(admin(1), "remove", 0u32).unwrap();
+        let before = (!after).then(|| rival(&mut home));
+        let resolution = home.unevidenced(KIT, "resolve", (dropped, false)).unwrap();
+        let rival = before.unwrap_or_else(|| rival(&mut home));
+        assert_eq!(state(&home, sync(2), rival), OpState::Contested);
+        home.post(KIT, KIT_KEY, "resolve", resolution, Attached::default())
+            .unwrap();
+        assert_eq!(
+            cancelled(state(&home, sync(2), dropped)),
+            Some(Cancel::Resolved)
+        );
+        if !after {
+            assert!(matured(state(&home, sync(2), rival)));
+            continue;
+        }
+        let Operation { at, matures, .. } = home.operation(sync(2), rival);
+        assert_eq!(matures, at + minutes().operation_delay_ms);
+        assert_eq!(state(&home, sync(2), rival), OpState::Pending);
+        home.pass(matures - home.now());
+        home.wake(sync(2)).unwrap();
+        assert_eq!(
+            state(&home, sync(2), rival),
+            OpState::Matured { at: matures }
+        );
     }
 }
 
