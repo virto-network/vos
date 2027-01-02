@@ -1,6 +1,8 @@
 //! The backend that runs a model with candle, on the processor.
 
 mod header;
+#[cfg(target_arch = "x86_64")]
+mod kernels;
 mod llama;
 mod map;
 mod matrix;
@@ -70,10 +72,12 @@ impl Candle {
 
 impl Backend for Candle {
     fn load(&mut self, stop: &Stop) -> Result<Box<dyn Loaded>, String> {
-        // A panic on one of its threads leaves candle none, for good.
-        let threads = AssertUnwindSafe(|| utils::barrier_pool().execute(|_| {}));
-        if catch_unwind(threads).is_err() {
-            return Err("candle lost its threads to a panic: the app is to start again".into());
+        #[cfg(target_arch = "x86_64")]
+        kernels::check()?;
+        if self.is_lost() {
+            return Err(
+                "candle lost its threads to a panic: this process is to start again".into(),
+            );
         }
         // What reads these files panics at some that are damaged.
         let loaded = catch_unwind(|| Ready::read(self, stop));
@@ -90,6 +94,12 @@ impl Backend for Candle {
         let name = plain(&loaded.about.name, About::NAME);
         tracing::debug!(threads, name, "the model is loaded");
         Ok(Box::new(loaded))
+    }
+
+    /// A panic on one of its threads leaves candle none, for good.
+    fn is_lost(&self) -> bool {
+        let threads = AssertUnwindSafe(|| utils::barrier_pool().execute(|_| {}));
+        catch_unwind(threads).is_err()
     }
 }
 

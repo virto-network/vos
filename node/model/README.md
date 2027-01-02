@@ -87,15 +87,35 @@ program in its `Command`. More threads than cores that are free is far slower,
 on any machine.
 
 Candle's threads are the whole process's. They sleep between requests, and stay
-when the device closes.
+when the device closes. **Should one of them panic, they are lost:** every
+request then answers `Model` until the app starts again, and the log says why.
 
 ### As a program
 
 The same extension may run as [a program of its
 own](../embed/README.md#an-extension-as-a-program), so that its memory and its
-faults are not the app's: [`examples/model.rs`](examples/model.rs), which takes
-schemas. Leave its `Worker` the 10 minutes it has, or any time no shorter than
-that of `add_within`: one past it ends the program.
+faults are not the app's. It is [`examples/model.rs`](examples/model.rs), which
+`cargo build --release -p vos-model --bin model-program` builds:
+
+```rust,no_run
+use std::process::Command;
+use std::time::Duration;
+use vos_embed::{Extensions, Worker};
+
+let mut program = Command::new("model-program");
+program.args(["tinyllama.gguf", "tokenizer.json"]);
+program.env_remove("MISTRALRS_FORCE_AVXVNNI");
+
+let mut extensions = Extensions::new();
+extensions.add_within("model", Worker::new(program), Duration::from_secs(120))?;
+# Ok::<(), vos_embed::Unregistered>(())
+```
+
+- **It takes schemas.**
+- **Leave its `Worker` the 10 minutes it has,** or any time no shorter than that
+  of `add_within`: one past it ends the program.
+- **It ends by itself once its threads are lost,** and the next request starts
+  another.
 
 ## In a chip
 
@@ -216,7 +236,8 @@ With TinyLlama 1.1B chat, Q4_K_M, a file of 638 MiB:
 | What an aarch64 Android program grows by, stripped | 5 MB |
 
 - **No build needs flags:** candle picks its kernels for the processor as it
-  runs. An x86-64 app that only runs where AVX2 and FMA are gains some speed
+  runs. Do not set `MISTRALRS_FORCE_AVXVNNI`, which makes it pick some that not
+  every processor has: where one lacks them, each request answers `Model`. An x86-64 app that only runs where AVX2 and FMA are gains some speed
   from `-C target-feature=+avx2,+fma,+f16c`.
 - **The model loads at the first request**, and stays until the device closes,
   or for the time `idle` sets.

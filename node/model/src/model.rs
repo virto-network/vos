@@ -50,6 +50,9 @@ pub struct Model {
     schemas: bool,
 }
 
+/// How the process ends once its model is lost.
+const LOST: i32 = 1;
+
 struct Shared {
     /// What the thread that answers works with, for as long as it runs.
     backend: Mutex<Box<dyn Backend>>,
@@ -72,6 +75,8 @@ struct State {
     running: Option<Waiter>,
     /// How long the model stays loaded with nothing asked.
     idle: Option<Duration>,
+    /// The process ends once its model is lost.
+    exits: bool,
 }
 
 struct Request {
@@ -117,6 +122,7 @@ impl Model {
             at: None,
             running: None,
             idle: None,
+            exits: false,
         };
         let shared = Shared {
             backend: Mutex::new(Box::new(backend)),
@@ -162,6 +168,16 @@ impl Model {
     /// `time`. The next request loads it again.
     pub fn idle(self, time: Duration) -> Self {
         self.shared.lock().idle = Some(time);
+        self
+    }
+
+    /// End the process once no model can be loaded in it any more
+    /// ([`Backend::is_lost`]), when the request that found out is answered.
+    ///
+    /// For a model that is a program of its own: the next request starts
+    /// another. Without this, each is refused ([`ModelError::Model`]).
+    pub fn exits(self) -> Self {
+        self.shared.lock().exits = true;
         self
     }
 
@@ -371,17 +387,22 @@ impl Shared {
                     ModelError::Model
                 }
             });
+            let failed = matches!(met, Err(ModelError::Model));
+            let lost = failed && self.lock().exits && backend.is_lost();
             // Free before the answer: whoever gets it may ask again at once.
             // Answered already, its time was over.
-            let Some(waiter) = self.free() else {
-                continue;
-            };
-            match met {
-                Ok(Met::About(about)) => waiter.responder.reply(&about),
-                Ok(Met::Complete(completion)) => waiter.responder.reply(&completion),
-                // Dropped, the extension answers nobody.
-                Err(ModelError::Time) if self.dropped.load(Ordering::Relaxed) => {}
-                Err(error) => waiter.responder.refuse(&error),
+            if let Some(waiter) = self.free() {
+                match met {
+                    Ok(Met::About(about)) => waiter.responder.reply(&about),
+                    Ok(Met::Complete(completion)) => waiter.responder.reply(&completion),
+                    // Dropped, the extension answers nobody.
+                    Err(ModelError::Time) if self.dropped.load(Ordering::Relaxed) => {}
+                    Err(error) => waiter.responder.refuse(&error),
+                }
+            }
+            if lost {
+                eprintln!("no model can be loaded in this process any more: it ends");
+                std::process::exit(LOST);
             }
         }
     }

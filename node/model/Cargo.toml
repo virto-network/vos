@@ -28,6 +28,14 @@ required-features = ["candle"]
 test = false
 doc = false
 
+# That program, started in a state a test needs.
+[[bin]]
+name = "model-program-lost"
+path = "tests/bin/lost.rs"
+required-features = ["candle"]
+test = false
+doc = false
+
 [dependencies]
 vos-extension = { workspace = true }
 # A schema, read and bounded before the model sees it.

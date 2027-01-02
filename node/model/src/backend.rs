@@ -14,6 +14,12 @@ pub trait Backend: Send + 'static {
     /// Make the model ready, or say what is wrong with it, for the app's
     /// log. It is asked again at the next request.
     fn load(&mut self, stop: &Stop) -> Result<Box<dyn Loaded>, String>;
+
+    /// Whether it can load no model in this process any more: only another one
+    /// can.
+    fn is_lost(&self) -> bool {
+        false
+    }
 }
 
 /// A model that is ready.
