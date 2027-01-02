@@ -1577,7 +1577,7 @@ node-API frames; any other port is refused; HTTP stays on the clearnet.
 proposal 339, not deployed).
 
 **As built** (the gateway's `tor` feature; `node-api.md` §6;
-`docs/operations.md`, "The onion service"): arti-client 0.48.0 pinned
+`docs/operations.md`, "The onion service"): arti-client 0.49.0 pinned
 exactly, full vanguards on, the service key from the gateway's own file
 inserted once into arti's keystore and checked at each start, arti's
 service-side PoW behind the `tor-pow` feature and the file's `pow`, off by
@@ -1607,7 +1607,7 @@ claim (D4).
 
 **One `TorClient` a process** (`node/light`'s `tor` feature,
 `vos_light::tor`, `vos_light::route`) on the facility's tokio runtime:
-arti-client 0.48.0 pinned exactly, `default-features = false` with
+arti-client 0.49.0 pinned exactly, `default-features = false` with
 `tokio`, `rustls`, `compression`, `onion-service-client`, `bridge-client`
 and `static-sqlite` (`static` would vendor OpenSSL; without
 `static-sqlite` the directory cache links a `libsqlite3` the NDK does not
@@ -1687,7 +1687,7 @@ goes to one of them, so one forged answer cuts no device off.
 otherwise (`set_dormant`: every connection to a gateway closed, arti's
 `DormantMode::Soft`, requests refused). A dormant arti keeps its connections
 to its guards and its idle circuits, and wakes the processor two or three
-times a second, or about a thousand times for a circuit its 0.48.0 looks at
+times a second, or about a thousand times for a circuit its 0.49.0 looks at
 too early (vos#130). Battery costs come only from §2.3's work where Tor and
 its runtime are shut down in place of that, as the library's own host does.
 

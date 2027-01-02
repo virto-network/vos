@@ -56,13 +56,17 @@ let claimed = space.claim(&prompts, request)?;
   `Status::network` says *off*. The next flow or pass starts it again from its
   directory on disk, and connects to the guard anew. The home's descriptor is
   fetched for each connection to it, whether Tor rested or not.
-- **Known limit, while Tor is up:** arti 0.48.0 has a defect that wakes the
+- **Known limit, while Tor is up:** arti 0.49.0 has a defect that wakes the
   processor about a thousand times a second for a circuit whose end moved after it
   was made ([#130](https://github.com/virto-network/vos/issues/130)). Directory
   circuits are kept for ten seconds after their first use, which avoids it but
   for one first used just before arti would have dropped it unused. A circuit
   never used, as those arti times the network with, meets it in a client that
   stays up for about an hour.
+- **Known limit, in data:** arti 0.49.0 is sent each new list of the network's
+  relays whole, about 0.8 MB, and not as what changed, 10 to 30 KB
+  ([arti#2953](https://gitlab.torproject.org/tpo/core/arti/-/issues/2953)). It
+  asks for one about every two hours while passes run.
 - **The prover** is made for a claim's proof and dropped after it.
 - **Closing** (`Running::close`, or a drop) stops what runs, shuts Tor down and
   ends the library's threads, but one of Tor's still busy after five seconds and
