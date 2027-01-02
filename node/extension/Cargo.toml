@@ -1,0 +1,27 @@
+[package]
+name = "vos-extension"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Native code that VOS chips ask: an extension, run inside the app that holds the agents or as a program of its own."
+
+# The program its tests start, which cargo builds for them: no part of the
+# crate for one that depends on it.
+[[bin]]
+name = "extension-program"
+path = "tests/bin/program.rs"
+test = false
+doc = false
+
+[dependencies]
+# The ids, codes and codec a chip asks with. Nothing of the node, which a
+# program that is an extension must not link.
+# `just check-embed` holds it to that.
+vos-agent-abi = { workspace = true }
+# A program's stderr, and its ends, in the app's log.
+tracing = "0.1"
+
+[dev-dependencies]
+tempfile = "3"
+# The log a test reads.
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std"] }

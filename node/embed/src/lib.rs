@@ -25,7 +25,8 @@ pub use vos_agent_abi::describe::{self, Description};
 pub use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, WorkflowId};
 pub use vos_agent_abi::scale::{self, Decode, Encode};
 pub use vos_agent_abi::schema::{Admission, CredentialGuard, MethodSchema, Schema};
-pub use vos_node::{Ask, Extension, Extensions, Responder, Unregistered};
+pub use vos_extension::{Ask, Extension, Responder, Worker};
+pub use vos_node::{Extensions, Unregistered};
 
 use vos_agent_abi::result::Outcome;
 

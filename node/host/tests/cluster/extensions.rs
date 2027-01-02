@@ -56,7 +56,9 @@ fn a_new_leader_asks_a_request_under_way_again() {
     let (first, held) = at(leader).recv_timeout(LONG).expect("asked");
     cluster.stop(leader);
     let next = cluster.leader(agent);
-    let (again, responder) = at(next).recv_timeout(LONG).expect("asked again");
+    let (mut again, responder) = at(next).recv_timeout(LONG).expect("asked again");
+    // Its time starts again too.
+    again.within = first.within;
     assert_eq!(again, first);
     // Of a node that stopped, an answer goes nowhere.
     held.reply(&"too late".to_string());

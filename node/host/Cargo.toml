@@ -61,6 +61,8 @@ vnet = { workspace = true }
 vos-pvm = { workspace = true }
 # The agent program's runs, over the node's snapshots and blobs.
 vos-exec = { workspace = true }
+# What its chips ask, whoever runs it.
+vos-extension = { workspace = true }
 # An install's package is an ELF: the node derives its programs.
 vos-pvm-compiler = { workspace = true }
 vraft = { workspace = true }

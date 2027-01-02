@@ -91,6 +91,8 @@ proposals live in the project's issues.
   - [`embed`](node/embed/README.md): the library an app links to hold
     agents and their chips on its own device, with no network and no
     account.
+  - [`extension`](node/extension/README.md): native code that chips ask, in
+    the app or as a program of its own.
   - `host` (storage, the leader loops, the API), `exec` (the agent
     program's runs, which the node and the light node share),
     [`light`](node/light/README.md) (the light node: local chips over its own store, and the device library,

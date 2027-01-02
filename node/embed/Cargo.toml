@@ -11,10 +11,20 @@ description = "What an app links to hold VOS agents and their chips on its own d
 # crate builds on stable Rust, 1.90 the oldest (`just check-embed-stable`).
 device-kernels = ["vos-node/proofs"]
 
+# An extension its tests start as a program, which cargo builds for them: no
+# part of the crate for one that depends on it.
+[[bin]]
+name = "oracle-program"
+path = "tests/bin/oracle.rs"
+test = false
+doc = false
+
 [dependencies]
 # The node, and its client over the node in process.
 vos-node = { path = "../host", default-features = false }
 vos-agent-abi = { workspace = true }
+# The extensions an app gives, and those that are programs.
+vos-extension = { workspace = true }
 vos-wire = { workspace = true }
 # The agent kernel linked from its ELF, and a package's roles read from its
 # schema.

@@ -1074,7 +1074,8 @@ check-device-verifier:
 # the proofs is in its tree (those under `proof/`, Stwo's by name or by
 # source, the venue's and the prover worker's: each kind is in the tree with
 # the feature on, or this fails), and its tests pass, told which build they
-# are to find.
+# are to find. `vos-extension`, which a program that is an extension links,
+# has no crate of the node or of the proofs in its tree.
 check-embed: build-test-chips build-programs
     cargo clippy -p vos-embed --all-targets --quiet -- -D warnings
     let proofs = {|features| let resolved = (cargo tree -p vos-embed ...$features -e normal,build,dev --target all \
@@ -1090,6 +1091,14 @@ check-embed: build-test-chips build-programs
     let unseen = ([proof stwo vos-venue vos-node-prover] | where $it not-in $kinds); \
     if ($unseen | is-not-empty) { error make { msg: $"vos-embed with its proofs links none of ($unseen | str join ', '), which this check looks for" } }; \
     print "vos-embed links no crate of the proofs by default"
+    let tree = (cargo tree -p vos-extension -e normal,build --target all --prefix none | complete); \
+    if $tree.exit_code != 0 { print -e $tree.stderr; error make { msg: "cargo tree failed" } }; \
+    let ours = ($tree.stdout | lines | where {|line| $line | str contains $"($env.PWD)/" }); \
+    let heavy = ($ours | where {|line| ($line | str contains $"($env.PWD)/proof/") \
+        or (($line | str contains $"($env.PWD)/node/") and not ($line | str contains $"($env.PWD)/node/extension)")) }); \
+    if ($ours | is-empty) { error make { msg: "vos-extension is not in its own tree" } }; \
+    if ($heavy | is-not-empty) { error make { msg: $"vos-extension links ($heavy | uniq | str join ', ')" } }; \
+    print "vos-extension, which a program that is an extension links, links nothing of the node"
     with-env { VOS_EMBED_DEFAULT: "1" } { cargo test -p vos-embed }
 
 # `vos-embed` as an app links it by default, on a stable Rust: 1.90, the
