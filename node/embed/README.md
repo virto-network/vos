@@ -7,6 +7,8 @@ directory, and calls its chips.
 Its licence is AGPL-3.0-or-later, as the whole workspace's, and that is the
 licence an app takes on by linking it.
 
+It builds for Unix targets only.
+
 | word | meaning |
 |---|---|
 | **chip** | a small program with its own state and methods, such as a counter or a notebook |
