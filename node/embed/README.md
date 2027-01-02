@@ -295,9 +295,15 @@ async fn allow(chip: &Chip) -> Result<(), Error> {
   answer goes to the chip, which may send it on.
 - **Whoever may call a granted chip's methods drives the extension through
   it.** A chip that holds a grant should guard the methods that use it.
-- What was asked and what was answered both stay with the agent, not encrypted:
-  in its log, and in its state and an exported file while the request is under
-  way, or as long as the chip keeps them. Rebuilding the state asks nothing
+- **What was asked stays with the agent,** not encrypted: in its log, and in its
+  state and an exported file while the request is under way, or as long as the
+  chip keeps it.
+- **Of an answer stays what the chip leaves of it,** in the log, the state and
+  an exported file: what it writes or returns, the arguments of a call it
+  proves, and its workflow's memory each time that waits again or is paused in
+  a long step, what it dropped there included. That memory leaves the state and
+  the file when the workflow ends, if not before. An answer dropped in the
+  workflow's last step is in none of them. Rebuilding the state asks nothing
   again.
 
 ## An agent is a unit

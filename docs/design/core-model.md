@@ -379,8 +379,12 @@ a version it has seen (read-your-writes through followers); at most
     record, and asks the extension if this node granted it to that chip, else
     answers `Forbidden`, whether or not it has the extension; `Unknown` is for
     one granted that the node does not have. The answer comes
-    back as a message from the host, at the pair's next sequence, in the log
-    like any other: no replay asks again.
+    back as a message from the host, at the pair's next sequence; no replay
+    asks again. The log names that message, as it does any other, without its
+    bytes. Those are in the log and the state only as the chip leaves them:
+    what it writes or returns, the arguments of a call it proves, and the
+    workflow's pages at its next pause, which hold what it dropped too. An
+    answer dropped in the workflow's last step is in neither.
   - A request is acknowledged once the applied state awaits it no more: its
     reply applied, or its deadline passed. Until then a new leader or a
     restart asks it again, so an extension is asked at least once and its

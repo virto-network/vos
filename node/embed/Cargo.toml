@@ -27,6 +27,8 @@ hex = "0.4"
 smol = "2"
 
 [dev-dependencies]
+# The node's store as rows, for what an agent keeps of an answer.
+vos-node = { path = "../host", default-features = false, features = ["dump"] }
 # The agent kernel's and the test chips' ELFs.
 vos-testkit = { path = "../../agent/testkit" }
 # A chip's own types, as an app names them.

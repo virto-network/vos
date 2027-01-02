@@ -106,6 +106,21 @@ impl Asker {
         Ok(bytes.len() as u32)
     }
 
+    /// Ask the oracle `first`, then `second`, keeping nothing of what it
+    /// answered but the bytes each answer took.
+    #[workflow]
+    pub async fn ponder(
+        ctx: &mut Workflow<Self>,
+        first: String,
+        second: String,
+    ) -> Result<(u32, u32), Unanswered> {
+        let ask = oracle::Ask { question: first };
+        let before = ctx.request(AgentId::HOST, ORACLE, ask).await?.len();
+        let ask = oracle::Ask { question: second };
+        let after = ctx.request(AgentId::HOST, ORACLE, ask).await?.len();
+        Ok((before as u32, after as u32))
+    }
+
     /// Ask an extension no host has.
     #[workflow]
     pub async fn misdial(ctx: &mut Workflow<Self>) -> Result<String, Unanswered> {

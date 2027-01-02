@@ -12,6 +12,8 @@ use asker::{NAME, OracleError, Unanswered, oracle};
 use vos_embed::{
     Agent, Ask, Chip, Device, Error, Extensions, Failure, Responder, Unregistered, Workflow, cap,
 };
+use vos_node::STORE;
+use vos_node::store::Fjall;
 use vos_testkit::programs;
 
 /// Past what any step a test waits for takes.
@@ -386,6 +388,73 @@ fn a_reply_is_bounded() {
     assert_eq!(gather(longest), Ok(longest));
     assert_eq!(gather(longest + 1), Err(refused(Failure::Cap)));
     assert_eq!(gather(1), Ok(1));
+}
+
+/// Words no answer shares with another, nor with anything else an agent
+/// holds: each is looked for by itself, as compressed bytes keep only some
+/// whole.
+fn words(seed: u64) -> Vec<String> {
+    let mix = |word: u64| (seed << 32 | word).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    (1..40)
+        .map(|word| format!("{:016x}", mix(word) ^ mix(word) >> 29))
+        .collect()
+}
+
+/// Whether `bytes` hold any of `answer`'s words.
+fn trace(bytes: &[u8], answer: &[String]) -> bool {
+    let holds = |word: &String| bytes.windows(word.len()).any(|at| at == word.as_bytes());
+    answer.iter().any(holds)
+}
+
+/// What an extension answered is not kept as such: it is in the agent's log
+/// and state as far as its chip wrote it, or as the memory of a workflow that
+/// waits again holds it, what was dropped there included. One dropped in its
+/// workflow's last step is in neither. What was asked is always in the log.
+#[test]
+fn an_answer_is_kept_only_as_its_chip_leaves_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let (device, asked) = open(dir.path());
+    let (agent, chip) = asking(&device, true);
+    let [written, passed, last, question] = [1, 2, 3, 4].map(words);
+
+    let workflow = consult(&chip, "why");
+    says(next(&asked).1, &written.concat());
+    assert_eq!(ended(&workflow), Ok(written.concat()));
+
+    let questions = ("when".to_string(), question.concat());
+    let workflow = chip.start("ponder", &questions).wait().unwrap();
+    says(next(&asked).1, &passed.concat());
+    let (_, responder) = next(&asked);
+    let waiting = agent.export(Vec::new()).wait().unwrap();
+    says(responder, &last.concat());
+    let length = last.concat().len() as u32;
+    assert_eq!(ended(&workflow), Ok((length, length)));
+    let over = agent.export(Vec::new()).wait().unwrap();
+    device.close().wait().unwrap();
+
+    let store = Fjall::open(dir.path().join(STORE)).unwrap();
+    let rows = store.dump().unwrap();
+    let kept = |answer: &[String]| {
+        ["log", "state"].map(|partition| {
+            let mut of = rows.iter().filter(|(name, ..)| *name == partition);
+            of.any(|(_, _, value)| trace(value, answer))
+        })
+    };
+    let filed = |answer: &[String]| [&waiting, &over].map(|file| trace(file, answer));
+    assert_eq!(
+        (kept(&written), filed(&written)),
+        ([true, true], [true, true])
+    );
+    assert_eq!(
+        (kept(&passed), filed(&passed)),
+        ([true, false], [true, false])
+    );
+    assert_eq!(
+        (kept(&last), filed(&last)),
+        ([false, false], [false, false])
+    );
+    assert!(!rows.iter().any(|(_, _, value)| trace(value, &last)));
+    assert!(kept(&question)[0]);
 }
 
 #[test]
