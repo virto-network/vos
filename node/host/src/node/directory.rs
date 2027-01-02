@@ -30,7 +30,7 @@ use super::{Agent, Inner, Run};
 use crate::group::{self, Shared, pin_changes};
 use crate::lock;
 use crate::storage::Change;
-use crate::store::HardState;
+use crate::store::{Gone, HardState};
 
 /// How often unacknowledged records are sent again.
 const RESEND: Duration = Duration::from_secs(1);
@@ -85,12 +85,38 @@ pub(crate) struct Directory {
     refusing: Mutex<HashMap<AgentId, BTreeSet<NodeNumber>>>,
     /// When this node last asked each peer for each agent's record.
     asked: Mutex<HashMap<(AgentId, NodeNumber), Instant>>,
+    /// The agents that are gone from this node, as its store holds them.
+    pub(crate) gone: Mutex<HashMap<AgentId, Gone>>,
 }
 
 impl Directory {
+    /// One that knows no agent yet, but that those of `gone` are.
+    pub(super) fn without(gone: HashMap<AgentId, Gone>) -> Self {
+        Self {
+            gone: Mutex::new(gone),
+            ..Self::default()
+        }
+    }
+
     /// What this node knows of `agent`.
     pub(crate) fn get(&self, agent: AgentId) -> Option<Arc<Known>> {
         lock(&self.known).get(&agent).cloned()
+    }
+
+    /// Whether `agent` is gone from this node: deleted, or not wholly
+    /// imported.
+    pub(crate) fn is_gone(&self, agent: AgentId) -> bool {
+        lock(&self.gone).contains_key(&agent)
+    }
+
+    /// Know nothing of `agent` any more but that it is `gone`.
+    pub(crate) fn forget(&self, agent: AgentId, gone: Gone) {
+        lock(&self.gone).insert(agent, gone);
+        lock(&self.known).remove(&agent);
+        lock(&self.unacknowledged).remove(&agent);
+        lock(&self.refusing).remove(&agent);
+        lock(&self.asked).retain(|(asked, _), _| *asked != agent);
+        self.acknowledged.notify(usize::MAX);
     }
 }
 

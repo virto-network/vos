@@ -152,6 +152,11 @@ impl Operator {
         self.send(Kind::Replace, naming(agent, &replace.encode()))
     }
 
+    /// Delete `agent`, whose only replica is this node's.
+    pub fn delete(&self, agent: AgentId) -> Result<Response, ClientError> {
+        self.send(Kind::Delete, agent.0.encode())
+    }
+
     /// How long the node's stages took since it started.
     pub fn stats(&self) -> Result<Response, ClientError> {
         self.send(Kind::Stats, Vec::new())

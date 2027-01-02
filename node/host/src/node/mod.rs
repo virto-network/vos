@@ -17,10 +17,12 @@ mod open;
 mod probes;
 mod queue;
 mod recording;
+mod unit;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::convert::Infallible;
 use std::future::Future;
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
@@ -46,10 +48,11 @@ use crate::{lock, timeout};
 pub(crate) use config::Settings;
 pub use config::{Config, Peers};
 pub(crate) use directory::{Directory, Known};
-pub use error::{CallError, Error, ReplaceError, Reply};
+pub use error::{CallError, Error, ReplaceError, Reply, UnitError, Unmoved};
 pub(crate) use open::write_private;
 pub use open::{NODE_KEY, STORE, wall_clock};
 pub(crate) use queue::{Agent, Answered, Pending};
+pub use unit::Exported;
 
 /// An agent this node replicates: its queue, its group's shared state, the
 /// group's inbox, and their tasks.
@@ -141,17 +144,28 @@ pub(crate) struct Inner {
     /// The blobs groups here asked for.
     wanted: Mutex<HashMap<[u8; 32], Wanted>>,
     pub(crate) drops: crate::peer::Drops,
-    /// The low 24 bits of the next agent id this node makes.
+    /// The low 24 bits of the next agent id this node makes, or of one
+    /// taken before it: only a creation here moves it.
     next_agent: smol::lock::Mutex<u32>,
     pub(crate) runtime: Arc<smol::Executor<'static>>,
     /// Node-wide tasks: the dispatcher, the directory's resends, and the
     /// work groups hand off.
     tasks: Mutex<Tasks>,
     /// The placements waiting to be checked against the directory and
-    /// stored, by one task: none is stored over a newer one. The only other
-    /// writer of a placement is an agent's creation here, under an id no
-    /// other node knows until it is stored.
+    /// stored, by one task: none is stored over a newer one. The other
+    /// writers of a placement are an agent's creation here, under an id no
+    /// other node knows until it is stored, and its deletion and import,
+    /// which hold `placing`.
     recording: recording::Recording,
+    /// Held while a placement is checked, stored and learned, and while an
+    /// agent leaves the directory or comes into it: none is learned of an
+    /// agent deleted meanwhile. The prover worker holds it as it writes what
+    /// it has of an agent.
+    pub(crate) placing: smol::lock::Mutex<()>,
+    /// Held by the deletion or the import under way.
+    units: smol::lock::Mutex<()>,
+    /// Where files that outlive no process are made, each unlinked at once.
+    data: PathBuf,
     /// Turns through an agent's replicas, for what goes to one of them.
     pub(crate) turn: AtomicU64,
     pub(crate) counters: Counters,
@@ -187,6 +201,9 @@ pub(crate) struct Inner {
     pub(crate) anchor_handed: Mutex<Option<u64>>,
     /// The statements proved here that their agents have still to record.
     pub(crate) unrecorded: crate::prover::Unrecorded,
+    /// The agents deleted since the prover worker last asked.
+    #[cfg(feature = "proofs")]
+    pub(crate) deleted: Mutex<HashSet<AgentId>>,
     /// The prover worker's latest backlog.
     #[cfg(feature = "proofs")]
     pub(crate) backlog: Mutex<Option<vos_node_prover::Backlog>>,
@@ -407,7 +424,7 @@ impl Inner {
     /// node halts within one of their rounds.
     pub(crate) fn halt_if_store_failed(&self) {
         if self.storage.failed() && !self.halted.load(Ordering::SeqCst) {
-            tracing::error!("a flush failed; the node stops and needs a restart");
+            tracing::error!("the store takes no more writes; the node stops and needs a restart");
             self.halt();
         }
     }
@@ -743,6 +760,70 @@ mod tests {
         }
         assert!(!inner.is_dropping(agent, 3));
         assert_eq!(empty_epoch(inner, agent), Some(1));
+    }
+
+    /// An import stages nothing while an old epoch of the agent's is being
+    /// dropped: the drop would take the rows.
+    #[test]
+    fn an_import_waits_for_the_agents_drops() {
+        use std::time::Duration;
+        let dir = tempfile::tempdir().unwrap();
+        let node = Node::open(dir.path(), Config::new(agent_program())).unwrap();
+        let agent = node.create_agent().unwrap();
+        let mut file = Vec::new();
+        let exported = smol::block_on(node.export_agent(agent)).unwrap();
+        exported.write(&mut file).unwrap();
+        node.delete_agent(agent).unwrap();
+        let inner = &node.inner;
+        inner.dropping(agent, 1);
+        std::thread::scope(|scope| {
+            let importing = scope.spawn(|| node.import_agent(&mut &file[..], None));
+            std::thread::sleep(Duration::from_millis(300));
+            assert!(!importing.is_finished());
+            assert!(!inner.store.holds_rows(agent).unwrap(), "staged");
+            inner.dropped(agent, 1);
+            assert_eq!(importing.join().unwrap().unwrap(), agent);
+        });
+    }
+
+    /// An agent with a record is kept, whatever row says it is gone: a build
+    /// that does not know the row gave its number again.
+    #[test]
+    fn an_agent_with_a_record_is_never_swept() {
+        use crate::storage::Change;
+        use crate::store::Gone;
+        use std::time::{Duration, Instant};
+        let dir = tempfile::tempdir().unwrap();
+        let open = || Node::open(dir.path(), Config::new(agent_program())).unwrap();
+        let node = open();
+        let agent = node.create_agent().unwrap();
+        // Its group writes the first row under its id, its term, once it
+        // runs, which creation does not wait for.
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while !node.inner.store.holds_rows(agent).unwrap() {
+            assert!(Instant::now() < deadline, "no row of the agent's");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let gone = Gone::Deleted {
+            term: 1,
+            identity: [0; 32],
+            messaged: false,
+        };
+        let commit = |node: &Node, change| smol::block_on(node.inner.storage.commit(vec![change]));
+        let said = Change::Gone {
+            agent,
+            gone: Some(gone),
+        };
+        commit(&node, said).unwrap();
+        let sweep = Change::Sweep { agent, limit: 1 };
+        assert!(commit(&node, sweep).is_err(), "the writer refuses it");
+        node.shutdown();
+        let node = open();
+        assert_eq!(node.agents(), [agent]);
+        let sweeping = Arc::clone(&node.inner).finish_units();
+        smol::block_on(sweeping);
+        assert!(node.inner.store.holds_rows(agent).unwrap(), "swept");
+        assert_eq!(node.create_agent().unwrap().0, agent.0 + 1);
     }
 
     #[test]

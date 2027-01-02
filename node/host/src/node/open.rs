@@ -97,6 +97,12 @@ impl Node {
         let program_hash = ProgramHash(CodeHash::of(&config.agent).0);
         let records = store.agents()?;
         let placements = store.placements()?;
+        // An agent with a record is here, whatever its row says.
+        let mut gone = store.gone()?;
+        for record in &records {
+            gone.remove(&record.agent);
+        }
+        super::unit::Spool::clear(&data);
         let (network, arrivals) = connect(&config, number, secret)?.unzip();
         let runtime = Arc::new(smol::Executor::new());
         let (stop, stopped) = smol::channel::bounded::<()>(1);
@@ -115,12 +121,6 @@ impl Node {
                 })
                 .expect("the node's thread starts")
         };
-        let next = records
-            .iter()
-            .filter(|record| record.agent.creator() == number)
-            .map(|record| record.agent.serial() + 1)
-            .max()
-            .unwrap_or(1);
         let settings = Settings::of(&config);
         let calls = crate::calls::Calls::admitting(devices);
         let inner = Arc::new(Inner {
@@ -155,17 +155,20 @@ impl Node {
                 .unwrap_or_default(),
             space: config.space,
             network,
-            directory: Directory::default(),
+            directory: Directory::without(gone),
             dropping: Mutex::new(HashMap::new()),
             runs: Mutex::new(HashMap::new()),
             leaders: Mutex::new(HashSet::new()),
             dry_runs: Mutex::new(HashMap::new()),
             wanted: Mutex::new(HashMap::new()),
             drops: crate::peer::Drops::default(),
-            next_agent: smol::lock::Mutex::new(next),
+            next_agent: smol::lock::Mutex::new(1),
             runtime,
             tasks: Mutex::new(Tasks::default()),
             recording: Default::default(),
+            placing: Default::default(),
+            units: Default::default(),
+            data,
             calls,
             reads: crate::asking::Waits::default(),
             floor_waits: std::sync::atomic::AtomicUsize::new(0),
@@ -183,6 +186,8 @@ impl Node {
             campaigns: crate::group::Campaigns::new(settings.campaigns),
             unrecorded: crate::prover::Unrecorded::default(),
             #[cfg(feature = "proofs")]
+            deleted: Mutex::default(),
+            #[cfg(feature = "proofs")]
             backlog: Mutex::new(None),
         });
         let waking = Arc::downgrade(&inner);
@@ -193,6 +198,7 @@ impl Node {
         }));
         super::recording::start(&inner);
         inner.resume(records, placements);
+        inner.spawn(Arc::clone(&inner).finish_units());
         let liveness = arrivals.map(|arrivals| start_liveness(&inner, arrivals));
         inner.spawn(crate::stats::probe(Arc::clone(&inner.stats)));
         // One start for both: they are due at the same instants.

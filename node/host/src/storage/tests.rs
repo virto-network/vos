@@ -119,6 +119,26 @@ fn a_failed_flush_stops_the_writer_for_good() {
     );
 }
 
+/// Panics as the first commit is written.
+struct Panics;
+
+impl Hooks for Panics {
+    fn before_commit(&self) {
+        panic!("a test's");
+    }
+}
+
+/// A panic of the writer is a failure the node halts on, as a failed flush
+/// is.
+#[test]
+fn a_panic_of_the_writer_fails_it_for_good() {
+    let dir = tempfile::tempdir().unwrap();
+    let writer = StorageThread::spawn(Fjall::open(dir.path()).unwrap(), Arc::new(Panics));
+    assert!(smol::block_on(writer.commit(vec![hard(1, true)])).is_err());
+    assert!(writer.failed(), "marked before its commit is answered");
+    assert!(smol::block_on(writer.commit(vec![hard(2, true)])).is_err());
+}
+
 #[test]
 fn compaction_past_the_durably_applied_index_is_refused() {
     let dir = tempfile::tempdir().unwrap();

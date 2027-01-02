@@ -86,6 +86,8 @@ pub(crate) struct Node {
     pub(crate) no_kernel: Arc<AtomicBool>,
     /// Whether it replicates the agent.
     pub(crate) replicates: Arc<AtomicBool>,
+    /// Whether the agent was deleted since the worker last asked.
+    pub(crate) deleted: Arc<AtomicBool>,
     /// Whether it is stopping.
     pub(crate) stopping: Arc<AtomicBool>,
 }
@@ -101,6 +103,7 @@ impl Node {
             pins: Arc::default(),
             no_kernel: Arc::default(),
             replicates: Arc::new(AtomicBool::new(true)),
+            deleted: Arc::default(),
             stopping: Arc::default(),
         }
     }
@@ -136,6 +139,13 @@ impl Host for Node {
 
     fn agents(&self) -> Vec<AgentId> {
         match self.replicates.load(Ordering::SeqCst) {
+            true => vec![AGENT],
+            false => Vec::new(),
+        }
+    }
+
+    fn deleted(&self) -> Vec<AgentId> {
+        match self.deleted.swap(false, Ordering::SeqCst) {
             true => vec![AGENT],
             false => Vec::new(),
         }

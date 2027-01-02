@@ -234,6 +234,18 @@ pub enum AgentCommand {
         #[arg(long)]
         add: u8,
     },
+    /// Delete an agent whose only replica is this node's, with its chips
+    /// and their state, for good.
+    Delete {
+        #[command(flatten)]
+        operator: OperatorArgs,
+        #[arg(long)]
+        agent: u32,
+        /// Delete it: without this the command says what it would delete,
+        /// and deletes nothing.
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 #[derive(clap::Args)]

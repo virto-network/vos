@@ -1,6 +1,8 @@
 //! An agent's old epochs, dropped in the background, and the marks that
 //! keep an install out of an epoch a drop runs on.
 
+use std::time::Duration;
+
 use vos_agent_abi::ids::AgentId;
 
 use crate::lock;
@@ -26,6 +28,13 @@ impl Inner {
             if *running == 0 {
                 dropping.remove(&(agent, epoch));
             }
+        }
+    }
+
+    /// Wait until no drop runs on an epoch of `agent`'s.
+    pub(crate) async fn drops_ended(&self, agent: AgentId) {
+        while lock(&self.dropping).keys().any(|(of, _)| *of == agent) {
+            smol::Timer::after(Duration::from_millis(10)).await;
         }
     }
 

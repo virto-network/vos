@@ -88,6 +88,17 @@ space for that. Never run a node from a copy of another's store: replace
 the node, as above, before anything else (and before re-founding a space
 that ended for it, or the new space inherits the fault).
 
+## Deleting an agent
+
+For an agent whose only replica is the node's:
+
+    vos agent delete --data DIR --agent A --yes
+
+Without `--yes` it says what it would delete, and deletes nothing. It is for
+good: the chips and their state go, and the number names no other agent on
+that node. An agent with more replicas and the representative are refused
+(`design/core-model.md` §10.1).
+
 ## The representative's alerts
 
 The representative's leader logs each, once a leadership (a window's

@@ -325,6 +325,36 @@ fn a_client_calls_an_agent_the_operator_installed() {
     assert!(after.contains(&format!("at {agent} ")), "{after}");
 }
 
+/// An agent is deleted once, and only with `--yes`, and takes no call after.
+#[test]
+fn an_operator_deletes_an_agent() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_node, data, url) = single_node(dir.path());
+    let key = new_key(dir.path(), "client.key");
+    let agent = vos(["agent", "create", "--node", &url, "--data", &data]);
+    vos(install(&url, &data, &agent, "1", &chip_elf("counter")));
+    let client = Client {
+        url: &url,
+        key: &key,
+        agent: &agent,
+    };
+    let added = vos(client.invoke("call", "1", "increment", "0500000000000000"));
+    assert_eq!(added, "done 0500000000000000");
+    let delete = [
+        "agent", "delete", "--node", &url, "--data", &data, "--agent", &agent,
+    ];
+    let asked = vos_fails(delete);
+    assert!(asked.contains(&format!("agent {agent} ")), "{asked}");
+    assert!(asked.contains("--yes"), "{asked}");
+    let kept = vos(client.invoke("query", "1", "value", ""));
+    assert_eq!(kept, "done 0500000000000000");
+    let delete = [&delete[..], &["--yes"]].concat();
+    assert_eq!(vos(&delete), "");
+    let refused = vos_fails(&delete);
+    assert!(refused.contains("NoAgent"), "{refused}");
+    vos_fails(client.invoke("call", "1", "increment", "0200000000000000"));
+}
+
 /// An operator installs a package, the ELF its chip's crate built: the
 /// node derives its programs, the chip's and a kernel per attestable
 /// method, and the install prints their hashes, as the derivation here

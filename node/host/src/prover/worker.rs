@@ -29,6 +29,30 @@ const IDLE: Duration = Duration::from_secs(1);
 /// How often the worker writes its backlog to the log, while it has one.
 const REPORT_EVERY: Duration = Duration::from_secs(60);
 
+impl Inner {
+    /// What `write` gives, if statement `id` of window `window`'s cut, of the
+    /// record `attested`, is one of `agent`'s as it is here: it has a job, or
+    /// the agent's state holds its record. One of an agent deleted since is
+    /// not, though the agent came back from a file of before it. No agent is
+    /// deleted or imported while `write` runs.
+    fn of_agent<T>(
+        &self,
+        agent: AgentId,
+        (window, id): (u64, &StatementId),
+        attested: &[u8; 32],
+        write: impl FnOnce() -> T,
+    ) -> Result<Option<T>, crate::store::Error> {
+        let _placing = smol::block_on(self.placing.lock());
+        if self.directory.get(agent).is_none() {
+            return Ok(None);
+        }
+        let record = keys::attested(window, attested);
+        let here = self.store.prover_job(agent, &id.0)?.is_some()
+            || self.store.snapshot().get(agent, &record)?.is_some();
+        Ok(here.then(write))
+    }
+}
+
 /// The node as the worker reads it.
 struct NodeHost(Arc<Inner>);
 
@@ -42,6 +66,12 @@ impl Host for NodeHost {
 
     fn agents(&self) -> Vec<AgentId> {
         lock(&self.0.runs).keys().copied().collect()
+    }
+
+    fn deleted(&self) -> Vec<AgentId> {
+        std::mem::take(&mut *lock(&self.0.deleted))
+            .into_iter()
+            .collect()
     }
 
     fn attested(&self, agent: AgentId, from: u64) -> Result<Vec<Record>, String> {
@@ -121,9 +151,19 @@ impl Host for NodeHost {
         proof: [u8; 32],
         attested: [u8; 32],
     ) {
-        self.0
-            .unrecorded
-            .add(agent, id.0, (window, proof, attested));
+        let waiting = self.0.of_agent(agent, (window, &id), &attested, || {
+            self.0
+                .unrecorded
+                .add(agent, id.0, (window, proof, attested));
+        });
+        match waiting {
+            Ok(Some(())) => {}
+            Ok(None) => return,
+            Err(error) => {
+                tracing::warn!(agent = agent.0, "a proof waits to be recorded: {error:?}");
+                return;
+            }
+        }
         let Some(run) = self.0.run(agent) else {
             return;
         };
@@ -153,7 +193,7 @@ impl Host for NodeHost {
 }
 
 /// The worker's table in the node's store, each write synced.
-struct NodeJobs(Fjall);
+struct NodeJobs(Arc<Inner>);
 
 fn failed(error: crate::store::Error) -> String {
     format!("the prover's table: {error:?}")
@@ -161,7 +201,7 @@ fn failed(error: crate::store::Error) -> String {
 
 impl Jobs for NodeJobs {
     fn get(&self, agent: AgentId, id: &StatementId) -> Result<Option<Job>, String> {
-        let job = self.0.prover_job(agent, &id.0).map_err(failed)?;
+        let job = self.0.store.prover_job(agent, &id.0).map_err(failed)?;
         job.map(|bytes| {
             Job::decode_exact(&bytes).ok_or_else(|| "a prover's job does not decode".into())
         })
@@ -169,20 +209,25 @@ impl Jobs for NodeJobs {
     }
 
     fn put(&self, id: &StatementId, job: &Job) -> Result<(), String> {
-        let mut batch = self.0.batch();
-        batch.prover_job(job.agent, &id.0, Some(&job.encode()));
-        batch.commit(PersistMode::SyncAll).map_err(failed)
+        let written = self
+            .0
+            .of_agent(job.agent, (job.window, id), &job.attested, || {
+                let mut batch = self.0.store.batch();
+                batch.prover_job(job.agent, &id.0, Some(&job.encode()));
+                batch.commit(PersistMode::SyncAll)
+            });
+        written.map_err(failed)?.unwrap_or(Ok(())).map_err(failed)
     }
 
     fn remove(&self, agent: AgentId, id: &StatementId) -> Result<(), String> {
-        let mut batch = self.0.batch();
+        let mut batch = self.0.store.batch();
         batch.prover_job(agent, &id.0, None);
         batch.commit(PersistMode::SyncAll).map_err(failed)
     }
 
     fn all(&self) -> Result<Vec<(StatementId, Job)>, String> {
         let mut jobs = Vec::new();
-        for (_, id, bytes) in self.0.prover_jobs().map_err(failed)? {
+        for (_, id, bytes) in self.0.store.prover_jobs().map_err(failed)? {
             match Job::decode_exact(&bytes) {
                 Some(job) => jobs.push((StatementId(id), job)),
                 None => tracing::error!("a prover's job does not decode; it is not read"),
@@ -192,11 +237,11 @@ impl Jobs for NodeJobs {
     }
 
     fn stopping(&self) -> Result<bool, String> {
-        self.0.prover_stopping().map_err(failed)
+        self.0.store.prover_stopping().map_err(failed)
     }
 
     fn set_stopping(&self, stopping: bool) -> Result<(), String> {
-        set_stopping(&self.0, stopping)
+        set_stopping(&self.0.store, stopping)
     }
 }
 
@@ -219,7 +264,7 @@ pub(crate) fn start(
     let (stop, stopped) = mpsc::channel::<()>();
     let worker = Worker::open(
         NodeHost(Arc::clone(inner)),
-        NodeJobs(inner.store.clone()),
+        NodeJobs(Arc::clone(inner)),
         prover,
         venue,
         options,

@@ -20,6 +20,7 @@ mod executor;
 mod fault;
 #[cfg(feature = "faults")]
 pub mod faults;
+mod file;
 mod group;
 mod leader;
 mod liveness;
@@ -47,7 +48,8 @@ pub use api::{CREDENTIALED_BODIES, OPERATOR_KEY, OPERATOR_PUB};
 pub use credentialed::DEVICE_FORMATS;
 pub use leader::AnchorAlert;
 pub use node::{
-    CallError, Config, Error, NODE_KEY, Node, Peers, ReplaceError, Reply, STORE, wall_clock,
+    CallError, Config, Error, Exported, NODE_KEY, Node, Peers, ReplaceError, Reply, STORE,
+    UnitError, Unmoved, wall_clock,
 };
 pub use space::{Space, SpaceNode, write_genesis};
 
@@ -179,6 +181,12 @@ pub trait Hooks: Send + Sync {
     /// Before the storage thread commits what is queued: a test can hold
     /// every commit here.
     fn before_commit(&self) {}
+
+    /// How many rows of an agent that is gone one write removes, `rows`
+    /// without a test's say.
+    fn sweep(&self, rows: usize) -> usize {
+        rows
+    }
 
     /// After `agent`'s commit of log index `index`, before it answers or
     /// sends anything: false stops its leader there.

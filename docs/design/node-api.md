@@ -96,6 +96,7 @@ checked from the header (`Kind::limit`, `node/api`).
 | `0x0207` | `Grant` | `POST /agents/{a}/roles` | `Operated` of `(Agent, Grant)` | `Response` | 69,792 |
 | `0x0208` | `Reports` | `POST /agents/{a}/reports` | `Operated` of `(Agent, bool)` | `Response` | 69,792 |
 | `0x0209` | `Retire` | `POST /retire` | `Operated` of `Retire` | `Response` | 69,792 |
+| `0x020a` | `Delete` | `POST /agents/{a}/delete` | `Operated` of `Agent` | `Response` | 4,252 |
 
 `0x0000` is never assigned; a kind's number never changes or returns.
 
@@ -134,6 +135,9 @@ checked from the header (`Kind::limit`, `node/api`).
   format's retirement earlier, never later, through the agent's log
   (`Forbidden` for the newest format). Apply then refuses such proofs on
   every replica (`Refusal::Release`, `Refusal::Format`).
+- **`Delete`** deletes an agent whose only replica is the node's
+  (`core-model.md` §10.1), answered `Deleted`, or `Undeleted` with why when
+  refused. It runs to its end though its sender hangs up.
 - The credential chip's `feed`, `path` and `root` are ordinary `Query`s.
 - **An agent's admission:** a chip declares `#[chip(known_keys,
   onion_only)]`; its install writes the agent's row `admission`

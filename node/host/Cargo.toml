@@ -38,6 +38,8 @@ dump = []
 chain = ["disclosing"]
 
 [dependencies]
+# The checksum of an agent's file, over more than memory should hold.
+blake2 = "0.10"
 fjall = { workspace = true }
 ed25519-dalek = "3"
 quick_cache = { version = "0.6.24", default-features = false }

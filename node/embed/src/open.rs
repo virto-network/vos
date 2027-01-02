@@ -17,9 +17,11 @@
 
 use std::collections::HashMap;
 use std::convert::Infallible;
+use std::io::{Read, Write};
 use std::path::Path;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use ed25519_dalek::SigningKey;
@@ -29,7 +31,7 @@ use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, WorkflowId};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::schema::{MethodSchema, Schema};
 use vos_node::client::{Client, ClientError, Kept, Target};
-use vos_node::{CallError, Config, Node, Reply};
+use vos_node::{CallError, Config, Node, Reply, UnitError, Unmoved};
 use vos_wire::defaults::{SESSION_EXPIRY_MS, SESSION_SKEW_MS};
 use vos_wire::ingress::{Rejection, Response, WorkflowStatus};
 
@@ -69,11 +71,14 @@ pub(crate) struct Open {
     closed: (Sender<Infallible>, Receiver<Infallible>),
 }
 
-/// What an opening keeps of an agent.
+/// What an opening keeps of an agent, until it is deleted: what it is known
+/// by, for a handle of it to be none of an agent imported after it.
 #[derive(Default)]
-struct Held {
-    /// Held by the call or the install under way.
+pub(crate) struct Held {
+    /// Held by the call, the install or the deletion under way.
     turn: smol::lock::Mutex<Turn>,
+    /// It is being deleted, or is.
+    leaving: AtomicBool,
     schemas: Mutex<Schemas>,
 }
 
@@ -212,6 +217,8 @@ impl Open {
         kept: &'a Held,
     ) -> Result<smol::lock::MutexGuard<'a, Turn>, Error> {
         let mut turn = self.wait(kept.turn.lock())?;
+        // Whoever waited behind its deletion.
+        self.here(agent, kept)?;
         if let Some(call) = turn.call.clone() {
             if let Some(client) = &turn.client {
                 client.repeats_unknown(agent);
@@ -229,8 +236,92 @@ impl Open {
         Ok(turn)
     }
 
-    fn kept(&self, agent: AgentId) -> Arc<Held> {
-        Arc::clone(lock(&self.agents).entry(agent).or_default())
+    /// What this opening keeps of `agent`, for a handle of it: nothing, if
+    /// it is not here.
+    pub(crate) fn held(&self, agent: AgentId) -> Weak<Held> {
+        let mut agents = lock(&self.agents);
+        // Seen under the lock, one being deleted leaves the map after this.
+        if !self.node.agents().contains(&agent) {
+            return Weak::new();
+        }
+        Arc::downgrade(agents.entry(agent).or_default())
+    }
+
+    /// Whether the agent `held` is of is still here.
+    pub(crate) fn has(&self, agent: AgentId, held: &Weak<Held>) -> Result<(), Error> {
+        let held = held.upgrade().ok_or(Error::NoAgent(agent))?;
+        self.here(agent, &held)
+    }
+
+    fn here(&self, agent: AgentId, held: &Held) -> Result<(), Error> {
+        let here = lock(&self.agents)
+            .get(&agent)
+            .is_some_and(|kept| std::ptr::eq(&**kept, held));
+        if here {
+            Ok(())
+        } else {
+            Err(Error::NoAgent(agent))
+        }
+    }
+
+    fn kept(&self, agent: AgentId) -> Result<Arc<Held>, Error> {
+        let kept = lock(&self.agents).get(&agent).cloned();
+        kept.ok_or(Error::NoAgent(agent))
+    }
+
+    /// Delete `agent`, whatever kernel it runs under, once what was sent to
+    /// it is answered.
+    pub(crate) fn delete(&self, agent: AgentId) -> Result<(), Error> {
+        let kept = self.kept(agent)?;
+        let _turn = self.turn(agent, &kept)?;
+        kept.leaving.store(true, Ordering::SeqCst);
+        let deleted = self.node.delete_agent(agent);
+        // Gone, though rows of it that nothing reads are not yet.
+        if !self.node.agents().contains(&agent) {
+            lock(&self.agents).remove(&agent);
+        }
+        kept.leaving.store(false, Ordering::SeqCst);
+        deleted.map_err(|error| unmoved(agent, error))
+    }
+
+    /// Write `agent`, as it is, to `file`.
+    pub(crate) fn export(&self, agent: AgentId, file: &mut dyn Write) -> Result<(), Error> {
+        let exported = self.read(agent, || {
+            let export = self.node.export_agent(agent);
+            async {
+                match export.await {
+                    Ok(exported) => Ok(Ok(exported)),
+                    Err(UnitError::Call(error)) => Err(error),
+                    Err(UnitError::Unmoved(Unmoved::Program(_))) => {
+                        Ok(Err(Error::OtherKernel(agent)))
+                    }
+                    Err(error) => Ok(Err(unmoved(agent, error))),
+                }
+            }
+        })?;
+        let written = exported?.write(file);
+        written.map_err(|error| unmoved(agent, UnitError::File(error)))
+    }
+
+    /// Import the agent of `file`, the app then the one client with a role
+    /// in it.
+    pub(crate) fn import(&self, file: &mut dyn Read) -> Result<AgentId, Error> {
+        match self.node.import_agent(file, Some((self.app(), APP))) {
+            Ok(agent) => {
+                // It may be one deleted here, from before its last calls.
+                self.queries.forget(agent);
+                Ok(agent)
+            }
+            Err(UnitError::Unmoved(why)) => Err(refused_file(why)),
+            Err(UnitError::File(error)) => Err(Error::File(error.to_string())),
+            // Another program's directory, of a space's node.
+            Err(UnitError::NotAlone(_)) => {
+                let why = "the file's agent is the one that represents its space";
+                Err(Error::Node(why.into()))
+            }
+            // A write that failed may be on disk all the same.
+            Err(UnitError::Call(_)) => Err(Error::Stopped),
+        }
     }
 
     pub(crate) fn create(&self) -> Result<AgentId, Error> {
@@ -267,13 +358,22 @@ impl Open {
                 Err(CallError::Stopped) if self.node.runs(agent) == Some(false) => {
                     return Err(Error::OtherKernel(agent));
                 }
+                Err(CallError::Stopped) if self.leaving(agent) => self.pause(PACE)?,
                 Err(CallError::Stopped) => return Err(Error::Stopped),
-                Err(CallError::NoAgent | CallError::Elsewhere(_)) => {
+                Err(CallError::NoAgent) => return Err(Error::NoAgent(agent)),
+                Err(CallError::Elsewhere(_)) => {
                     return Err(Error::Node(format!("it does not hold agent {}", agent.0)));
                 }
                 Err(_) => self.pause(PACE)?,
             }
         }
+    }
+
+    /// Whether `agent` is being deleted.
+    fn leaving(&self, agent: AgentId) -> bool {
+        let agents = lock(&self.agents);
+        let held = agents.get(&agent);
+        held.is_some_and(|held| held.leaving.load(Ordering::SeqCst))
     }
 
     /// What the queries' client is given by `ask`, asked again while that is
@@ -301,7 +401,7 @@ impl Open {
         package: &[u8],
     ) -> Result<InstanceId, Error> {
         let roles = roles(package);
-        let kept = self.kept(agent);
+        let kept = self.kept(agent)?;
         // Before any refusal: what was sent before is then settled.
         let mut turn = self.turn(agent, &kept)?;
         // A space's own, in the agent that represents it.
@@ -398,7 +498,7 @@ impl Open {
             long if long > cap::REQUEST => Err(Error::TooLong(long)),
             _ => Ok(()),
         };
-        let kept = self.kept(agent);
+        let kept = self.kept(agent)?;
         let outcome = match entry {
             Entry::Call | Entry::Start => {
                 // Before any refusal: what was sent before is then settled.
@@ -546,6 +646,42 @@ fn undecided(error: Error) -> Error {
     }
 }
 
+/// Why `agent` was not deleted or exported.
+fn unmoved(agent: AgentId, error: UnitError) -> Error {
+    match error {
+        UnitError::Call(CallError::NoAgent) => Error::NoAgent(agent),
+        // A write that failed may be on disk all the same.
+        UnitError::Call(_) => Error::Stopped,
+        UnitError::File(error) => Error::File(error.to_string()),
+        // Another program's directory, with a space's agents.
+        UnitError::NotAlone(_) => {
+            Error::Node(format!("agent {} is not this device's alone", agent.0))
+        }
+        UnitError::Unmoved(why) => refused_file(why),
+    }
+}
+
+/// Why an agent has no file, or its file is not taken.
+fn refused_file(why: Unmoved) -> Error {
+    Error::File(match why {
+        Unmoved::Messaged => {
+            "the agent has exchanged messages with another agent, or may have: it cannot leave alone"
+                .into()
+        }
+        Unmoved::Taken(agent) => return Error::Taken(agent),
+        Unmoved::Elsewhere => "its agent was made elsewhere than on a device like this one".into(),
+        Unmoved::Format(format) => {
+            format!("it is of format {format}, which this build cannot read")
+        }
+        Unmoved::Program(kernel) => format!(
+            "its agent runs under another agent kernel, {}: open the directory with that one",
+            hex::encode(kernel.0)
+        ),
+        Unmoved::TooLong => "it is longer than an agent's file may be".into(),
+        Unmoved::Damaged => "it is no agent's file, or it is cut short or changed".into(),
+    })
+}
+
 fn no_chip(agent: AgentId, instance: InstanceId) -> Error {
     Error::Node(format!("agent {} has no chip {}", agent.0, instance.0))
 }
@@ -574,8 +710,8 @@ fn refused<T>(what: &str, answer: Result<Response, ClientError>) -> Option<Resul
         Ok(answer @ (Response::Rejected(_) | Response::Refused(_) | Response::Unavailable)) => {
             format!("{answer:?}")
         }
-        // The node hung up, or did not answer yet.
-        Ok(_) | Err(ClientError::Http(_)) => return None,
+        // The node hung up, or did not answer yet, or has no such agent.
+        Ok(_) | Err(ClientError::Http(_) | ClientError::NoAgent) => return None,
         Err(error) => error.to_string(),
     };
     Some(Err(Error::Node(format!("it did not read {what}: {why}"))))
@@ -845,17 +981,22 @@ mod tests {
 
         /// As an opening starts, with nothing kept of the agent.
         fn forget(&self) {
-            self.inside(|open| lock(&open.agents).clear());
+            self.inside(|open| {
+                for held in lock(&open.agents).values() {
+                    *held.turn.try_lock().expect("nothing is under way") = Turn::default();
+                    *lock(&held.schemas) = Schemas::default();
+                }
+            });
         }
 
         fn session(&self) -> Option<Kept> {
-            let session = |open: &Open| open.node.session(self.agent.id, open.app());
+            let session = |open: &Open| open.node.session(self.agent.id(), open.app());
             smol::block_on(self.inside(session)).unwrap().0
         }
 
         /// A batch of the agent, which moves its time on and lets it sweep.
         fn step(&self) {
-            let step = |open: &Open| open.node.report_every_window(self.agent.id, false);
+            let step = |open: &Open| open.node.report_every_window(self.agent.id(), false);
             smol::block_on(self.inside(step)).unwrap();
         }
     }
@@ -932,7 +1073,7 @@ mod tests {
         assert_eq!(increment(&world.chip, 1), Ok(1));
         let held = world.gate.hold_thread();
         // The agent's next step stops at the clock.
-        let step = world.inside(|open| open.node.report_every_window(world.agent.id, false));
+        let step = world.inside(|open| open.node.report_every_window(world.agent.id(), false));
         std::thread::sleep(PACE);
         waits_for(&world, held, Duration::from_millis(500));
         smol::block_on(step).unwrap();
@@ -1072,7 +1213,7 @@ mod tests {
             let gone = node(elsewhere.path(), Config::new(programs::agent())).unwrap();
             let client = Client::new(&Target::local(&gone), open.key.clone());
             drop(gone);
-            let kept = open.kept(world.agent.id);
+            let kept = open.kept(world.agent.id()).unwrap();
             smol::block_on(kept.turn.lock()).client = Some(client);
         });
         let failed = increment(&world.chip, 10).unwrap_err();
@@ -1080,7 +1221,7 @@ mod tests {
         assert_eq!(value(&world.chip), Ok(0));
         assert_eq!(increment(&world.chip, 1), Ok(1));
         // One the agent's session says ran gets no reply that way.
-        let before = world.session().map(|held| (world.agent.id, held));
+        let before = world.session().map(|held| (world.agent.id(), held));
         assert_eq!(increment(&world.chip, 1), Ok(2));
         world.inside(|open| {
             let gone = node(elsewhere.path(), Config::new(programs::agent())).unwrap();
@@ -1088,7 +1229,7 @@ mod tests {
             let target = Target::local(&gone);
             let client = Client::resume(&target, open.key.clone(), sessions, HashMap::new());
             drop(gone);
-            let kept = open.kept(world.agent.id);
+            let kept = open.kept(world.agent.id()).unwrap();
             smol::block_on(kept.turn.lock()).client = Some(client);
         });
         assert_eq!(increment(&world.chip, 1), Err(Error::Stopped));
@@ -1135,7 +1276,7 @@ mod tests {
         let ended = std::thread::scope(|scope| {
             let sending = scope.spawn(|| {
                 world.inside(|open| {
-                    let kept = open.kept(world.agent.id);
+                    let kept = open.kept(world.agent.id()).unwrap();
                     let mut turn = smol::block_on(kept.turn.lock());
                     send(open, &mut turn);
                     panic!("the thread that sent it is gone");
@@ -1147,7 +1288,7 @@ mod tests {
     }
 
     fn incrementing(open: &Open, chip: &Chip, by: u64) -> Arc<Call> {
-        let schema = open.schema(chip.agent, chip.id).unwrap();
+        let schema = open.schema(chip.agent.id, chip.id).unwrap();
         Arc::new(Call {
             instance: chip.id,
             method: schema.method_id("increment").unwrap(),
@@ -1170,9 +1311,9 @@ mod tests {
         // On its way, held at the disk.
         let gate = Arc::clone(&world.gate);
         let call = world.inside(|open| incrementing(open, &world.chip, 10));
-        let mut other = world.inside(|open| open.client(world.agent.id)).unwrap();
+        let mut other = world.inside(|open| open.client(world.agent.id())).unwrap();
         let held = gate.hold_commits();
-        let (agent, sent) = (world.agent.id, Arc::clone(&call));
+        let (agent, sent) = (world.agent.id(), Arc::clone(&call));
         let on_its_way = std::thread::spawn(move || {
             other.call(agent, sent.instance, sent.method, &sent.arguments)
         });
@@ -1224,8 +1365,13 @@ mod tests {
         let world = world("counter");
         assert_eq!(increment(&world.chip, 1), Ok(1));
         let call = world.inside(|open| incrementing(open, &world.chip, 10));
-        let mut other = world.inside(|open| open.client(world.agent.id)).unwrap();
-        let ran = other.call(world.agent.id, call.instance, call.method, &call.arguments);
+        let mut other = world.inside(|open| open.client(world.agent.id())).unwrap();
+        let ran = other.call(
+            world.agent.id(),
+            call.instance,
+            call.method,
+            &call.arguments,
+        );
         assert!(matches!(ran, Ok(Response::Ran { .. })), "{ran:?}");
         abandoned(&world, |_, turn| turn.call = Some(Arc::clone(&call)));
         world.gate.advance(24 * HOUR);
@@ -1246,9 +1392,14 @@ mod tests {
         let mut other = world.inside(calling);
         let full = vos_wire::defaults::MAX_KEY_SESSIONS;
         for _ in 0..full {
-            let ran = other.call(world.agent.id, call.instance, call.method, &call.arguments);
+            let ran = other.call(
+                world.agent.id(),
+                call.instance,
+                call.method,
+                &call.arguments,
+            );
             assert!(matches!(ran, Ok(Response::Ran { .. })), "{ran:?}");
-            other.renew(world.agent.id);
+            other.renew(world.agent.id());
         }
         abandoned(&world, |open, turn| {
             turn.client = Some(calling(open));
@@ -1265,12 +1416,12 @@ mod tests {
     #[test]
     fn an_abandoned_install_leaves_the_agent_usable() {
         let world = world("counter");
-        let instance = InstanceId(world.chip.id.0 + 1);
+        let instance = InstanceId(world.chip.id().0 + 1);
         let ledger = programs::package("ledger");
         let roles = roles(&ledger).unwrap();
         abandoned(&world, |open, turn| {
-            let agent = world.agent.id;
-            lock(&open.kept(agent).schemas).changing(true);
+            let agent = world.agent.id();
+            lock(&open.kept(agent).unwrap().schemas).changing(true);
             let install = open.node.install(agent, instance, &ledger, roles.clone());
             turn.install = Some(Box::pin(install));
         });
@@ -1335,9 +1486,9 @@ mod tests {
     fn a_schema_is_kept_until_an_install() {
         let world = world("counter");
         let kept = || {
-            let id = world.chip.id;
+            let id = world.chip.id();
             world.inside(|open| {
-                let kept = open.kept(world.agent.id);
+                let kept = open.kept(world.agent.id()).unwrap();
                 lock(&kept.schemas).known.get(&id).cloned()
             })
         };
@@ -1346,24 +1497,24 @@ mod tests {
         assert_eq!(value(&world.chip), Ok(1));
         assert!(Arc::ptr_eq(&first, &kept().unwrap()));
         // Whichever handle upgrades it.
-        let other = world.agent.chip(world.chip.id);
+        let other = world.agent.chip(world.chip.id());
         other.upgrade(&programs::package("ledger")).unwrap();
         assert!(kept().is_none());
         let gone = increment(&world.chip, 1);
         assert!(matches!(gone, Err(Error::NoMethod { .. })), "{gone:?}");
         // One read across an install is not kept.
         world.inside(|open| {
-            let kept = open.kept(world.agent.id);
+            let kept = open.kept(world.agent.id()).unwrap();
             lock(&kept.schemas).changing(true);
         });
         assert!(matches!(value(&world.chip), Err(Error::NoMethod { .. })));
         assert!(kept().is_none());
         // One kept wrongly is dropped by the answer that shows it.
         world.inside(|open| {
-            let kept = open.kept(world.agent.id);
+            let kept = open.kept(world.agent.id()).unwrap();
             let mut schemas = lock(&kept.schemas);
             schemas.changing(false);
-            schemas.known.insert(world.chip.id, first);
+            schemas.known.insert(world.chip.id(), first);
         });
         assert!(increment(&world.chip, 1).is_err());
         assert!(kept().is_none());
@@ -1386,6 +1537,7 @@ mod tests {
             let open = Open::with(dir.path(), config()).unwrap();
             for _ in 0..2 {
                 let agent = open.create().unwrap();
+                open.held(agent);
                 let ledger = programs::package("ledger");
                 open.install(agent, None, &ledger).unwrap();
             }

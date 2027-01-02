@@ -166,6 +166,24 @@ fn two_copies_at_once_run_once() {
     assert!(matches!(answers[1], Response::Created(_)), "{answers:?}");
 }
 
+/// An operator deletes an agent once: a second deletion finds none.
+#[test]
+fn an_operator_deletes_an_agent() {
+    let served = Served::plain();
+    let mut stream = connect(&served.socket);
+    let mut ask = |kind: Kind, body: Vec<u8>| {
+        send(&mut stream, kind as u16, 1, &served.operated(kind, body));
+        Response::decode_exact(&receive(&mut stream).unwrap().2).unwrap()
+    };
+    let Response::Created(agent) = ask(Kind::CreateAgent, Vec::new()) else {
+        panic!("not created");
+    };
+    assert_eq!(ask(Kind::Delete, agent.0.encode()), Response::Deleted);
+    assert_eq!(ask(Kind::Delete, agent.0.encode()), Response::NoAgent);
+    let malformed = Response::Rejected(Rejection::Malformed);
+    assert_eq!(ask(Kind::Delete, vec![1]), malformed);
+}
+
 /// A command that ran is refused after the node restarts: its nonce was
 /// synced before it ran.
 #[test]

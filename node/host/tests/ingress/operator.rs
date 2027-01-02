@@ -77,6 +77,32 @@ fn the_stats_count_the_groups_a_node_holds_and_leads() {
     assert!(stats.memory.log_cache > 0, "{:?}", stats.memory);
 }
 
+/// Panics at the next commit once armed.
+#[derive(Default)]
+struct PanicNextCommit(AtomicBool);
+
+impl Hooks for PanicNextCommit {
+    fn before_commit(&self) {
+        assert!(!self.0.swap(false, Ordering::SeqCst), "a test's");
+    }
+}
+
+/// A node whose storage panicked halts, as one whose flush failed does.
+#[test]
+fn a_node_halts_once_its_storage_panicked() {
+    let hooks = Arc::new(PanicNextCommit::default());
+    let served = Served::start(hooks.clone());
+    let operator = served.operator();
+    hooks.0.store(true, Ordering::SeqCst);
+    assert!(served.node.create_agent().is_err());
+    wait_until("the node halts", || {
+        matches!(
+            operator.status(served.agent),
+            Ok(Response::Status(status)) if status.halted
+        )
+    });
+}
+
 /// The operator reads a replica's status, and a stranger cannot. A node
 /// of a space of one whose flush fails outside any log write halts, and
 /// its status says so.

@@ -17,7 +17,7 @@ use vos_wire::ingress::{
 use super::{Api, decode};
 use crate::calls::answer_of;
 use crate::lock;
-use crate::node::{Inner, ReplaceError};
+use crate::node::{CallError, Inner, ReplaceError, UnitError};
 use crate::signature::verify;
 use crate::store::{Fjall, PersistMode};
 
@@ -42,6 +42,7 @@ pub(super) enum Command {
     Grant(AgentId, Grant),
     Reports(AgentId, bool),
     Retire(Retire),
+    Delete(AgentId),
 }
 
 /// A `Create` from an operator's body: an empty one is the default.
@@ -92,13 +93,14 @@ pub(super) async fn parse(inner: &Inner, kind: Kind, body: Vec<u8>) -> Result<Co
             Command::Reports(agent, every)
         }
         Kind::Retire => Command::Retire(decode(&body)?),
+        Kind::Delete => Command::Delete(decode(&body)?),
         _ => return Err(Response::Rejected(Rejection::Malformed)),
     })
 }
 
 /// Run `command`.
 pub(super) async fn run(inner: &Arc<Inner>, command: Command) -> Response {
-    let created = |created: Result<AgentId, crate::CallError>| match created {
+    let created = |created: Result<AgentId, CallError>| match created {
         Ok(agent) => Response::Created(agent),
         Err(error) => error.into(),
     };
@@ -152,6 +154,23 @@ pub(super) async fn run(inner: &Arc<Inner>, command: Command) -> Response {
                 .admin(agent, Admin::RetireFormat { format, at_ms })
                 .await,
         ),
+        Command::Delete(agent) => delete(inner, agent).await,
+    }
+}
+
+/// Delete `agent`: to its end, though whoever asked hangs up.
+async fn delete(inner: &Arc<Inner>, agent: AgentId) -> Response {
+    let (done, deleted) = smol::channel::bounded(1);
+    let deleting = Arc::clone(inner);
+    let work = async move { done.send(deleting.delete_agent(agent).await).await };
+    inner.runtime.spawn(work).detach();
+    match deleted.recv().await {
+        Ok(Ok(())) => Response::Deleted,
+        Ok(Err(UnitError::Call(error))) => error.into(),
+        Ok(Err(UnitError::NotAlone(why))) => Response::Undeleted(why),
+        // No deletion reads a file.
+        Ok(Err(UnitError::Unmoved(_) | UnitError::File(_))) => Response::Unavailable,
+        Err(_) => CallError::Stopped.into(),
     }
 }
 

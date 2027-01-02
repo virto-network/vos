@@ -37,8 +37,9 @@ use vos_wire::peer::{CreationRecord, Placement};
 
 use crate::blobs::{IndexRow, pinned_hash};
 
+pub(crate) use keys::AGENT_KEY_PREFIX;
 use keys::{
-    NODE, NodeRow, SYSTEM, agent_key, applied, be_u64, decode_entry, decode_hard,
+    NODE, NodeRow, SYSTEM, agent_key, applied, be_u64, decode_entry, decode_gone, decode_hard,
     decode_membership, decode_position, entry_blobs, epoch, log_index, log_key, node_record,
     node_row, prover_job, prover_job_of, registry_prefix,
 };
@@ -84,6 +85,22 @@ pub(crate) struct AgentRows {
     pub(crate) epoch: u8,
     pub(crate) applied: u64,
     pub(crate) log_start: u64,
+}
+
+/// Why an agent this node has a row of is not here. The row outlives the
+/// agent: its number names no other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Gone {
+    /// Its import has not ended: what is stored of it is no agent.
+    Importing,
+    /// It was deleted, having reached `term`; `identity` is its creation
+    /// record's hash. It alone may come back under its number, and not once
+    /// it `messaged` another agent, which counts on what they exchanged.
+    Deleted {
+        term: u64,
+        identity: [u8; 32],
+        messaged: bool,
+    },
 }
 
 /// A snapshot switch's rows.
@@ -408,6 +425,52 @@ impl Fjall {
             }
         }
         Ok(records)
+    }
+
+    /// The agents that are gone, deleted or not wholly imported.
+    pub fn gone(&self) -> Result<HashMap<AgentId, Gone>> {
+        let prefix = node_record(NodeRow::Gone, &[]);
+        let mut gone = HashMap::new();
+        for row in self.system().prefix(&prefix) {
+            let (key, value) = row.into_inner()?;
+            let agent = key[prefix.len()..].try_into().map(u32::from_be_bytes);
+            match (agent, decode_gone(&value)) {
+                (Ok(agent), Some(why)) => {
+                    gone.insert(AgentId(agent), why);
+                }
+                // Not passed over: its number would be given again.
+                _ => {
+                    return Err(Error::Io(std::io::Error::other(
+                        "a deleted agent's row does not read",
+                    )));
+                }
+            }
+        }
+        Ok(gone)
+    }
+
+    /// Whether `agent` is gone.
+    pub(crate) fn is_gone(&self, agent: AgentId) -> Result<bool> {
+        let key = node_record(NodeRow::Gone, &agent.0.to_be_bytes());
+        Ok(self.system().get(key)?.is_some())
+    }
+
+    /// Whether `agent` has a creation record, one that does not read
+    /// included.
+    pub(crate) fn has_record(&self, agent: AgentId) -> Result<bool> {
+        let key = [registry_prefix(), agent.0.to_be_bytes().to_vec()].concat();
+        Ok(self.system().get(key)?.is_some())
+    }
+
+    /// Whether any row is stored under `agent`'s id, its log's apart.
+    pub(crate) fn holds_rows(&self, agent: AgentId) -> Result<bool> {
+        for partition in [self.system(), self.state()] {
+            if let Some(row) = partition.prefix(agent.0.to_be_bytes()).next() {
+                row.key()?;
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Every agent's latest placement this node holds: `None` where its

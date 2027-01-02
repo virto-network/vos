@@ -9,7 +9,7 @@ use vos_agent_abi::result::Outcome;
 use vos_agent_abi::schema::Schema;
 use vos_node::client::Operator;
 use vos_node::{NODE_KEY, OPERATOR_KEY};
-use vos_wire::ingress::{Install, Response, Retire};
+use vos_wire::ingress::{Install, Response, Retire, Undeleted};
 
 use crate::args::{AgentCommand, InstallArgs, OperatorArgs, RoleArgs};
 use crate::call::{print_admin_answer, said};
@@ -86,7 +86,42 @@ impl AgentCommand {
                 }
                 other => Err(format!("{other:?}")),
             },
+            AgentCommand::Delete {
+                operator,
+                agent,
+                yes: false,
+            } => Err(format!(
+                "this would delete agent {agent} of the node at {}, with its chips and their \
+                 state, for good: give --yes to delete it",
+                operator.data.display()
+            )),
+            AgentCommand::Delete {
+                operator,
+                agent,
+                yes: true,
+            } => {
+                match operator_of(&operator)?
+                    .delete(AgentId(agent))
+                    .map_err(failed)?
+                {
+                    Response::Deleted => Ok(()),
+                    other => Err(undeleted(&other)),
+                }
+            }
         }
+    }
+}
+
+/// Why an agent was not deleted.
+fn undeleted(answer: &Response) -> String {
+    match answer {
+        Response::Undeleted(Undeleted::Replicated) => {
+            "the agent has replicas on other nodes, or they are changing".into()
+        }
+        Response::Undeleted(Undeleted::Representative) => {
+            "the agent is the space's representative".into()
+        }
+        other => format!("{other:?}"),
     }
 }
 

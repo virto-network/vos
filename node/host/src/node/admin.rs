@@ -17,7 +17,7 @@ use crate::device;
 use crate::group::Local;
 use crate::storage::Change;
 use crate::store::BlobRef;
-use crate::timeout;
+use crate::{lock, timeout};
 
 /// How long the node a replacement adds has to say it could run the
 /// agent's program.
@@ -115,6 +115,16 @@ impl Inner {
         }
     }
 
+    /// Whether `agent` names an agent already, one that is gone included.
+    fn taken(&self, agent: AgentId) -> Result<bool, String> {
+        if self.directory.get(agent).is_some() || lock(&self.directory.gone).contains_key(&agent) {
+            return Ok(true);
+        }
+        // A record that does not read is in no directory.
+        let recorded = self.store.has_record(agent);
+        recorded.map_err(|error| error.to_string())
+    }
+
     /// Create an agent with `replicas` (this node alone when empty),
     /// running this node's agent program. Answered once a majority of the
     /// replicas hold its record durably.
@@ -124,12 +134,18 @@ impl Inner {
     ) -> Result<AgentId, CallError> {
         let replicas = self.replicas(replicas)?;
         let mut next = self.next_agent.lock().await;
-        let agent = AgentId::new(self.number, *next);
-        if *next >= 1 << 24 || agent == crate::store::NODE_AGENT {
-            return Err(CallError::Failed(
-                "this node's agent ids are exhausted".into(),
-            ));
-        }
+        let agent = loop {
+            let agent = AgentId::new(self.number, *next);
+            if *next >= 1 << 24 || agent == crate::store::NODE_AGENT {
+                return Err(CallError::Failed(
+                    "this node's agent ids are exhausted".into(),
+                ));
+            }
+            if !self.taken(agent).map_err(CallError::Failed)? {
+                break agent;
+            }
+            *next += 1;
+        };
         let created = self.create(agent, replicas).await;
         // Its record stored, the id is taken, confirmed or not.
         if !matches!(created, Err(CallError::Failed(_))) {
@@ -184,7 +200,7 @@ impl Inner {
 
     /// The replicas a creation names, sorted, each a node of the space;
     /// this node alone when none.
-    fn replicas(&self, replicas: Vec<NodeNumber>) -> Result<Vec<NodeNumber>, CallError> {
+    pub(super) fn replicas(&self, replicas: Vec<NodeNumber>) -> Result<Vec<NodeNumber>, CallError> {
         let mut replicas = if replicas.is_empty() {
             vec![self.number]
         } else {

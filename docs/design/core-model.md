@@ -582,6 +582,97 @@ batch switches to it.
   quiet node `late` holds its long turns alone, so read its counts, not its
   quantiles.
 
+### 10.1 An agent as a unit
+
+An agent whose only replica is one node's can be deleted there, written to
+a file, and imported from one (`node/host/src/node/unit.rs`): deleted by
+whoever runs the node or by an operator, the rest by the process the node
+runs in alone. One with more replicas, or whose replicas are changing, and
+the space's representative are refused.
+
+- **A deletion** stops the group, then one synced batch removes the
+  agent's record, placement, log, pins and prover's jobs and writes its
+  `Gone` row: the last term it reached, its identity, and whether it
+  exchanged messages, taken as so under another agent program than the
+  node's. Its state's rows, which nothing reads from then on, go after it,
+  4,096 a write, and a start finishes what a crash cut short. A program goes
+  with the last agent that pins it.
+  Other nodes are not told: they keep its record and its placement here, and
+  the clients they send get `NoAgent`.
+- **A number names one agent, for good.** Creation gives the lowest number
+  with neither a record nor a `Gone` row, and an import takes one only for
+  the same creation record, at a later term.
+- **A record stands over a `Gone` row** for the same number: that agent is
+  never swept. A binary older than the row passes over it, so it may give a
+  deleted agent's number again, and the new agent then reads the rows a crash
+  left of the deleted one, if they lay under its first epoch.
+- **An export** is one store snapshot past a read index, so it holds every
+  call answered before it, and the agent goes on. The same state gives the
+  same bytes.
+- **An import** checks the whole file before it writes, stages the state
+  under a `Gone` row that says so once no drop of an old epoch runs, then in
+  one synced batch makes it an agent and removes the row. A start that finds
+  the row removes what was staged. The creation record must be one the node
+  could make: its own number and space, replicas it knows, no more gas than
+  it gives; or the one deleted there.
+- **An earlier file takes an agent back to it:** what was called since is
+  not in it, and a call kept from after it runs again if it is sent again.
+- **The agent keeps its number.** Its state depends on it: chips read their
+  own agent's id, roles and origins name agents, and clients sign the
+  identity, which covers it. So a node that has the agent, or had another
+  of that number, refuses the file, and a second copy beside the first is
+  never made.
+- **An agent that exchanged messages with another** is not exported, nor,
+  once deleted, imported from a file of before them: the other's count of
+  them would not match a copy from another time.
+- **What a file carries:**
+  - the state of every chip, and the programs of its chips and of the
+    workflows that started under an earlier one;
+  - workflows asleep and timers: they resume by the importing node's clock,
+    those past due at once;
+  - sessions and kept replies: a call answered before the export and sent
+    again is answered, not run twice;
+  - the version (the applied index) and the batch time, which go on from
+    there;
+  - roles: as they are, or, imported by an app through `vos-embed`, its key
+    in place of every client's. Those of every other principal stay
+    (agents, instances, and a proof's: anonymous, owner, kernel), and so does
+    the admission a chip declares, which may refuse the app. `vos-embed`
+    writes neither: it gives roles to its app alone and installs no chip that
+    declares admission.
+
+**The file, format 1** (`node/host/src/file.rs`), integers little-endian:
+
+| part | bytes |
+|---|---|
+| magic | `vosagent` |
+| format | `u32`: 1 |
+| header | its length, `u32`, then in SCALE: the creation record, which names the agent program by hash; the applied index and its term, `u64` each; the last work result's time and seed, `Option<(u64, [u8; 32])>` |
+| programs | each `1`, its length `u32`, its bytes; in ascending order of BLAKE2b-256 |
+| rows | each `2`, the key's length `u32`, the value's length `u32`, the key, the value; in ascending order of key |
+| end | `0` |
+| checksum | BLAKE2b-256 of every byte before it |
+
+A file past a limit is neither written nor read, and each is checked before
+anything of that size is allocated:
+
+| what | at most | from |
+|---|---|---|
+| the file | 1 GiB | `file.rs` |
+| the header | 4 KiB | `file.rs` |
+| the applied index, the term | 2^62; the index at least 1 | `file.rs` |
+| the programs | 65,536 | `file.rs`: installs have no count of their own |
+| a program | 64 MiB | an install's, `cap::VOS.program` |
+| a key | 8,192 bytes | the tree's, `vos_tree::MAX_KEY` |
+| a value | 4 MiB | a work result's, `cap::WORK_RESULT` |
+
+An import copies the file into the data directory first, so the disk needs
+room for both; a copy that fails ends the import with nothing of it stored.
+
+The checksum finds damage, not forgery, and nothing is encrypted: whoever
+imports a file trusts where it comes from. One made by hand can hold any rows,
+a tree that is not its state's among them, and they reach that agent alone.
+
 ## 11. `#[attestable]`
 
 ### 11.1 Mechanism

@@ -178,6 +178,22 @@ impl Writer {
                         },
                     );
                 }
+                Change::Delete { agent, .. } => {
+                    let state = AgentState {
+                        epoch: 0,
+                        applied: 0,
+                        log_start: 0,
+                    };
+                    after.insert(*agent, state);
+                }
+                Change::Sweep { agent, .. } => {
+                    let gone = self.store.is_gone(*agent);
+                    let here = self.store.has_record(*agent);
+                    let here = here.map_err(|error| error.to_string())?;
+                    if here || !gone.map_err(|error| error.to_string())? {
+                        return Err(format!("agent {} is here: its rows stay", agent.0));
+                    }
+                }
                 Change::Switch { agent, switch } => {
                     let mut state = self.state(&after, *agent)?;
                     if switch.epoch == state.epoch || switch.index <= state.applied {
@@ -371,7 +387,7 @@ struct Staged {
     applied: HashMap<AgentId, u64>,
     /// The agents whose rows the batch left dirty.
     dirtied: Vec<AgentId>,
-    /// The agents the batch retired: nothing of theirs is applied.
+    /// The agents the batch retired or deleted: nothing of theirs is applied.
     retired: Vec<AgentId>,
     /// The prefixes of the rows that wake a root build: dirty rows, and
     /// the cuts it builds at.
@@ -453,6 +469,12 @@ impl Staged {
                 batch.retire(*agent, *epoch, hard, *floor);
                 self.retired.push(*agent);
             }
+            Change::Delete { agent, gone } => {
+                batch.delete(*agent, gone);
+                self.retired.push(*agent);
+            }
+            Change::Gone { agent, gone } => batch.gone(*agent, gone.as_ref()),
+            Change::Sweep { agent, limit } => batch.sweep(*agent, *limit),
             Change::LastResult { agent, time, seed } => batch.last_result(*agent, *time, seed),
             Change::Tree {
                 agent,

@@ -9,10 +9,11 @@ use vos_agent_abi::result::Write;
 use vos_wire::peer::{CreationRecord, Placement};
 
 use super::keys::{
-    NodeRow, agent_key, encode_entry, encode_hard, encode_last_result, encode_membership,
-    encode_position, log_key, node_record, node_row, prover_job, registry_prefix,
+    NODE, NodeRow, agent_key, encode_entry, encode_gone, encode_hard, encode_last_result,
+    encode_membership, encode_position, log_key, node_record, node_row, prover_job,
+    registry_prefix,
 };
-use super::{Error, Fjall, HardState, LogEntry, Membership, Result, Row, Switch};
+use super::{Error, Fjall, Gone, HardState, LogEntry, Membership, Result, Row, Switch};
 
 impl Fjall {
     pub fn batch(&self) -> Batch {
@@ -230,6 +231,62 @@ impl Batch {
         }
         self.hard_state(agent, hard);
         self.epoch(agent, epoch);
+    }
+
+    /// Mark `agent` gone, or (`None`) here.
+    pub fn gone(&mut self, agent: AgentId, gone: Option<&Gone>) {
+        let key = node_record(NodeRow::Gone, &agent.0.to_be_bytes());
+        match gone {
+            Some(gone) => self
+                .batch
+                .insert(self.store.system(), key, encode_gone(gone)),
+            None => self.batch.remove(self.store.system(), key),
+        }
+    }
+
+    /// Delete the agent, `gone` staying of it: its record, its placement,
+    /// its log, the node's rows for it and its prover's jobs go. Its state's rows, which
+    /// nothing reads any more, are [`Batch::sweep`]'s.
+    pub fn delete(&mut self, agent: AgentId, gone: &Gone) {
+        self.gone(agent, Some(gone));
+        let id = agent.0.to_be_bytes();
+        let registry = [registry_prefix(), id.to_vec()].concat();
+        self.batch.remove(self.store.system(), registry);
+        self.batch
+            .remove(self.store.system(), node_record(NodeRow::Placement, &id));
+        let store = self.store.clone();
+        let node_rows = store.system().prefix([&id[..], &[NODE]].concat());
+        self.remove_all(store.system(), node_rows);
+        let jobs = store.system().prefix(node_record(NodeRow::ProverJob, &id));
+        self.remove_all(store.system(), jobs);
+        self.remove_all(store.log(), store.log().prefix(id));
+    }
+
+    /// Remove up to `limit` of the rows stored under `agent`'s id.
+    pub fn sweep(&mut self, agent: AgentId, limit: usize) {
+        let store = self.store.clone();
+        let id = agent.0.to_be_bytes();
+        let mut left = limit;
+        for partition in [store.system(), store.state()] {
+            left -= self.remove_all(partition, partition.prefix(id).take(left));
+        }
+    }
+
+    /// Remove `rows` from `partition`: how many they were.
+    fn remove_all(
+        &mut self,
+        partition: &fjall::Keyspace,
+        rows: impl Iterator<Item = fjall::Guard>,
+    ) -> usize {
+        let mut removed = 0;
+        for row in rows {
+            let Some(key) = self.checked(row.key()) else {
+                break;
+            };
+            self.batch.remove(partition, key);
+            removed += 1;
+        }
+        removed
     }
 
     /// The time and seed of the last work result applied to `agent`.

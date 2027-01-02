@@ -235,6 +235,17 @@ pub enum Unplaced {
     CannotRun,
 }
 
+/// Why an agent was not deleted. Nothing changed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
+pub enum Undeleted {
+    /// It has a replica on another node, or its replicas are changing.
+    #[codec(index = 0)]
+    Replicated,
+    /// It is the space's representative.
+    #[codec(index = 1)]
+    Representative,
+}
+
 /// Why ingress refused, before the agent saw anything.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
 pub enum Rejection {
@@ -461,6 +472,12 @@ pub enum Response {
     /// at.
     #[codec(index = 17)]
     Workflow { status: WorkflowStatus, at: u64 },
+    /// An agent not deleted, and why.
+    #[codec(index = 18)]
+    Undeleted(Undeleted),
+    /// The agent is deleted.
+    #[codec(index = 19)]
+    Deleted,
 }
 
 /// How long a node's stages took since it started, each as a histogram

@@ -84,10 +84,12 @@ pub enum Kind {
     Reports = 0x0208,
     /// Retire a device kernel's previous release, or a device format.
     Retire = 0x0209,
+    /// Delete an agent whose only replica is the node's.
+    Delete = 0x020a,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 18] = [
+    pub const ALL: [Kind; 19] = [
         Kind::NodeKey,
         Kind::Time,
         Kind::AgentInfo,
@@ -106,6 +108,7 @@ impl Kind {
         Kind::Grant,
         Kind::Reports,
         Kind::Retire,
+        Kind::Delete,
     ];
 
     /// The kind numbered `number`, if one is.
@@ -124,7 +127,7 @@ impl Kind {
             Kind::Schema | Kind::Devices => 2 * AGENT,
             Kind::Call | Kind::Query | Kind::Workflow => REQUEST + AGENT,
             Kind::Credentialed => (CREDENTIALED_HTTP + AGENT as usize) as u32,
-            Kind::Stats | Kind::Status => OPERATOR_READ + OPERATED,
+            Kind::Stats | Kind::Status | Kind::Delete => OPERATOR_READ + OPERATED,
             Kind::Install => INSTALL + AGENT + OPERATED,
             Kind::CreateAgent
             | Kind::CreateRepresentative
@@ -166,6 +169,7 @@ impl Kind {
                 | Kind::Grant
                 | Kind::Reports
                 | Kind::Retire
+                | Kind::Delete
         )
     }
 
@@ -249,7 +253,7 @@ mod tests {
         for kind in [Kind::Call, Kind::Query, Kind::Workflow] {
             assert_eq!(limit(kind), 69_636);
         }
-        for kind in [Kind::Stats, Kind::Status] {
+        for kind in [Kind::Stats, Kind::Status, Kind::Delete] {
             assert_eq!(limit(kind), 4_252);
         }
         for kind in [
@@ -277,7 +281,7 @@ mod tests {
             assert_eq!(Kind::from_u16(kind as u16), Some(kind));
         }
         assert_eq!(Kind::Credentialed as u16, 0x0104);
-        for number in [0, FRAME_ERROR, 0x0006, 0x0105, 0x020a] {
+        for number in [0, FRAME_ERROR, 0x0006, 0x0105, 0x020b] {
             assert_eq!(Kind::from_u16(number), None, "{number:#06x}");
         }
         let relayed: Vec<Kind> = Kind::ALL.into_iter().filter(|k| k.relayed()).collect();
@@ -295,9 +299,9 @@ mod tests {
             ]
         );
         let nonces = Kind::ALL.into_iter().filter(|k| k.records_nonce()).count();
-        assert_eq!(nonces, 7);
+        assert_eq!(nonces, 8);
         let operators = Kind::ALL.into_iter().filter(|k| k.operator()).count();
-        assert_eq!(operators, 9);
+        assert_eq!(operators, 10);
         assert!(Kind::Stats.operator() && !Kind::Stats.records_nonce());
         assert!(!Kind::Call.operator());
     }
