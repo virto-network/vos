@@ -228,9 +228,34 @@ fn a_local_chip_is_upgraded_in_place() {
     // The upgrade stands: the earlier release is refused under it.
     assert!(matches!(
         light.install(*instance, &first, Vec::new()),
-        Err(crate::Error::Release { installed }) if installed == first.release + 1
+        Err(crate::Error::Release { installed, .. }) if installed == first.release + 1
     ));
     assert!(!stores::install(&light, &artifacts.books).unwrap());
+}
+
+/// A store whose local chips were installed from other ELFs of the same
+/// programs at the same release opens, and takes their next release.
+#[test]
+fn a_store_of_other_elfs_opens_and_is_upgraded() {
+    let directory = tempfile::tempdir().unwrap();
+    let artifacts = artifacts();
+    let changed = |change: &dyn Fn(&mut crate::release::Package)| {
+        let books = artifacts.books.iter().map(|(instance, package)| {
+            let mut package = crate::release::Package::decode_exact(package).unwrap();
+            change(&mut package);
+            (*instance, package.encode())
+        });
+        Artifacts {
+            agent: artifacts.agent.clone(),
+            books: books.collect(),
+        }
+    };
+    let earlier = changed(&|package| package.derivation.elf[0] ^= 1);
+    drop(stores::open(directory.path(), &earlier).unwrap());
+    let (_, light) = stores::open(directory.path(), &artifacts).unwrap();
+    assert!(!stores::install(&light, &artifacts.books).unwrap());
+    let next = changed(&|package| package.release += 1);
+    assert!(stores::install(&light, &next.books).unwrap());
 }
 
 /// A device's operations held for a run that faulted: opening the personal
@@ -320,7 +345,7 @@ fn the_operations_held_run_again_when_the_space_opens() {
 fn artifacts() -> Artifacts {
     use vos_testkit::programs::program_elf;
     let read = |name| std::fs::read(program_elf(name)).unwrap();
-    let package = |name| crate::release::package(&read(name), 1).unwrap().encode();
+    let package = |name| crate::release::package(&read(name)).unwrap().encode();
     Artifacts {
         agent: crate::release::agent(&read("vos-agent")).unwrap(),
         books: vec![

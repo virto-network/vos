@@ -370,6 +370,19 @@ impl Schema {
     }
 }
 
+// A host's alone: code a program does not call may still move what the
+// compiler makes of the code it does.
+#[cfg(not(all(target_arch = "riscv64", target_os = "none")))]
+impl Schema {
+    /// Whether merge handlers alone write the chip's state: an agent whose
+    /// log orders its calls runs none, so there the chip's state never
+    /// changes.
+    pub fn only_merges(&self) -> bool {
+        let has = |kind| self.methods.iter().any(|method| method.kind == kind);
+        has(Kind::Merge) && !has(Kind::Command) && !has(Kind::Workflow)
+    }
+}
+
 /// Whether `guard` may sit on `method`: a command's, with no role and not
 /// linearizable; an auth guard's name within its bounds, a kernel guard's
 /// one of `kernels`, the program's device kernels' names, sorted.

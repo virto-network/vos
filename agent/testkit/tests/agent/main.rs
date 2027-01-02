@@ -7,6 +7,7 @@ mod credentialed;
 mod hosts;
 mod jam;
 mod limits;
+mod merge;
 mod messages;
 mod pricing;
 mod reads;

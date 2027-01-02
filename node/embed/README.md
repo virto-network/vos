@@ -112,12 +112,16 @@ Both are ELF files an app ships beside its code, or downloads:
 
 `chip.upgrade(&elf)` puts a new build of a chip in its place. The state
 stays, so the new build must read what the old one wrote. Every `Chip` of it
-runs the new build from then on. Any chip's file is taken: another chip's
-would misread the state. What the chip was [granted](#extensions) is dropped.
+runs the new build from then on. Neither the chip's name nor its release is
+looked at: an earlier release is taken, and another chip's file, which would
+misread the state. What the chip was [granted](#extensions) is dropped.
 
 `agent.install` refuses a chip that declares its own rules for who may reach
 the whole agent (`known_keys` or `onion_only`): such a chip is for an agent
-that others call.
+that others call. It also refuses one whose state only merge handlers
+(`#[msg(merge)]`) write, with `Error::OnlyMerges`: an agent here runs none,
+so nothing could change that chip's state. One that has commands or
+workflows beside them installs. `chip.upgrade` refuses the same chips.
 
 ## In an app's build
 

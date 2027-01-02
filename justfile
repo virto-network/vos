@@ -429,7 +429,8 @@ test-chips:
 # (`programs.toml`), the wrap verifier's Wasm blobs and the test chips (the packages of
 # their workspace, so an ELF another branch left in its target is none). Each is hashed with its symbols and
 # relocations stripped (the toolchain's `rust-objcopy`), what its methods
-# take kept, which no program holds (`.vos_describe`): an out-of-tree
+# take and its release kept, which no program holds (`.vos_describe`,
+# `.vos_release`): an out-of-tree
 # workspace's symbol names hash its path dependencies' absolute paths
 # (cargo's `-C metadata`), so its symbol table differs between checkouts
 # while its code does not. The agent's programs, the test chips and the
@@ -448,7 +449,7 @@ _blob-hashes:
         let objcopy = ($sysroot | path join lib rustlib (rustc -vV | lines | parse "host: {host}" \
         | get host.0) bin rust-objcopy); let stripped = (mktemp -t); \
         for path in ($fixed ++ $chips) { with-env { LD_LIBRARY_PATH: ($sysroot \
-        | path join lib) } { ^$objcopy --strip-all --keep-section=.vos_describe $path $stripped }; \
+        | path join lib) } { ^$objcopy --strip-all --keep-section=.vos_describe --keep-section=.vos_release $path $stripped }; \
         print $"(open --raw $stripped | hash sha256)  ($path)" }; rm $stripped
 
 # The programs derived from each agent program's ELF (`programs.toml`) and
@@ -476,8 +477,8 @@ programs-lock: build-programs build-test-chips
 
 # Every program derived from the guests as built is `programs.lock`'s, and
 # the lock names every one: a change that moves a program's id says so. A
-# blob's line of `blobs.lock` moves with its description too, which is in
-# no program.
+# blob's line of `blobs.lock` moves with its description and its release
+# too, which are in no program.
 check-programs-lock: build-programs build-test-chips
     let hashed = (just _program-hashes | complete); \
         if $hashed.exit_code != 0 or ($hashed.stdout | is-empty) { print -e $hashed.stderr; error make { msg: "the programs could not be derived" } }; \

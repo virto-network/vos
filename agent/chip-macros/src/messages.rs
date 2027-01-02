@@ -761,6 +761,11 @@ pub(crate) fn messages_impl(mut input: ItemImpl, module: Option<Ident>) -> syn::
             pub const DESCRIPTION: &[::vos_chip::scale::describe::Piece] =
                 super::#chip::#description;
 
+            /// The chip's name, its crate's, and its release, which
+            /// `vos_chip::program!` places in `.vos_release`.
+            pub const NAME: &str = ::core::env!("CARGO_PKG_NAME");
+            pub const RELEASE: u32 = <super::#chip as ::vos_chip::state::Marked>::RELEASE;
+
             /// Each attestable method's entry, which
             /// `vos_chip::program!` places in `.vos_attest`.
             pub const ATTESTABLES: [::vos_chip::runtime::Attestable; #attestable_count] =

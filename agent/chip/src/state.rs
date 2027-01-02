@@ -58,6 +58,9 @@ pub trait Marked {
     /// `#[chip(heap = N)]`: its program's heap, its workflows' too, by default
     /// [`crate::runtime::PROGRAM_HEAP`].
     const HEAP: usize = crate::runtime::PROGRAM_HEAP;
+    /// `#[chip(release = N)]`: which of the chip's releases this one is, by
+    /// default the first ([`vos_agent_abi::release`]).
+    const RELEASE: u32 = 1;
 }
 
 /// The chip's struct, its handles unbound. `#[chip]` implements it, each

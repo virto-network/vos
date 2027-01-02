@@ -10,7 +10,7 @@ use std::collections::BTreeSet;
 
 use ed25519_dalek::SigningKey;
 use vos_agent_abi::abi::Failure;
-use vos_agent_abi::ids::{InstanceId, MethodId};
+use vos_agent_abi::ids::{InstanceId, MethodId, ProgramHash};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::{Decode, Encode};
 use vos_light::release::{self, Package};
@@ -127,7 +127,7 @@ fn a_local_chip_installed_from_release_artifacts_is_called() {
 }
 
 /// Only merge handlers run on the merge entry, and they write merge fields
-/// alone: a command is `Unknown`; a merge handler that reads a merge field
+/// alone: a query is `Unknown`; a merge handler that reads a merge field
 /// or writes a table traps; one that fails declines; none of them records
 /// a node or writes a row. A package whose programs are not its
 /// derivation's, or another transpiler's, installs nothing, and nodes of
@@ -161,10 +161,7 @@ fn the_merge_entry_runs_merge_handlers_writing_merge_fields() {
         Outcome::Failed { code, .. } => assert_eq!(code, expected),
         other => panic!("{other:?}"),
     };
-    failed(
-        device.call("bump", 1u64.encode()).unwrap(),
-        Failure::Unknown,
-    );
+    failed(device.call("has", 1u64.encode()).unwrap(), Failure::Unknown);
     failed(
         device.call("peek", 6u64.encode()).unwrap(),
         Failure::Trapped,
@@ -184,6 +181,54 @@ fn the_merge_entry_runs_merge_handlers_writing_merge_fields() {
     );
     assert_eq!(device.light.outbox(NOTES).unwrap().len(), 1);
     assert_eq!(device.query::<Vec<u64>>("items", Vec::new()), [5]);
+}
+
+/// A chip of a method that is neither a merge handler nor a query is
+/// refused by that method's name, the first of them, with nothing written:
+/// one of commands, one with a device kernel, one that says who may call
+/// its agent, and as a later release over a chip that merges, which stays.
+#[test]
+fn a_chip_that_does_not_merge_is_refused() {
+    let agent = common::agent();
+    let device = Device::new(agent, NOTES, common::notes());
+    device.done("add", 5u64.encode());
+    let rows = device.light.store().rows().unwrap();
+    for (elf, first) in [
+        (programs::chip_elf("counter"), "increment"),
+        (programs::chip_elf("rounds"), "tally"),
+        (programs::chip_elf("device"), "login"),
+        (programs::chip_elf("gated"), "admit"),
+        (programs::program_elf("vos-credentials"), "found"),
+    ] {
+        let mut package = common::package(elf);
+        for instance in [InstanceId(2), NOTES] {
+            let refused = device.light.install(instance, &package, Vec::new());
+            assert!(
+                matches!(&refused, Err(Error::DoesNotMerge(method)) if method == first),
+                "{refused:?}"
+            );
+            package.release += 1;
+        }
+    }
+    assert_eq!(device.light.store().rows().unwrap(), rows);
+    assert_eq!(device.light.instances().unwrap(), [NOTES]);
+    assert_eq!(device.light.release(NOTES).unwrap(), Some(1));
+    assert_eq!(device.query::<Vec<u64>>("items", Vec::new()), [5]);
+}
+
+/// A package whose program has no schema, as the agent kernel's, is none.
+#[test]
+fn a_program_without_a_schema_is_no_package() {
+    let (agent, notes) = (common::agent(), common::notes());
+    let dir = tempfile::tempdir().unwrap();
+    let light = open(dir.path(), agent, Config::default());
+    let mut package = notes.clone();
+    package.programs = vec![agent.to_vec()];
+    package.derivation.program = ProgramHash(vos_pvm::pool::CodeHash::of(agent).0);
+    assert!(package.checked().is_some(), "its programs are its own");
+    let refused = light.install(NOTES, &package, Vec::new());
+    assert!(matches!(refused, Err(Error::Package)), "{refused:?}");
+    assert!(light.instances().unwrap().is_empty());
 }
 
 /// A value its type does not decode, as another version of the chip may

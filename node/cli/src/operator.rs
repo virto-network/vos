@@ -133,6 +133,14 @@ impl InstallArgs {
         let derived = vos_pvm_compiler::derive(&elf).map_err(at(&self.elf))?;
         let schema = Schema::read(&derived.schema)
             .map_err(|error| format!("{}: its schema: {error:?}", self.elf.display()))?;
+        // The node refuses it too, and answers that it is unavailable.
+        if schema.only_merges() {
+            return Err(format!(
+                "{}: only merge handlers (`#[msg(merge)]`) write the chip's state, and an agent \
+                 of a node runs none: let a command (`#[msg]` on `&mut self`) write it",
+                self.elf.display()
+            ));
+        }
         let local = derived.derivation();
         let install = Install {
             instance: InstanceId(self.instance),

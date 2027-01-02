@@ -130,6 +130,9 @@ impl ChipCommand {
         let description = vos_pvm_compiler::description(&bytes)
             .map_err(|error| named(&error))?
             .ok_or_else(|| named(&"it does not describe its methods"))?;
+        if let Some(release) = vos_pvm_compiler::release(&bytes).map_err(|error| named(&error))? {
+            println!("chip {}, release {}", release.name, release.number);
+        }
         for method in &description.methods {
             println!("{method}");
         }

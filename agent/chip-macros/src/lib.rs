@@ -24,7 +24,7 @@ mod tables;
 
 use proc_macro::TokenStream;
 use syn::parse::Parser;
-use syn::{DeriveInput, Error, Ident, Item, ItemStruct, LitStr, Type, parse_macro_input};
+use syn::{DeriveInput, Error, Ident, Item, ItemStruct, LitInt, LitStr, Type, parse_macro_input};
 
 use chip::chip_impl;
 use in_place::in_place_impl;
@@ -77,6 +77,10 @@ pub(crate) fn string_arg(meta: &syn::meta::ParseNestedMeta) -> syn::Result<Strin
 /// and its install records the instance whose table ingress reads. A
 /// chip asking `known_keys` holds `admitted: Table<[u8; 32], V>` itself, in
 /// no group.
+///
+/// `#[chip(release = N)]` numbers the chip's release, from 1 up, and 1 when
+/// it gives none. The chip's ELF says it beside the chip's name, its
+/// crate's (`vos_agent_abi::release`).
 #[proc_macro_attribute]
 pub fn chip(attr: TokenStream, item: TokenStream) -> TokenStream {
     let mut marks = chip::Marks::default();
@@ -88,6 +92,29 @@ pub fn chip(attr: TokenStream, item: TokenStream) -> TokenStream {
             marks.heap = Some(meta.value()?.parse()?);
             return Ok(());
         }
+        if meta.path.is_ident("release") {
+            if marks.release.is_some() {
+                return Err(meta.error("a release given twice"));
+            }
+            let number: LitInt = meta.value()?.parse()?;
+            if !number.suffix().is_empty() {
+                let written = number.suffix();
+                return Err(Error::new(
+                    number.span(),
+                    format!("a release is a number alone: write it without `{written}`"),
+                ));
+            }
+            marks.release = match number.base10_parse() {
+                Ok(0) | Err(_) => {
+                    return Err(Error::new(
+                        number.span(),
+                        "a chip's releases are numbered from 1 up, in 32 bits",
+                    ));
+                }
+                Ok(release) => Some(release),
+            };
+            return Ok(());
+        }
         let mark = if meta.path.is_ident("credentials") {
             &mut marks.credentials
         } else if meta.path.is_ident("known_keys") {
@@ -96,7 +123,8 @@ pub fn chip(attr: TokenStream, item: TokenStream) -> TokenStream {
             &mut marks.onion_only
         } else {
             return Err(meta.error(
-                "expected `credentials`, `known_keys`, `onion_only` or `heap = N`, or no argument",
+                "expected `credentials`, `known_keys`, `onion_only`, `heap = N` or `release = N`, \
+                 or no argument",
             ));
         };
         if *mark {

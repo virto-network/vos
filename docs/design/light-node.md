@@ -190,8 +190,15 @@ reads none of it.
   itself. A merge handler writes its merge fields alone and reads no row;
   anything else fails with nothing written (`core-model.md` §9.4). An
   install is applied with the code a node's accumulate runs
-  (`vos_wire::apply`); a package with Linear fields or workflows is
-  refused.
+  (`vos_wire::apply`).
+- **What installs:** a package whose every method is a merge handler or a
+  query. One with a command, a workflow or an attestable method, a device
+  kernel's included, is refused, and the first of them named
+  (`Error::DoesNotMerge`). So is one that asks anything of its callers, as
+  the device alone calls here and holds no role: a method with a role, the
+  first named, or a chip marked `credentials`, `known_keys` or `onion_only`
+  (`Error::Admits`). The schema names no field, so a chip whose merge
+  handler writes a table installs, and that handler fails when it runs.
 - **Sync:** each local instance is one scope, a DAG whose nodes the
   device's sync key signs. A call, its rows, its DAG node and its time and
   seed are one synced batch (`store::ScopeStore`); a peer's nodes are
@@ -369,13 +376,15 @@ operation; randomness and time come from the issuing device inside it.
 - **Authorship:** each device signs its DAG nodes with its sync key; a
   node carries the author's key, sequence and signature, and is sealed
   whole (§3.6).
-- **Versioned operations:** each operation carries its chip's release
-  (`release::Package`'s `release`); one of a later release or an unknown
-  kind is held until the device updates, never quarantined, so devices on
-  different app versions do not diverge (D9). A later release runs every
-  earlier one's operations as they ran; one that cannot starts a new
-  scope and the device re-imports (D7). An install of an earlier release,
-  or another program under the same release, is refused.
+- **Versioned operations:** each operation carries its chip's release,
+  which the chip's ELF states (`#[chip(release = N)]`, `core-model.md`
+  §6.4) and its package takes from it (`release::package`); one of a later
+  release or an unknown kind is held until the device updates, never
+  quarantined, so devices on different app versions do not diverge (D9). A
+  later release runs every earlier one's operations as they ran; one that
+  cannot starts a new scope and the device re-imports (D7). An install of
+  an earlier release, or another program under the same release, is
+  refused; the same program from another build's ELF is not another.
 - **Incremental apply** (`support/merkle-crdt`): only new nodes are
   applied, in causal order, one batch an ingest; nodes before their
   parents are held; equivocations are found at apply and filtered at read

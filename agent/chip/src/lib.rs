@@ -39,7 +39,7 @@ pub mod state;
 #[doc(hidden)]
 pub use alloc::vec::Vec;
 #[doc(hidden)]
-pub use vos_agent_abi::{abi, keys, schema, served};
+pub use vos_agent_abi::{abi, keys, release, schema, served};
 
 pub use vos_agent_abi::abi::{Failure, cap};
 pub use vos_agent_abi::vos_anchor::VenueId;

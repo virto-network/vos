@@ -54,7 +54,7 @@ JAM.
 | Agent | The unit of deployment, state, ordering, replication and placement: a program, its state and its chip instances. |
 | Agent kernel | The one agent program, which every agent runs (`agent/kernel`): refine and accumulate, the inner machines chips run in. Agents differ by the chips installed in them and their configuration. |
 | Chip | A `#[chip]` struct of handles on private state with its `#[messages]` impl block (`vos-chip`, `agent/chip`); VOS's own are the system chips (`agent/system-chips`). |
-| Package | A chip's ELF, content-addressed: its entry, attestable kernels, schema and description. |
+| Package | A chip's ELF, content-addressed: its entry, attestable kernels, schema, description, name and release. |
 | Workflow | A durable orchestration without shared state; the only code that suspends across refines. |
 | Step | A handler with its synchronous call tree, or a workflow's part between two suspension points. Atomic. |
 | Work result | Refine's output for a batch; what the agent's log orders. |
@@ -157,11 +157,12 @@ concurrently without changing chip code.
 ### 6.4 Packages
 
 - A package is the ELF its chip's crate builds: an entry routing by method,
-  an entry per attestable method, and its schema (methods, fields, lanes)
-  in its own section.
+  an entry per attestable method, and its schema (its methods, by kind,
+  role and guard) in its own section.
 - **A package's description** says what each method takes and answers, by
   name and type (`vos_abi::describe`), for an app or a tool that does not
-  know the chip: `vos chip describe <elf>` prints it.
+  know the chip: `vos chip describe <elf>` prints it, under the chip's name
+  and release.
   - It is the ELF's section `.vos_describe`, which is not loaded: no
     derived program holds it, so it moves no program id and no proof
     (`programs.lock` holds every program the repository derives). One past
@@ -180,6 +181,21 @@ concurrently without changing chip code.
     (`node-api.md` §3), written unsynced: the install's log entry syncs it.
     No other replica has it. The agent's file carries it, so an import keeps
     it too (§10.1), and it goes with the agent.
+- **A package states its chip's name and release** (`vos_abi::release`):
+  the name of the chip's crate, and the number `#[chip(release = N)]`
+  gives, 1 when it gives none.
+  - They are the ELF's section `.vos_release`, which is not loaded either,
+    so another release of the same code moves no program id. Nothing but
+    the ELF's hash covers them.
+  - The section is one record behind a version, read strictly: a release 0,
+    a name that is no crate's or a byte left over is refused.
+  - A node's install does not read it, and takes a package that states none.
+    A light node's package takes its release from it (`light-node.md` §3.2),
+    and is not made of an ELF that states none.
+- **A node refuses to install a chip that only merge handlers write**
+  (§9.4): an agent's log runs none of them, so nothing could change its
+  state there. One with a command or a workflow beside them installs. The
+  check is the installing node's, before the entry: the kernel makes none.
 - **Installing derives the programs:** the chip's program and one kernel
   per attestable method (§11.1). The install record holds their hashes,
   the schema, the transpiler's version and the ELF's hash. An installed

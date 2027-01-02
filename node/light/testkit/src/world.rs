@@ -361,7 +361,7 @@ pub fn personal_package() -> &'static Package {
     PACKAGE.get_or_init(|| {
         let elf = std::fs::read(vos_testkit::programs::program_elf("vos-personal"))
             .expect("the personal agent's ELF");
-        vos_light::release::package(&elf, 1).expect("its package")
+        vos_light::release::package(&elf).expect("its package")
     })
 }
 
@@ -371,11 +371,7 @@ pub fn artifacts() -> &'static vos_light::space::Artifacts {
     static ARTIFACTS: std::sync::OnceLock<vos_light::space::Artifacts> = std::sync::OnceLock::new();
     ARTIFACTS.get_or_init(|| {
         let read = |name| std::fs::read(vos_testkit::programs::program_elf(name)).unwrap();
-        let package = |name| {
-            vos_light::release::package(&read(name), 1)
-                .unwrap()
-                .encode()
-        };
+        let package = |name| vos_light::release::package(&read(name)).unwrap().encode();
         vos_light::space::Artifacts {
             agent: vos_light::release::agent(&read("vos-agent")).unwrap(),
             books: vec![

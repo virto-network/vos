@@ -9,6 +9,7 @@ use vos_agent_abi::describe::Description;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, ProgramHash};
 use vos_agent_abi::records::{Installed, unstored};
 use vos_agent_abi::result::Outcome;
+use vos_agent_abi::schema::Schema;
 use vos_agent_abi::{Decode, keys};
 use vos_wire::batch::Admin;
 use vos_wire::ingress::Unplaced;
@@ -317,6 +318,15 @@ impl Inner {
                 });
                 let derived = vos_pvm_compiler::derive(&elf)
                     .map_err(|error| CallError::Failed(format!("the package: {error}")))?;
+                // The kernel takes such a chip, and then runs no method of
+                // it that writes.
+                if Schema::read(&derived.schema).is_ok_and(|schema| schema.only_merges()) {
+                    return Err(CallError::Failed(
+                        "the package: only merge handlers (`#[msg(merge)]`) write its state, and \
+                         an agent of a node runs none"
+                            .into(),
+                    ));
+                }
                 let mut stored = Vec::new();
                 let mut pooled = |blob: Vec<u8>| -> Result<ProgramHash, CallError> {
                     let hash = pool

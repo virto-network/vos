@@ -5,7 +5,7 @@
 use vos_chip::prelude::*;
 use vos_device_book::wire::{BookError, LABEL_BYTES, SETTING_BYTES, VALUE_BYTES};
 
-#[chip]
+#[chip(release = 2)]
 pub struct DeviceBook {
     labels: crdt::Map<u32, String>,
     settings: crdt::Map<(u32, String), Vec<u8>, Ordered>,

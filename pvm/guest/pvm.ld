@@ -10,7 +10,8 @@
  * that is not loaded, at no address, so it is in no program and moves
  * nothing that is. A reader takes 64 KiB of it at most (`MAX_LEN` of
  * `pvm/abi/src/describe.rs`, the same number), so a chip of more does not
- * link. */
+ * link. So is the chip's name and its release (.vos_release), which
+ * `pvm/abi/src/release.rs` bounds as it writes them. */
 
 ENTRY(_start)
 
@@ -36,6 +37,7 @@ SECTIONS
     .vos_describe 0 (INFO) : { KEEP(*(.vos_describe)) }
     ASSERT(SIZEOF(.vos_describe) <= 0x10000,
         "the chip's description (.vos_describe) is past 64 KiB: mark types no method takes #[codec(undescribed)]")
+    .vos_release 0 (INFO) : { KEEP(*(.vos_release)) }
 
     /DISCARD/ : { *(.eh_frame .eh_frame_hdr .comment .riscv.attributes) }
 }

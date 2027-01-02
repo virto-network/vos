@@ -664,6 +664,39 @@ fn a_chip_that_admits_its_own_callers_is_refused() {
     assert!(agent.chips().wait().unwrap().is_empty());
 }
 
+/// A chip that only merge handlers write is refused, installed and in
+/// another's place, by an error of its own: its methods would all be refused
+/// the app. The agent and its chip go on.
+#[test]
+fn a_chip_that_only_merges_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let device = open(dir.path());
+    let agent = device.create().wait().unwrap();
+    let notes = programs::package("notes");
+    let refused = agent.install(&notes).wait().unwrap_err();
+    assert_eq!(refused, Error::OnlyMerges);
+    assert!(refused.to_string().contains("`#[msg(merge)]`"), "{refused}");
+    assert!(agent.chips().wait().unwrap().is_empty());
+
+    let counter = agent.install(&programs::package("counter")).wait().unwrap();
+    let upgraded = counter.upgrade(&notes).wait();
+    assert_eq!(upgraded.unwrap_err(), Error::OnlyMerges);
+    assert_eq!(counter.query::<_, u64>("value", &()).wait(), Ok(0));
+}
+
+/// A chip with a command beside its merge handler installs: the command
+/// runs, and the merge handler is no app's.
+#[test]
+fn a_chip_of_commands_and_merge_handlers_runs_its_commands() {
+    let dir = tempfile::tempdir().unwrap();
+    let device = open(dir.path());
+    let agent = device.create().wait().unwrap();
+    let mixed = agent.install(&programs::package("mixed")).wait().unwrap();
+    assert_eq!(mixed.call::<_, u64>("increment", &3u64).wait(), Ok(3));
+    let merged = mixed.call::<_, ()>("add", &3u64).wait().unwrap_err();
+    assert_eq!(merged, Error::AnotherKind("add".into(), Kind::Merge));
+}
+
 /// A chip with a device kernel installs where the node checks device proofs
 /// (the feature `device-kernels`), and is refused, by name, where it does
 /// not. The method that asks for a proof is no app's either way.

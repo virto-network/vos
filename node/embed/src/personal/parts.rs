@@ -61,8 +61,8 @@ pub(super) fn read(file: &[u8]) -> Result<Parts, Why> {
 
 /// The file [`Device::personal`](crate::Device::personal) takes, from the ELFs
 /// `just build-programs` builds: `vos-agent`, `vos-credential-book`,
-/// `vos-device-book` and `vos-credentials`. For the build of an app, on its
-/// host.
+/// `vos-device-book` and `vos-credentials`, each book of the release its ELF
+/// states. For the build of an app, on its host.
 #[cfg(feature = "parts")]
 pub fn parts(
     agent: &[u8],
@@ -71,13 +71,10 @@ pub fn parts(
     credentials: &[u8],
 ) -> Result<Vec<u8>, String> {
     use vos_light::release;
-    /// The books' release: each later build of a book's program takes the next
-    /// number, which a device that holds an earlier one installs.
-    const RELEASE: u32 = 1;
     let shipped = Shipped {
         agent: release::agent(agent)?,
-        credential_book: release::package(credential_book, RELEASE)?.encode(),
-        device_book: release::package(device_book, RELEASE)?.encode(),
+        credential_book: release::package(credential_book)?.encode(),
+        device_book: release::package(device_book)?.encode(),
         auth: release::device(credentials, "auth")?.encode(),
     };
     let shipped = shipped.encode();

@@ -359,7 +359,7 @@ fn an_operator_deletes_an_agent() {
 /// node derives its programs, the chip's and a kernel per attestable
 /// method, and the install prints their hashes, as the derivation here
 /// gives them. An ELF that is no package is refused before anything is
-/// sent, and the agent refuses an install whose roles leave one unmapped.
+/// sent, as is one whose state only merge handlers write, and the agent refuses an install whose roles leave one unmapped.
 #[test]
 fn an_operator_installs_a_package() {
     let dir = tempfile::tempdir().unwrap();
@@ -371,6 +371,8 @@ fn an_operator_installs_a_package() {
 
     let refused = vos_fails(instance_2(&program_elf("vos-agent")));
     assert!(refused.contains("vos_schema"), "{refused}");
+    let merges = vos_fails(instance_2(&chip_elf("notes")));
+    assert!(merges.contains("only merge handlers"), "{merges}");
     let unmapped = vos(instance_2(&ledger));
     assert!(unmapped.starts_with("failed 6"), "unknown: {unmapped}");
     let installed = vos([
@@ -521,13 +523,14 @@ fn malformed_arguments_exit_with_code_2() {
     }
 }
 
-/// `vos chip describe` prints a package's methods and the types they name,
-/// a line each, and fails on a program that describes none.
+/// `vos chip describe` prints a package's name and release, its methods and
+/// the types they name, a line each, and fails on a program that describes none.
 #[test]
 fn a_package_is_described() {
     let elf = vos_testkit::programs::chip_elf("ledger");
     let described = vos(["chip".as_ref(), "describe".as_ref(), elf.as_os_str()]);
     let lines: Vec<&str> = described.lines().collect();
+    assert_eq!(lines.first(), Some(&"chip ledger, release 1"));
     assert!(
         lines.contains(&"transfer(from: u64, to: u64, amount: u64) -> Result<(), LedgerError>"),
         "{described}"

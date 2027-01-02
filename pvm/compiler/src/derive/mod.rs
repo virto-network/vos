@@ -80,6 +80,7 @@ use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use vos_abi::describe::{self, DescribeError, Description};
+use vos_abi::release::{self, Release, ReleaseError};
 use vos_abi::schema::Schema;
 
 use crate::TranspileError;
@@ -246,6 +247,8 @@ pub enum DeriveError {
     Description(#[from] DescribeError),
     #[error("the ELF's `.vos_describe` section describes other methods than its schema's")]
     DescribedMethods,
+    #[error("the ELF's `.vos_release` section: {0}")]
+    Release(#[from] ReleaseError),
     #[error("the attestable methods' table: {0}")]
     Table(String),
     #[error(
@@ -329,6 +332,19 @@ pub fn description(elf: &[u8]) -> Result<Option<Description>, DeriveError> {
         Ok(schema) if description.is_of(&schema) => Ok(Some(description)),
         _ => Err(DeriveError::DescribedMethods),
     }
+}
+
+/// The name and the release a chip's ELF states, read with nothing derived:
+/// `None` for an ELF without the section, as the agent kernel's, which is no
+/// chip. They are its builder's word, in no program derived from the ELF.
+pub fn release(elf: &[u8]) -> Result<Option<Release>, DeriveError> {
+    if elf.len() > MAX_ELF {
+        return Err(DeriveError::TooLarge(elf.len()));
+    }
+    let section = unlinked(elf, release::SECTION, release::MAX_LEN, || {
+        DeriveError::from(ReleaseError::Malformed)
+    })?;
+    Ok(section.as_deref().map(Release::read).transpose()?)
 }
 
 /// Derive a chip's program and its kernels from its ELF.
