@@ -722,6 +722,9 @@ impl<H: Host> Personal<H> {
         if !stop.is_stopped() {
             failures.extend(self.refresh_onions(&mut held, now).err());
         }
+        if failures.is_empty() {
+            self.say_synced(now);
+        }
         Ok(Passed {
             notices: pass.notices(),
             alarms: pass.alarms.clone(),
@@ -897,6 +900,9 @@ impl<H: Host> Personal<H> {
             self.let_go(held)?;
         }
         self.say(held);
+        if !left {
+            self.say_synced(now);
+        }
         Ok(complete)
     }
 

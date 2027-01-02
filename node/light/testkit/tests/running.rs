@@ -810,3 +810,45 @@ fn a_space_forgotten_makes_no_pass() {
     assert_eq!(device.world.trace(TAG), []);
     device.close(space);
 }
+
+/// The status tells the time as of which the home was last read, a claim's
+/// own reading among them, and another version with each: none once opened
+/// again, while nothing read it since, and as it was after a pass that fails.
+#[test]
+fn the_status_tells_when_the_home_was_read() {
+    let device = Device::new();
+    let space = device.open();
+    let synced = |space: &Running| space.status().unwrap().synced;
+    assert_eq!(synced(&space), None);
+    space.pass().unwrap();
+    assert_eq!(synced(&space), None, "nothing to read");
+    device.claim(&space, &device.phone).unwrap();
+    let claimed = synced(&space).expect("read by the claim");
+    device.near.waits(about(15));
+
+    device.near.advance(MINUTE);
+    let version = space.status().unwrap().version;
+    space.pass().unwrap();
+    let status = space.status().unwrap();
+    let passed = status.synced.unwrap();
+    assert!(passed >= claimed + MINUTE.as_millis() as u64);
+    assert_ne!(status.version, version);
+    device
+        .world
+        .kill(TAG, Step::query(msg::Overview::ID), 1, Death::Before);
+    assert!(space.pass().unwrap().stopped.is_some());
+    assert_eq!(synced(&space), Some(passed));
+    device.world.revive(TAG);
+    device.close(space);
+
+    let offline = Start::Fails(BootstrapError::Blocked("no".into()));
+    device.near.start(offline);
+    let space = device.open();
+    device.near.waits(about(1));
+    assert_eq!(synced(&space), None);
+    space.pass().unwrap();
+    assert!(synced(&space).is_some());
+    space.forget(&device.phone).unwrap();
+    assert_eq!(synced(&space), None);
+    device.close(space);
+}

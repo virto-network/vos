@@ -145,6 +145,10 @@ pub struct Status {
     pub devices: Vec<Device>,
     /// The device set's operations open ([`Personal::operations`]).
     pub operations: Vec<Notice>,
+    /// The device's time as of which a pass or a flow last read the set's log
+    /// through at the home: `None` before the first since the space opened,
+    /// and while it holds none.
+    pub synced: Option<u64>,
     /// When this reads otherwise by the clock alone, a probation or the
     /// agent's lease over: nothing says so then, so whoever shows it reads
     /// it again at that time.
@@ -174,6 +178,8 @@ pub(super) struct Said {
     /// When the agent last took a call of each device, as
     /// [`Personal::read_devices`] was last answered.
     seen: BTreeMap<u32, u64>,
+    /// [`Status::synced`].
+    synced: Option<u64>,
     /// The stage a flow reached, and the flow's number.
     stage: Option<(u64, Stage)>,
     network: Network,
@@ -189,6 +195,7 @@ impl Said {
             sync: [0; 32],
             grouped: false,
             seen: BTreeMap::new(),
+            synced: None,
             stage: None,
             network: Network::Off,
             read: Err(Error::NoSpace),
@@ -264,6 +271,7 @@ impl Said {
                 })
                 .collect(),
             operations: facts.operations.clone(),
+            synced: self.synced,
             turns: sight.and_then(|sight| sight.turns(now)),
         })
     }
@@ -349,6 +357,7 @@ impl<H: Host> Personal<H> {
         let _ = self.saying(|said| {
             if !matches!(&facts, Ok(Facts { sight: Some(_), .. })) {
                 said.seen.clear();
+                said.synced = None;
             }
             said.facts = facts;
             said.sync = sync;
@@ -359,6 +368,11 @@ impl<H: Host> Personal<H> {
     /// When the agent last took a call of each device, as it answered.
     pub(super) fn say_seen(&self, seen: BTreeMap<u32, u64>) {
         let _ = self.saying(|said| said.seen = seen);
+    }
+
+    /// The set's log was read through at the home, as of `at`.
+    pub(super) fn say_synced(&self, at: u64) {
+        let _ = self.saying(|said| said.synced = Some(at));
     }
 
     /// A flow the user starts, `f`, over `prompts`: each stage it says said
