@@ -44,8 +44,9 @@ What can be set:
 use std::time::Duration;
 use vos_model::{Candle, Model};
 
-// A prompt and its answer take at most 2048 tokens, and not 4096.
-let candle = Candle::new("tinyllama.gguf", "tokenizer.json").context(2048);
+// A prompt and its answer take at most 1024 tokens together, and not 4096, or
+// what the model was made for.
+let candle = Candle::new("tinyllama.gguf", "tokenizer.json").context(1024);
 let model = Model::with(candle)
     // Let the memory go after five minutes with nothing asked.
     .idle(Duration::from_secs(300))
@@ -172,10 +173,13 @@ With TinyLlama 1.1B chat, Q4_K_M, a file of 638 MiB:
 
 | On 4 threads of an Intel i5-1340P, a laptop's processor | |
 |---|---|
-| Reading a prompt | 212 tokens a second |
+| Reading a prompt of 128 tokens | 212 tokens a second |
 | Writing | 49 tokens a second |
-| From a request to the first token, the model not loaded | 0.8 to 1.5 s |
-| Memory, at most | 0.93 GiB |
+| A prompt of 2000 tokens, and 40 written | 20 s |
+| From a request to the first token, the model not loaded | 0.8 to 1.8 s |
+| Memory, at most, with a short prompt | 0.92 GiB |
+| Memory, at most, with 2000 tokens | 1.01 GiB |
+| What an aarch64 Android program grows by, stripped | 5 MB |
 
 - **No build needs flags:** candle picks its kernels for the processor as it
   runs. An x86-64 app that only runs where AVX2 and FMA are gains some speed
@@ -183,7 +187,7 @@ With TinyLlama 1.1B chat, Q4_K_M, a file of 638 MiB:
 - **The model loads at the first request**, and stays until the device closes,
   or for the time `idle` sets.
 - **A request's own memory** is 45 KiB for each token of its prompt and of
-  `tokens`, in this model: the whole of 4096 is 180 MiB.
+  `tokens`, in this model: 90 MiB for all of its context, 2048.
 - **A device or chip that is done with it waits for nothing:** a generation
   ends within one step of the model when its time is over or the device closes.
   Loading, and compiling a large schema, end first: up to a few seconds.

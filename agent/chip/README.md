@@ -261,6 +261,8 @@ pub async fn draft(ctx: &mut Workflow<Self>, prompt: String) -> Result<String, D
 }
 ```
 
+- **This one is an example.** The model that comes with VOS takes more than a
+  prompt: [its guide](../../node/model/README.md#in-a-chip) has its trait.
 - **The trait is the whole interface.** In a crate both sides depend on, the
   extension decodes `model::Complete` and encodes the reply with it, by the id
   `model::Complete::ID`.
