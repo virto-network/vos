@@ -4,6 +4,8 @@
 use std::collections::VecDeque;
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+#[cfg(feature = "candle")]
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -12,6 +14,8 @@ use std::time::{Duration, Instant};
 use vos_extension::{Ask, Extension, Failure, Responder};
 
 use crate::backend::{Backend, Loaded, Stop, Task, Unmet};
+#[cfg(feature = "candle")]
+use crate::candle::Candle;
 use crate::{About, Complete, Completion, ModelError, Sampling, schema};
 
 /// How many requests wait beside the one answered, unless
@@ -74,6 +78,15 @@ impl Request {
 }
 
 impl Model {
+    /// The model in the GGUF file `weights`, whose words are those of
+    /// `tokenizer`, its `tokenizer.json`, run by [`Candle`]. Neither is read
+    /// before the first request. Neither may change while the model is
+    /// loaded: see [`Candle`].
+    #[cfg(feature = "candle")]
+    pub fn new(weights: impl Into<PathBuf>, tokenizer: impl Into<PathBuf>) -> Self {
+        Self::with(Candle::new(weights, tokenizer))
+    }
+
     /// The model that `backend` runs.
     pub fn with(backend: impl Backend) -> Self {
         let state = State {

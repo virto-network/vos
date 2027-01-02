@@ -75,3 +75,10 @@ impl Stop {
         self.dropped.load(Ordering::Relaxed) || self.until.is_some_and(|end| Instant::now() >= end)
     }
 }
+
+#[cfg(feature = "candle")]
+impl From<candle_core::Error> for Unmet {
+    fn from(error: candle_core::Error) -> Self {
+        Unmet::Broken(error.to_string())
+    }
+}

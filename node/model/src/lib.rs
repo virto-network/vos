@@ -1,14 +1,18 @@
 //! Text from a language model on the device, for the chips that ask for it: an
-//! extension, whose model a [`Backend`] runs.
+//! extension, whose model a [`Backend`] runs: [`Candle`].
 #![deny(unsafe_code)]
 
 mod backend;
+#[cfg(feature = "candle")]
+mod candle;
 mod model;
 mod schema;
 
 use vos_extension::{Decode, Encode, scale};
 
 pub use backend::{Backend, Loaded, Stop, Task, Unmet};
+#[cfg(feature = "candle")]
+pub use candle::{Candle, big_cores};
 pub use model::{Model, WAITING};
 pub use schema::{COUNT, DEPTH, SCHEMA};
 /// What a [`Model`] is, and what its tests make to ask it.
