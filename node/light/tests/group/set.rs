@@ -287,6 +287,117 @@ fn unlifted_by(vetoes: &[usize]) {
     }
 }
 
+/// A removal contests a regroup, and its signer's own removal matures
+/// first, which cancels it: the regroup is pending again at the agent and
+/// matures at its own time, and every device takes that maturity.
+#[test]
+fn a_regroup_matures_once_the_signer_of_its_rival_is_removed() {
+    let (mut home, mut phones) = seasoned(3);
+    let call = |home: &mut Home, phone: &Phone, name: &str, arguments: Vec<u8>| {
+        operate(home, &phone.admin, &phone.sync, name, arguments, None)
+    };
+    let removal = call(&mut home, &phones[1], "remove", 2u32.encode());
+    let rival = call(&mut home, &phones[2], "remove", 0u32.encode());
+    home.pass(policy().operation_delay_ms / 2);
+    let regroup = call(&mut home, &phones[0], "regroup", vec![1u32, 2].encode());
+    assert_eq!(state(&home, &phones[0], rival), OpState::Contested);
+    assert_eq!(state(&home, &phones[0], regroup), OpState::Contested);
+    signed(&settle(&mut home, &mut all(&mut phones)));
+    home.pass(policy().operation_delay_ms / 2);
+    for _ in 0..2 {
+        phones[0].alive(&mut home);
+    }
+    assert!(matches!(
+        state(&home, &phones[0], removal),
+        OpState::Matured { .. }
+    ));
+    assert!(matches!(
+        state(&home, &phones[0], rival),
+        OpState::Cancelled {
+            why: Cancel::Signer,
+            ..
+        }
+    ));
+    assert_eq!(state(&home, &phones[0], regroup), OpState::Pending);
+    signed(&settle(&mut home, &mut all(&mut phones[..2])));
+    home.pass(policy().operation_delay_ms / 2);
+    phones[0].alive(&mut home);
+    assert!(matches!(
+        state(&home, &phones[0], regroup),
+        OpState::Matured { .. }
+    ));
+    let (regrouper, other) = phones.split_at_mut(1);
+    signed(&[regrouper[0].read(&mut home)]);
+    assert_eq!(regrouper[0].group().regrouper(), Some(0));
+    let events = relayed(&home, &regrouper[0], &mut other[0]);
+    signed(std::slice::from_ref(&events));
+    assert!(events.contains(&Event::Removed), "{events:?}");
+}
+
+/// Operators assert that a removal contesting a regroup was cancelled for
+/// its signer's removal, whose maturity the log holds not at all, before
+/// its delay, or with no evidence: the regroup stays contested, and its
+/// maturity is `Unsigned` on every device.
+#[test]
+fn a_cancellation_for_a_removal_no_device_verified_lifts_no_contest() {
+    for evidenced in [None, Some(true), Some(false)] {
+        let (mut home, mut phones) = seasoned(3);
+        let call = |home: &mut Home, phone: &Phone, name: &str, arguments: Vec<u8>| {
+            operate(home, &phone.admin, &phone.sync, name, arguments, None)
+        };
+        let rival = call(&mut home, &phones[2], "remove", 0u32.encode());
+        let regroup = call(&mut home, &phones[0], "regroup", vec![1u32, 2].encode());
+        assert_eq!(state(&home, &phones[0], regroup), OpState::Contested);
+        home.pass(policy().operation_delay_ms / 2);
+        let removal = evidenced.map(|evidenced| {
+            let arguments = 2u32.encode();
+            if evidenced {
+                call(&mut home, &phones[1], "remove", arguments)
+            } else {
+                unevidenced(&mut home, &phones[1].admin, "remove", arguments).0
+            }
+        });
+        home.pass(policy().operation_delay_ms / 2);
+        for phone in &mut phones {
+            let (cursor, before) = phone.group().view();
+            let mut entries = home.log(phone.sync_key(), cursor).unwrap();
+            let now = home.now();
+            let matured = OpState::Matured { at: now };
+            let mut bodies = Vec::new();
+            if let Some(op) = removal {
+                bodies.push(Body::Settled { op, state: matured });
+                bodies.push(Body::Matured { device: 2 });
+            }
+            bodies.push(Body::Settled {
+                op: rival,
+                state: OpState::Cancelled {
+                    at: now,
+                    why: Cancel::Signer,
+                },
+            });
+            for body in bodies {
+                append(&mut entries, before, now, body);
+            }
+            let settled = Body::Settled {
+                op: regroup,
+                state: matured,
+            };
+            let index = append(&mut entries, before, now, settled);
+            append(&mut entries, before, now, Body::Matured { device: 1 });
+            let events = phone.group().follow(entries).unwrap();
+            assert!(
+                events.contains(&Event::Alarm(Alarm::Unsigned { index })),
+                "{evidenced:?}: {events:?}"
+            );
+            assert!(
+                !events.contains(&Event::Removed),
+                "{evidenced:?}: {events:?}"
+            );
+            assert_eq!(phone.group().regrouper(), None, "{evidenced:?}");
+        }
+    }
+}
+
 /// The unread log of `phones[at]` with `calls` of the phones' admin keys
 /// appended, each with the evidence its key signed, before or after
 /// (`late`) the maturity of the removal of device 2 at `removal`, which the

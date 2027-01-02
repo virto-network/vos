@@ -148,9 +148,10 @@ What they keep, and whose word they take:
 - **A maturity is honoured only behind verified evidence:** the
   operation's own, and one of
   - its delay passed, with no verified veto of a device with a voice, no
-    rival removal and, for a restore, no `alive` since; a rival its signer
-    withdrew, by its own verified veto with no other device's standing, is
-    none;
+    rival removal and, for a restore, no `alive` since; a cancelled rival is
+    none once this device verified that its signer's removal matured, or
+    that its signer withdrew it, by its own veto with no other device's
+    standing;
   - the kit's verified second signature, for a regroup;
   - the kit's verified resolution naming it;
   - for a leave, nothing more: its evidence logged before the maturity,

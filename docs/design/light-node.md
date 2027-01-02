@@ -816,7 +816,8 @@ checks the same in `node/light/src/group/{set,state,follow}.rs`):
    pending against one freezes its probation**, so an add cannot ripen into
    a second vote inside a removal's window (A14).
 9. **A device whose removal matured has no voice:** its vetoes, `alive`,
-   confirmations and nacks are ignored, its open operations cancelled.
+   confirmations and nacks are ignored, its open operations cancelled, and
+   a removal one of them was contesting is contested by it no more.
 10. **Leave** [E34]: a device removes itself under its own admin key; it
     matures as soon as its evidence is posted, unvetoable (`Leaving`), and
     the others commit it as any removal. The last live device may not leave

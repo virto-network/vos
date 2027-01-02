@@ -593,13 +593,10 @@ impl DeviceGroup {
                 .is_some_and(|signer| self.state.seasoned(signer, cosign.at))
     }
 
-    /// The open removal contesting the one at `index`.
+    /// The removal contesting the one at `index`, until its contest is
+    /// lifted ([`Self::cancelled`]).
     fn rival(&self, index: u64) -> Option<u64> {
-        let state = &self.state;
-        state
-            .call_at(index)?
-            .rival
-            .filter(|rival| !state.set.closed.contains(rival))
+        self.state.call_at(index)?.rival
     }
 
     /// A supported maturity's effect on what this device knows.
@@ -726,12 +723,18 @@ impl DeviceGroup {
             })
     }
 
-    /// The log closed the operation at `op` without its maturity. One its
-    /// signer withdrew, by its own verified veto and no veto of another
-    /// device with a voice, contests its rival no more.
+    /// The log closed the operation at `op` without its maturity. It
+    /// contests its rival no more on what this device verified, never on
+    /// the log's word alone: its signer's removal matured, or its signer
+    /// withdrew it, by its own verified veto and no veto of another device
+    /// with a voice.
     pub(super) fn cancelled(&mut self, op: u64) {
         let signer = self.state.call_at(op).and_then(Call::device);
-        let withdrawn = signer.is_some_and(|signer| {
+        let lifted = signer.is_some_and(|signer| {
+            let left = self.state.known(signer);
+            if left.is_some_and(|known| known.matured.is_some() || known.out) {
+                return true;
+            }
             let vetoes = || {
                 let calls = self.state.set.operations.iter();
                 calls.filter(|call| call.act == Act::Veto(op))
@@ -749,7 +752,7 @@ impl DeviceGroup {
             });
             own && !others
         });
-        if withdrawn {
+        if lifted {
             for call in &mut self.state.set.operations {
                 call.rival = call.rival.filter(|rival| *rival != op);
             }
