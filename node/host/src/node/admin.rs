@@ -13,6 +13,7 @@ use vraft::Role;
 
 use super::{Answered, CallError, Inner, Pending, ReplaceError};
 use crate::blobs::Keep;
+use crate::device;
 use crate::group::Local;
 use crate::storage::Change;
 use crate::store::BlobRef;
@@ -378,11 +379,11 @@ fn device_program(
     kernel: &[u8],
     reference: &[u8],
     headroom: u8,
-) -> Result<vos_pvm_device::Verifier, CallError> {
-    vos_pvm_device::Program::from_kernel(
-        vos_pvm_device::FORMAT.number,
+) -> Result<device::Verifier, CallError> {
+    device::Program::from_kernel(
+        device::FORMAT.number,
         kernel,
-        vos_pvm_device::ReferenceProgram(reference),
+        device::ReferenceProgram(reference),
         headroom,
     )
     .map(|program| program.verifier())

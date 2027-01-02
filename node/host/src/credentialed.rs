@@ -35,6 +35,10 @@
 //! one the release or the agent's log retired on every replica: a node's
 //! configuration narrows what its ingress admits, never what the space
 //! runs.
+//!
+//! A build without the feature `proofs` verifies no device format and so
+//! admits none: every proven call is refused (`Format`, or `NoSpace` before
+//! it).
 
 use std::collections::HashMap;
 use std::sync::atomic::AtomicUsize;
@@ -48,7 +52,6 @@ use vos_agent_abi::keys;
 use vos_agent_abi::records::{DeviceRelease, Installed, unstored};
 use vos_agent_abi::schema::CredentialGuard;
 use vos_agent_abi::{Decode, SpaceId};
-use vos_pvm_device::{self as device, ReferenceProgram, Verifier};
 use vos_wire::batch::CredentialedInput;
 use vos_wire::credentials::{self, AuthClaim, Bound, OwnerClaim, Ring};
 use vos_wire::defaults;
@@ -56,6 +59,7 @@ use vos_wire::ingress::{CredentialRefusal, Credentialed, Rejection, Response};
 use vos_wire::ingress::{DeviceWindow, FormatWindow, KernelWindow, ProgramWindow};
 
 use crate::calls::Forwardable;
+use crate::device::{self, ReferenceProgram, Verifier};
 use crate::fault::{Fault, read};
 use crate::lock;
 use crate::node::Inner;
@@ -66,8 +70,15 @@ use crate::store::Snapshot;
 /// previous (`light-node.md` §4.4), the release's, which apply holds every
 /// replica to ([`defaults::DEVICE_FORMATS`]). A release that brings a new
 /// format sets the previous one's to 60 days on; the operator may set any
-/// earlier date in an agent's log (`Node::retire_format`).
+/// earlier date in an agent's log (`Node::retire_format`). None in a build
+/// without the feature `proofs`, which verifies none.
+#[cfg(feature = "proofs")]
 pub const DEVICE_FORMATS: &[(u32, Option<u64>)] = defaults::DEVICE_FORMATS;
+/// The device formats a node admits by default: none, as this build,
+/// without the feature `proofs`, verifies none.
+#[cfg(not(feature = "proofs"))]
+pub const DEVICE_FORMATS: &[(u32, Option<u64>)] = &[];
+#[cfg(feature = "proofs")]
 const _: () = assert!(DEVICE_FORMATS[0].0 == device::FORMAT.number);
 
 /// A device program's place, by its release and format: computed once however many
@@ -93,7 +104,8 @@ impl Default for DevicePrograms {
 
 impl DevicePrograms {
     /// None held yet, admitting `formats`, newest first: `None` unless they
-    /// are one or two, distinct, each one this binary verifies.
+    /// are one or two, distinct, each one this binary verifies; or none, in
+    /// a build that verifies none.
     pub(crate) fn admitting(formats: &[(u32, Option<u64>)]) -> Option<Self> {
         let known = formats
             .iter()
@@ -102,7 +114,11 @@ impl DevicePrograms {
             .iter()
             .enumerate()
             .all(|(at, (format, _))| formats[..at].iter().all(|(other, _)| other != format));
-        (known && distinct && (1..=2).contains(&formats.len())).then(|| Self {
+        let counted = match cfg!(feature = "proofs") {
+            true => (1..=2).contains(&formats.len()),
+            false => formats.is_empty(),
+        };
+        (known && distinct && counted).then(|| Self {
             programs: Mutex::default(),
             formats: formats.to_vec(),
         })
@@ -652,6 +668,7 @@ mod tests {
 
     /// The device formats a node admits are one or two, distinct, each one
     /// this binary verifies; the release's are.
+    #[cfg(feature = "proofs")]
     #[test]
     fn the_admitted_formats_are_checked() {
         assert!(DevicePrograms::admitting(DEVICE_FORMATS).is_some());

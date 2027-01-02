@@ -12,12 +12,10 @@ use std::path::{Path, PathBuf};
 /// after the host relied on them. A store another opening is creating, or
 /// has, is left as it is and refused as locked ([`fjall::Error::Locked`]).
 ///
-/// fjall chooses between creating a store and recovering one before it
-/// takes the store's lock, so an opening beside another's creation can
-/// fail on what that one made meanwhile: a marker not yet written, or a
-/// journal that is there already. Such an opening mends and opens once
-/// more, to find the store as the other left it: locked while that one has
-/// it.
+/// An opening looks at the store before fjall takes its lock. One whose
+/// look came before another's creation, which was then cut short, fails on
+/// what that creation left: a journal that is there already, or a marker
+/// with nothing in it. Such an opening mends and opens once more.
 ///
 /// (This rests on fjall 3.1's files: it syncs its tables and a journal
 /// before rotating it, so only journals can hold unsynced rows; and it

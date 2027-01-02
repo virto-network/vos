@@ -1027,6 +1027,41 @@ check-device-verifier:
     if not ($linked | is-empty) { error make { msg: $"the device verifier links ($linked | str join ', ')" } }; \
     print "the device verifier links neither the prover, nor the runtime, nor rayon"
 
+# What an app links by default, `vos-embed` without its feature
+# `device-kernels`, and so the node without its feature `proofs`, which no
+# other build of the workspace has: it builds and lints clean, no crate of
+# the proofs is in its tree (those under `proof/`, Stwo's by name or by
+# source, the venue's and the prover worker's: each kind is in the tree with
+# the feature on, or this fails), and its tests pass, told which build they
+# are to find.
+check-embed: build-test-chips build-programs
+    cargo clippy -p vos-embed --all-targets --quiet -- -D warnings
+    let proofs = {|features| let resolved = (cargo tree -p vos-embed ...$features -e normal,build,dev --target all \
+        --prefix none | complete); \
+        if $resolved.exit_code != 0 { print -e $resolved.stderr; error make { msg: "cargo tree failed" } }; \
+        $resolved.stdout | lines | each {|line| let name = ($line | split row ' ' | first); \
+        if ($line | str contains $"($env.PWD)/proof/") { { kind: proof, name: $name } } \
+        else if ($name | str starts-with stwo) or ($line | str contains olanod/stwo) { { kind: stwo, name: $name } } \
+        else if $name in [vos-venue vos-node-prover] { { kind: $name, name: $name } } } | compact | uniq }; \
+    let linked = (do $proofs []); \
+    if ($linked | is-not-empty) { error make { msg: $"vos-embed links ($linked.name | str join ', ') by default" } }; \
+    let kinds = (do $proofs [--features device-kernels] | get kind | uniq); \
+    let unseen = ([proof stwo vos-venue vos-node-prover] | where $it not-in $kinds); \
+    if ($unseen | is-not-empty) { error make { msg: $"vos-embed with its proofs links none of ($unseen | str join ', '), which this check looks for" } }; \
+    print "vos-embed links no crate of the proofs by default"
+    with-env { VOS_EMBED_DEFAULT: "1" } { cargo test -p vos-embed }
+
+# `vos-embed` as an app links it by default, on a stable Rust: 1.90, the
+# oldest its dependencies take (fjall's `rust-version`), or another
+# `toolchain`, which rustup installs when absent. `RUSTC_BOOTSTRAP=-1`, which
+# has the workspace's nightly refuse unstable features, does not stand in for
+# it: `proc-macro2`'s build script then still finds a nightly, and turns them
+# on.
+check-embed-stable toolchain="1.90.0":
+    if not (rustup toolchain list | lines | any {|line| $line | str starts-with "{{toolchain}}-" }) { \
+        rustup toolchain install {{toolchain}} --profile minimal --no-self-update }
+    with-env { CARGO_TARGET_DIR: "target/stable" } { cargo +{{toolchain}} check --locked -p vos-embed }
+
 # The layers: a package under `pvm/` has no path dependency outside
 # `pvm/`, so the PVM, its compiler and what a program's derivation
 # reads build and test alone; a package under `proof/` none outside `pvm/`
@@ -1117,7 +1152,7 @@ check base="origin/master": fmt-check
 # the doc tests; a chip crate's own tests; then the suites outside the
 # workspace's default build (the gateway's onion and SSH ports, the light
 # node's Tor client), the reads at a cut and the slow fault runs.
-gate: fmt-check check-scripts clippy doc-check deny check-locks check-layers check-device-verifier check-programs check-no-std check-no-leaks check-no-faults check-kit fuzz-replay fuzz-reach test-bench build-test-chips build-programs
+gate: fmt-check check-scripts clippy doc-check deny check-locks check-layers check-device-verifier check-embed check-embed-stable check-programs check-no-std check-no-leaks check-no-faults check-kit fuzz-replay fuzz-reach test-bench build-test-chips build-programs
     cargo nextest run --profile gate --workspace --exclude vos-light-testkit --exclude vos-pvm-prover --exclude vos-pvm-bench --exclude vos-kernel-tests --features vos-anchor/vectors,vos-statement/fixtures
     cargo test -p vos-node --test crash --test raft_crash --test blob_crash --test snapshot_crash --test tree_crash --test cut_crash
     cargo test -p vos-light --test crash

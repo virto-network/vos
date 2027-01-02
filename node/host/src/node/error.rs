@@ -68,7 +68,8 @@ pub enum Error {
     Gas,
     /// The device formats configured are none, not ones this binary
     /// verifies, more than two, or name one twice
-    /// (`Config::device_formats`).
+    /// (`Config::device_formats`); or, in a build without the feature
+    /// `proofs`, which verifies none, are any.
     Formats,
     /// The data directory, the space, the network or the ingress's
     /// listener failed.

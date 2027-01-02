@@ -145,6 +145,7 @@ impl Node {
             looks: event_listener::Event::new(),
             node_id,
             node_key: SigningKey::from_bytes(&secret),
+            #[cfg(feature = "proofs")]
             venue: config.venue,
             number,
             numbers: config
@@ -170,6 +171,7 @@ impl Node {
             floor_waits: std::sync::atomic::AtomicUsize::new(0),
             anchor_rows: crate::asking::Waits::default(),
             anchor_alerts: Mutex::default(),
+            #[cfg(feature = "proofs")]
             anchor_handed: Mutex::default(),
             turn: AtomicU64::new(0),
             counters: Counters::default(),
@@ -180,6 +182,7 @@ impl Node {
             liveness: crate::liveness::Liveness::new(incarnation),
             campaigns: crate::group::Campaigns::new(settings.campaigns),
             unrecorded: crate::prover::Unrecorded::default(),
+            #[cfg(feature = "proofs")]
             backlog: Mutex::new(None),
         });
         let waking = Arc::downgrade(&inner);
@@ -197,6 +200,7 @@ impl Node {
         inner.spawn(super::directory::resend_records(Arc::clone(&inner), start));
         inner.spawn(crate::steps::watch(Arc::clone(&inner), start));
         let collector = Some(start_collector(&inner));
+        #[cfg(feature = "proofs")]
         let prover = config
             .prover
             .and_then(|prover| crate::prover::start(&inner, prover, config.prover_options));
@@ -212,6 +216,7 @@ impl Node {
             runtime: Some(thread),
             liveness,
             collector,
+            #[cfg(feature = "proofs")]
             prover,
         })
     }
@@ -241,6 +246,7 @@ impl Node {
         // (`closing`): the worker writes its table and the blob store.
         // Marked stopping first, so a proof the operator ends by killing
         // the node meanwhile is not counted against it.
+        #[cfg(feature = "proofs")]
         if let Some((stop, thread)) = self.prover.take() {
             if let Err(error) = crate::prover::set_stopping(&self.inner.store, true) {
                 tracing::warn!("the prover's stop was not marked: {error}");

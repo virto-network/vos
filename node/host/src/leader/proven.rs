@@ -27,10 +27,7 @@ impl Leader {
     pub(super) fn proofs(&self, snapshot: &Snapshot) -> Result<Vec<Pending>, Fault> {
         let mut due = Vec::new();
         for (id, (window, proof, attested)) in self.inner.unrecorded.of(self.id) {
-            if snapshot
-                .get(self.id, &keys::proven(window, &id.0))?
-                .is_some()
-            {
+            if snapshot.get(self.id, &keys::proven(window, &id))?.is_some() {
                 self.inner.unrecorded.recorded(self.id, &id);
                 continue;
             }
@@ -43,7 +40,7 @@ impl Leader {
             if due.len() < PROVEN {
                 due.push(Pending::Duty(Input::Proof {
                     window,
-                    id: id.0,
+                    id,
                     proof,
                     attested,
                 }));

@@ -114,6 +114,10 @@ pub(crate) enum Local {
     Wake,
     /// Hand this replica's leadership to the member `to`, which campaigns
     /// once it has caught up ([`vraft::core::Core::transfer_leadership`]).
+    #[cfg_attr(
+        not(feature = "proofs"),
+        expect(dead_code, reason = "a leader hands over to anchor alone")
+    )]
     Transfer(NodeNumber),
     /// The snapshot stream to `to`, named by `term` and `index`, ended:
     /// `done` once its follower staged every chunk.

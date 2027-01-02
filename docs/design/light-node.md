@@ -284,7 +284,7 @@ storage's fsync, fifteen times the Fairphone's, misses the budget. On
 both, ten processes killed with SIGKILL 50–800 ms into a run of calls
 left the store one prefix of whole operations. Android's standard library
 has no file locks, so fjall takes its directory's lock with `flock`
-(the workspace's fjall patch).
+(the workspace's fjall fork).
 
 Proving is the one heavy phase: about 0.65 s on the four big cores a
 sign-in [measured, `proving.md` §8]; twenty sign-ins a day are about 13 s

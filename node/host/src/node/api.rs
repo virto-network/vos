@@ -199,6 +199,7 @@ impl Node {
 
     /// The prover worker's backlog as its last step left it: none while no
     /// worker runs, or before its first step.
+    #[cfg(feature = "proofs")]
     pub fn prover_backlog(&self) -> Option<vos_node_prover::Backlog> {
         *crate::lock(&self.inner.backlog)
     }

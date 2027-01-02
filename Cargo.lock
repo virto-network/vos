@@ -2323,7 +2323,7 @@ checksum = "0ce7134b9999ecaf8bcd65542e436736ef32ddca1b3e06094cb6ec5755203b80"
 [[package]]
 name = "fjall"
 version = "3.1.13"
-source = "git+https://github.com/olanod/fjall?rev=cffa5f7620be864277f7d5706a9f60e58beed219#cffa5f7620be864277f7d5706a9f60e58beed219"
+source = "git+https://github.com/olanod/fjall?rev=ec415c2b77769971eccc6e9ec55a9dba806b8e26#ec415c2b77769971eccc6e9ec55a9dba806b8e26"
 dependencies = [
  "byteorder-lite",
  "byteview",

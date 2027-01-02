@@ -117,6 +117,7 @@ pub(crate) struct Inner {
     /// anchors of the space's representative, led here, are signed with.
     pub(crate) node_key: ed25519_dalek::SigningKey,
     /// Where the representative's leader here anchors its roots.
+    #[cfg(feature = "proofs")]
     pub(crate) venue: Option<Arc<dyn vos_venue::VenueClient>>,
     /// This node's number in its space.
     pub(crate) number: NodeNumber,
@@ -182,10 +183,12 @@ pub(crate) struct Inner {
     /// The window of the space's clock in which a representative's leader
     /// here last handed its leadership on, unlisted: once a window, across
     /// leaderships.
+    #[cfg(feature = "proofs")]
     pub(crate) anchor_handed: Mutex<Option<u64>>,
     /// The statements proved here that their agents have still to record.
     pub(crate) unrecorded: crate::prover::Unrecorded,
     /// The prover worker's latest backlog.
+    #[cfg(feature = "proofs")]
     pub(crate) backlog: Mutex<Option<vos_node_prover::Backlog>>,
 }
 
@@ -228,14 +231,14 @@ impl Inner {
     /// without a venue, the founding keys its genesis names, those a venue
     /// registers with it.
     pub(crate) fn registered_anchor_keys(&self) -> Vec<[u8; 32]> {
-        let (space, _) = self.space_and_clock();
-        match &self.venue {
-            Some(venue) => venue.anchor_keys(&space),
-            None => self
-                .genesis()
-                .map(|genesis| genesis.nodes.iter().map(|(_, key)| *key).collect())
-                .unwrap_or_default(),
+        #[cfg(feature = "proofs")]
+        if let Some(venue) = &self.venue {
+            let (space, _) = self.space_and_clock();
+            return venue.anchor_keys(&space);
         }
+        self.genesis()
+            .map(|genesis| genesis.nodes.iter().map(|(_, key)| *key).collect())
+            .unwrap_or_default()
     }
 
     /// Whether this node may replicate the space's representative: the
@@ -609,6 +612,7 @@ pub struct Node {
     /// The blob collector's thread, and what stops it.
     collector: Option<(mpsc::Sender<()>, JoinHandle<()>)>,
     /// The prover worker's thread, and what stops it.
+    #[cfg(feature = "proofs")]
     prover: Option<(mpsc::Sender<()>, JoinHandle<()>)>,
 }
 
