@@ -16,7 +16,10 @@ let space = Running::open(directory, &parts, &Settings::default())?;
 let claimed = space.claim(&prompts, request)?;
 ```
 
-[`examples/open.rs`](examples/open.rs) is a whole program.
+[`examples/open.rs`](examples/open.rs) is a whole program. An app that holds
+agents of its own with `vos-embed` opens the space through that crate, its
+feature `personal`, with values in place of the prompts
+([its guide](../embed/README.md#the-persons-space)).
 
 - **The directory** holds the device's keys and Tor's state: private to the app,
   and out of the system's backup.

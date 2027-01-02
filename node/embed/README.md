@@ -2,7 +2,8 @@
 
 `vos-embed` lets an app keep VOS agents on the device it runs on. It needs
 no server, no network and no account: the app links the crate, opens a
-directory, and calls its chips.
+directory, and calls its chips. An app may also make the device one of a
+person's [space](#the-persons-space), which a server keeps together.
 
 Its licence is AGPL-3.0-or-later, as the whole workspace's, and that is the
 licence an app takes on by linking it.
@@ -532,6 +533,194 @@ fn hand_over(agent: Agent, to: &Device) -> Result<Agent, Box<dyn std::error::Err
   imports it holds every role: keep it, and take one, as you would the
   directory.
 
+## The person's space
+
+A person's **space** is the set of their devices, kept together by an agent at
+a **home**: a server that someone runs, which serves the space and cannot read
+it. A device claims a space at a home, and from then on reads the home by
+itself, over Tor. Twenty-four **recovery words**, written down at the claim, are
+for bringing the space back once every device is lost.
+
+This crate has no restore, where the words would be used, and no second device
+in a space. The space does not carry the app's own agents, which work as they do
+without it. Until a space is claimed no Tor runs and no socket is open.
+
+It is the module `vos_embed::personal`, behind a feature:
+
+```toml
+[dependencies]
+vos-embed = { git = "https://github.com/virto-network/vos", rev = "<commit>", features = ["personal"] }
+```
+
+An app ships [two more things](#the-file-of-programs-and-the-homes-code), a
+file of programs and a home's code, and implements one trait, [`Keys`](#keys).
+This is the rest of it:
+
+```rust
+# #[cfg(feature = "personal")]
+# mod app {
+use vos_embed::personal::{Claim, Home, Keys, Kit, Loss, Personal, Phase};
+use vos_embed::{Device, Error};
+
+/// At the app's start, once: the space is open until the device closes.
+/// `agree` shows what a forgetting loses, and gives whether the person wants it.
+async fn start(
+    device: &Device,
+    parts: &[u8],
+    keys: impl Keys,
+    home: &str,
+    show: impl AsyncFn(&Kit) -> bool,
+    agree: impl AsyncFn(&Loss) -> bool,
+) -> Result<Personal, Error> {
+    let space = device.personal(parts, keys).await?;
+    let status = space.status();
+    match (status.phase, status.home) {
+        // In an app, once the person asks for a space.
+        (Phase::Local, _) => claim(&space, &home.parse()?, show).await?,
+        // Cut short: it ends at its own home, with no new words.
+        (Phase::Claiming, Some(home)) => claim(&space, &home, show).await?,
+        // The device lost its space: the next claim is for another.
+        (Phase::Removed | Phase::Stuck, _) => {
+            let forgetting = space.forget()?;
+            if agree(forgetting.loss()).await {
+                forgetting.confirm().await?;
+            }
+        }
+        // `Held` needs nothing.
+        (phase, _) => println!("{phase:?}"),
+    }
+    Ok(space)
+}
+
+/// `show` shows `kit.words()` with `kit.home()`, and that the words written
+/// before are void if `kit.voids_earlier()`. It gives whether the person wrote
+/// them down.
+async fn claim(
+    space: &Personal,
+    home: &Home,
+    show: impl AsyncFn(&Kit) -> bool,
+) -> Result<(), Error> {
+    if let Claim::Write(kit) = space.claim(home, "Ana's phone").await? {
+        if show(&kit).await {
+            kit.written().await?;
+        }
+    }
+    Ok(())
+}
+
+/// What draws the screen.
+async fn draw(space: &Personal) -> Result<(), Error> {
+    let mut status = space.status();
+    loop {
+        println!("{:?}, last read {:?}", status.phase, status.synced);
+        status = space.changed(status.version).await?;
+    }
+}
+# }
+```
+
+A status also changes by the clock alone, at `status.turns`: a screen sets a
+timer for it, and reads the status again then.
+
+[`examples/space`](examples/space/main.rs) is a whole program, with its keys in
+files for trying a space out. From a checkout of this repository at the `rev` the
+app depends on, in two terminals:
+
+```text
+just test-home
+just personal-parts /tmp/space.parts
+cargo run --release -p vos-embed --features personal --example space -- \
+    agent/system-chips/target/riscv64em-vos/release/vos-agent.elf \
+    /tmp/space.parts <the code test-home printed> /tmp/space
+```
+
+`just test-home` runs a home on this machine and publishes it on the public Tor
+network, as its description in the `justfile` says. The example reaches it there.
+
+### A claim
+
+It takes minutes: the home is reached over Tor, and a proof is made.
+`status().under_way` and `status().network` say where it is. Tor starts with the
+first claim. It stops a few minutes after the last thing that needed it.
+
+| what comes | the words | what the app does |
+|---|---|---|
+| `Claim::Write(kit)` | to be written down | show them, and `kit.home()` with them. Then `kit.written()`, or drop the kit, which claims nothing |
+| `Claim::Held`, or `kit.written()` ends well | good | nothing: the space is held |
+| `Why::Unfinished`, or `Error::Closed` | good if `status().phase` is `Claiming` or `Held` | `claim` again at `status().home` |
+| `Why::Versions` | good | update the app; if there is no update, the home waits for its own. Then `claim` again |
+| `Why::ClaimRefused` | good while the claim stands | `claim` again later, or forget it |
+| `Why::KitVoid` | void | say so, and `claim` again for others |
+| `Why::Stopped` | void if the forgetting ended well | once that ended, read the status |
+| `Why::Declined`, `Why::Keys` | void, if the phase is `Local` | `claim` again when the person wants to |
+| any other | void, if it showed any and the phase is `Local` | see `Why` |
+
+Each is an `Error::Personal(why)`, but for `Error::Closed`. The documentation of
+`Why` says for each what the app does; what went wrong in detail goes to
+`tracing`.
+
+The words are of no use without the home's code, some 360 characters: let the
+person save or print it, or name the home if its code comes with the app.
+
+Once held, the space reads its home as it opens, about every quarter of an hour
+while the device is open, and soon again after a failure. `space.sync()` does it
+at once.
+
+### `Keys`
+
+The device's keystore keeps two secrets for the space: **the source**, which keys
+HMAC-SHA-256 and from which the device's identity at each home is derived, and
+**the admin key**, Ed25519, which signs changes to the set of devices. Make both
+impossible to export, and have the admin key ask for the person's presence.
+
+The first claim has both made, and each claim uses the source once. The trait's
+own documentation says what else a keystore promises.
+
+### The file of programs and the home's code
+
+- `just personal-parts <file>` writes the file, about 800 KB, from a checkout at
+  the `rev` the app depends on. Write it again each time that changes: a file of
+  another version gives `Why::Update`. Ship it where the app's own code is, not
+  where others can write: it is code the space runs.
+- A home's operator publishes its code, one line
+  ([founding a home](../../docs/founding-a-home.md)).
+
+### Forgetting
+
+`space.forget()` gives what would be lost, `loss()`, and forgets nothing until
+`confirm()`. For the only device of a space, the words are all that is left of it:
+`space.check_words(words)` tells whether the person has the right ones. The home
+is told nothing and keeps the space. The device can then claim another, at the
+same home too. `keys_left` in what it gives says why the keystore may still have
+keys of the space, if it may.
+
+A space that does not read (`Why::Repair`) cannot be forgotten: the documentation
+of `Device::personal` has the way off.
+
+### What it does to the app
+
+- **Leave `personal/` out of every backup**, the system's too. It holds
+  this one device's place in the space, and its keys' names: an older one put
+  back does not work, and a copy shares its keys with the original, so
+  forgetting the space in one destroys the keys of both.
+- **The build** needs the nightly compiler of `rust-toolchain.toml` and, as
+  without the feature, a C compiler. It adds 25 MB to the stripped app (x86-64
+  Linux, release profile with fat LTO) and some 430 crates to its build. The
+  app's root `Cargo.toml` repeats these, without which a release build fails:
+
+  ```toml
+  [profile.release.package."sec1@0.7.3"]
+  opt-level = 1
+  [profile.release.package.ssh-key-fork-arti]
+  opt-level = 1
+  ```
+
+- **Tor may end the process**: where the network requires a protocol its client
+  does not speak, it prints why, waits five seconds and exits. Updating the app
+  is the remedy.
+- **A TLS provider** is installed for the whole process, rustls's `ring`, as Tor
+  first starts, unless the app installed one before.
+
 ## What the directory holds
 
 - `store/` and `blobs/`: the agents, their chips and their state.
@@ -540,9 +729,10 @@ fn hand_over(agent: Agent, to: &Device) -> Result<Agent, Box<dyn std::error::Err
   supply a key of its own. It is who the app is to its chips, and it holds
   every role a chip asks for. If it is missing and the directory has agents,
   opening gives `Error::KeyLost`.
+- `personal/`: the person's [space](#the-persons-space), if the app opened one.
 
-There is no socket and no listener. Back the directory up whole, while no
-device has it open.
+There is no listener, and no socket but those of a space once claimed. Back the
+directory up whole but for `personal/`, while no device has it open.
 
 ### If `app.key` is lost
 
