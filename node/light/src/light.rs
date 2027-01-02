@@ -30,12 +30,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use ed25519_dalek::SigningKey;
 use merkle_crdt::{Author, Ingested, Outgoing, Replica, Rows};
-use vos_agent_abi::abi::Failure;
 use vos_agent_abi::abi::cap::Target;
+use vos_agent_abi::abi::{Failure, Kind};
 use vos_agent_abi::ids::{InstanceId, MethodId, Principal};
 use vos_agent_abi::merge::{Cutoff, Origin};
 use vos_agent_abi::records::{Derivation, Installed, stored};
 use vos_agent_abi::result::{Outcome, Run, Step, split_output};
+use vos_agent_abi::schema::{MethodSchema, Schema};
 use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock, keys};
 use vos_exec::{Fault, Machines, ProgramStore, StateReader, decode, panic_message};
 use vos_pvm::PvmBackend;
@@ -160,9 +161,18 @@ pub enum Error {
     Fault(Fault),
     /// The agent program refused the operation, before running it.
     Refused,
-    /// A package whose programs are not its derivation's, or of release 0,
-    /// which no release is.
+    /// A package whose programs are not its derivation's, whose chip's
+    /// program has no schema that reads, or of release 0, which no release
+    /// is.
     Package,
+    /// A chip of this method, which is neither a merge handler nor a query,
+    /// the kinds the light node runs: nothing was installed.
+    DoesNotMerge(String),
+    /// A chip that asks a role or a credential of its callers, where the
+    /// device alone calls and holds neither: this method, by its role; or,
+    /// with none named, the chip, by its mark (`#[chip(credentials)]`,
+    /// `known_keys`, `onion_only`). Nothing was installed.
+    Admits(Option<String>),
     /// A package another transpiler's version derived: its programs are
     /// not the ones this light node's release names.
     Transpiler(u32),
@@ -216,9 +226,25 @@ impl std::fmt::Display for Error {
             Error::Scope(error) => error.fmt(f),
             Error::Fault(fault) => f.write_str(fault.message()),
             Error::Refused => f.write_str("the agent refused the operation"),
-            Error::Package => {
-                f.write_str("the package's programs are not its derivation's, or its release is 0")
-            }
+            Error::Package => f.write_str(
+                "the package's programs are not its derivation's, its chip's has no schema that \
+                 reads, or its release is 0",
+            ),
+            Error::DoesNotMerge(method) => write!(
+                f,
+                "the chip's method `{method}` is neither a merge handler nor a query, which alone \
+                 run here"
+            ),
+            Error::Admits(Some(method)) => write!(
+                f,
+                "the chip's method `{method}` asks a role of its caller, and only the device \
+                 calls here, which holds none"
+            ),
+            Error::Admits(None) => f.write_str(
+                "the chip is for callers with credentials, listed keys or Tor \
+                 (`#[chip(credentials)]`, `known_keys`, `onion_only`), and only the device calls \
+                 here",
+            ),
             Error::Transpiler(version) => write!(
                 f,
                 "the package is transpiler {version}'s, not {}'s",
@@ -361,14 +387,15 @@ impl Light {
     }
 
     /// Install `package` as `instance`, its roles `roles`: its programs
-    /// checked against its derivation and pooled, the install run as a
-    /// node's, and its programs, its rows and its release committed in one
-    /// batch; then the instance's held operations replayed ([`Light::replay`]),
-    /// whose failure (a full disk, the store's) leaves them held for the
-    /// next replay and the install standing. A package of a release before
-    /// the installed one, or of that release and another program, is
-    /// refused. The install's outcome; a failed install stores nothing but
-    /// the operation's mark.
+    /// checked against its derivation, its chip held to merge handlers and
+    /// queries ([`Error::DoesNotMerge`], [`Error::Admits`]), its programs
+    /// pooled, the install run as a node's, and its programs, its rows and
+    /// its release committed in one batch; then the instance's held
+    /// operations replayed ([`Light::replay`]), whose failure (a full disk,
+    /// the store's) leaves them held for the next replay and the install
+    /// standing. A package of a release before the installed one, or of that
+    /// release and another program, is refused. The install's outcome; a
+    /// failed install stores nothing but the operation's mark.
     pub fn install(
         &self,
         instance: InstanceId,
@@ -382,6 +409,9 @@ impl Light {
             return Err(Error::Transpiler(package.derivation.transpiler));
         }
         let programs = package.checked().ok_or(Error::Package)?;
+        let (_, chip) = programs.first().ok_or(Error::Package)?;
+        let chip = vos_pvm::spi::parse_standard_program(chip).ok_or(Error::Package)?;
+        merges(&Schema::read(&chip.ro_data).map_err(|_| Error::Package)?)?;
         for (_, program) in &programs {
             self.machines
                 .pool
@@ -880,6 +910,26 @@ pub struct Replayed {
     pub held: usize,
 }
 
+/// Whether the light node runs a chip of `schema`: its methods merge
+/// handlers and queries alone, and nothing asked of whoever calls them.
+/// Refused, the first method at fault is named.
+fn merges(schema: &Schema) -> Result<(), Error> {
+    let first = |fault: fn(&MethodSchema) -> bool| {
+        let method = schema.methods.iter().find(|method| fault(method))?;
+        Some(String::from_utf8_lossy(&method.name).into_owned())
+    };
+    if let Some(method) = first(|method| !matches!(method.kind, Kind::Merge | Kind::Query)) {
+        return Err(Error::DoesNotMerge(method));
+    }
+    if let Some(method) = first(|method| method.role.is_some()) {
+        return Err(Error::Admits(Some(method)));
+    }
+    match schema.credentials || schema.admission.asks() {
+        true => Err(Error::Admits(None)),
+        false => Ok(()),
+    }
+}
+
 /// The store's state version: the installs applied.
 fn version(snapshot: &Snapshot) -> Result<u64, Error> {
     Ok(snapshot.record(&keys::version())?.unwrap_or(0))
@@ -892,5 +942,89 @@ fn keep<W>(cid: &sync::Cid, origin: &Origin, op: &Op, why: W) -> Kept<W> {
         origin: *origin,
         op: op.clone(),
         why,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vos_agent_abi::schema::Admission;
+
+    use super::*;
+
+    fn schema(kinds: &[Kind]) -> Schema {
+        let method = |(at, kind): (usize, &Kind)| MethodSchema {
+            id: MethodId(at as u32 + 1),
+            name: format!("{kind:?}").into_bytes(),
+            kind: *kind,
+            role: None,
+            gas: None,
+            linearizable: false,
+            credential: None,
+        };
+        Schema {
+            methods: kinds.iter().enumerate().map(method).collect(),
+            credentials: false,
+            admission: Admission::default(),
+        }
+    }
+
+    /// Merge handlers and queries run here, in any number, and a method of
+    /// every other kind is refused, the first by name.
+    #[test]
+    fn only_merge_handlers_and_queries_run() {
+        for kinds in [&[Kind::Merge, Kind::Query][..], &[Kind::Query], &[]] {
+            assert!(merges(&schema(kinds)).is_ok(), "{kinds:?}");
+        }
+        for kind in [
+            Kind::Command,
+            Kind::Workflow,
+            Kind::Attestable,
+            Kind::Stating,
+            Kind::Reading,
+            Kind::Device,
+        ] {
+            let chip = schema(&[Kind::Query, Kind::Merge, kind, Kind::Command]);
+            let refused = merges(&chip).unwrap_err();
+            let named = format!("{kind:?}");
+            assert!(
+                matches!(&refused, Error::DoesNotMerge(method) if *method == named),
+                "{kind:?}: {refused}"
+            );
+            assert!(refused.to_string().contains(&named), "{refused}");
+        }
+    }
+
+    /// A chip that merges and asks something of its callers is refused for
+    /// that: by the first method that asks a role, or by its mark.
+    #[test]
+    fn a_chip_that_admits_callers_is_refused() {
+        let asks = |known_keys, onion_only| Schema {
+            admission: Admission {
+                known_keys,
+                onion_only,
+            },
+            ..schema(&[Kind::Merge])
+        };
+        let credentials = Schema {
+            credentials: true,
+            ..schema(&[Kind::Merge])
+        };
+        for chip in [asks(true, false), asks(false, true), credentials] {
+            assert!(
+                matches!(merges(&chip), Err(Error::Admits(None))),
+                "{chip:?}"
+            );
+        }
+        let mut roles = schema(&[Kind::Merge, Kind::Query, Kind::Query]);
+        for (method, name) in roles.methods[1..].iter_mut().zip(["first", "second"]) {
+            method.name = name.into();
+            method.role = Some(b"reader".to_vec());
+        }
+        let refused = merges(&roles).unwrap_err();
+        assert!(
+            matches!(&refused, Error::Admits(Some(method)) if method == "first"),
+            "{refused}"
+        );
+        assert!(merges(&asks(false, false)).is_ok());
     }
 }

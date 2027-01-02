@@ -190,8 +190,15 @@ reads none of it.
   itself. A merge handler writes its merge fields alone and reads no row;
   anything else fails with nothing written (`core-model.md` §9.4). An
   install is applied with the code a node's accumulate runs
-  (`vos_wire::apply`); a package with Linear fields or workflows is
-  refused.
+  (`vos_wire::apply`).
+- **What installs:** a package whose every method is a merge handler or a
+  query. One with a command, a workflow or an attestable method, a device
+  kernel's included, is refused, and the first of them named
+  (`Error::DoesNotMerge`). So is one that asks anything of its callers, as
+  the device alone calls here and holds no role: a method with a role, the
+  first named, or a chip marked `credentials`, `known_keys` or `onion_only`
+  (`Error::Admits`). The schema names no field, so a chip whose merge
+  handler writes a table installs, and that handler fails when it runs.
 - **Sync:** each local instance is one scope, a DAG whose nodes the
   device's sync key signs. A call, its rows, its DAG node and its time and
   seed are one synced batch (`store::ScopeStore`); a peer's nodes are

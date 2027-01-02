@@ -157,8 +157,8 @@ concurrently without changing chip code.
 ### 6.4 Packages
 
 - A package is the ELF its chip's crate builds: an entry routing by method,
-  an entry per attestable method, and its schema (methods, fields, lanes)
-  in its own section.
+  an entry per attestable method, and its schema (its methods, by kind,
+  role and guard) in its own section.
 - **A package's description** says what each method takes and answers, by
   name and type (`vos_abi::describe`), for an app or a tool that does not
   know the chip: `vos chip describe <elf>` prints it, under the chip's name

@@ -106,12 +106,6 @@ impl Notes {
         self.scratch.insert(&key, &key);
     }
 
-    /// A command, which no merge entry runs.
-    #[msg]
-    pub async fn bump(&mut self, key: u64) {
-        self.scratch.insert(&key, &key);
-    }
-
     #[msg]
     pub async fn has_tag(&self, tag: String) -> bool {
         self.tags.contains(&tag)
