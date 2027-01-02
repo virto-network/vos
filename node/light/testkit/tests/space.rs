@@ -1644,16 +1644,16 @@ fn an_approved_add_another_admin_call_passed_is_signed_again() {
     assert_eq!(asked(&world, 0xdc, Step::call(msg::Commit::ID)), 2);
 }
 
-/// A cosign whose evidence post dies on the way is held past the maturity
-/// it caused: the devices take that maturity only with the cosign's
-/// evidence, which the cosigner's next pass posts, and the commit carries
-/// the removal; the removed phone, on again, reads it so too.
+/// A removal whose evidence post dies on the way is held: its signer's next
+/// pass posts it, so the removal matures at its time, the devices take the
+/// maturity and the commit carries it; the removed phone, on again, reads
+/// it so too.
 #[test]
-fn a_cosigns_lost_evidence_is_posted_after_the_maturity_it_caused() {
+fn a_removals_lost_evidence_is_posted_before_it_is_due() {
+    let delay = 60_000;
     let world = world_of(Policy {
         probation_ms: 500,
-        seasoning_ms: 3_000,
-        operation_delay_ms: 60_000,
+        operation_delay_ms: delay,
         ..suite()
     });
     let home = world.home(HOME, 2, 1);
@@ -1663,26 +1663,24 @@ fn a_cosigns_lost_evidence_is_posted_after_the_maturity_it_caused() {
     first.pair(&second);
     let third = device(&world, 0xb3);
     let target = first.pair(&third);
-    after(3_000);
+    after(500);
     for device in [&first, &second, &third] {
         device.pass();
     }
-    let removal = first.space.remove(&first.phone, target).unwrap();
+    world.kill(0xb1, Step::call(msg::Evidence::ID), 1, Death::Before);
+    first.space.remove(&first.phone, target).unwrap_err();
+    world.revive(0xb1);
     second.pass();
-    world.kill(0xb2, Step::call(msg::Evidence::ID), 1, Death::Before);
-    second
-        .space
-        .cosign(&second.phone, removal.index)
-        .unwrap_err();
-    world.revive(0xb2);
+    first.pass();
+    world.pass(delay);
     second.pass();
     first.space.update(&first.phone).unwrap();
     assert_eq!(first.standing(target), Some(Standing::Removed));
     let raised = second.raised();
     let alarm = |notice: &Notice| matches!(notice, Notice::Alarm(_));
     assert!(!raised.iter().any(alarm), "{raised:?}");
-    // The removed phone reads the log through the cosign's evidence, past
-    // its removal's entry, and is out on it.
+    // The removed phone reads the log through its removal's entry, and is
+    // out on it.
     let removed = third.pass();
     assert!(
         removed.notices.contains(&vos_light::job::Notice::Removed),
@@ -2422,14 +2420,6 @@ fn a_decline_a_failed_key_and_a_lost_call_are_three_errors() {
         (
             msg::Veto::ID,
             Box::new(|prompts| space.veto(prompts, 99).map(drop)),
-        ),
-        (
-            msg::Cosign::ID,
-            Box::new(|prompts| space.cosign(prompts, 99).map(drop)),
-        ),
-        (
-            msg::Resolve::ID,
-            Box::new(|prompts| space.resolve(prompts, 99, true).map(drop)),
         ),
         (
             msg::Rotate::ID,

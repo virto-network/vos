@@ -191,8 +191,6 @@ personal! {
     acknowledge_alarms(alarms: &[Alarm]) -> Result<(), Error>;
     remove(prompts: &dyn Prompts, device: u32) -> Result<Posted, Error>;
     veto(prompts: &dyn Prompts, index: u64) -> Result<Posted, Error>;
-    cosign(prompts: &dyn Prompts, index: u64) -> Result<Posted, Error>;
-    resolve(prompts: &dyn Prompts, index: u64, upheld: bool) -> Result<Posted, Error>;
     rotate_kit(prompts: &dyn Prompts, kind: KitKind) -> Result<Posted, Error>;
     replace_admin(prompts: &dyn Prompts, kind: KitKind) -> Result<Posted, Error>;
     admin_offer(prompts: &dyn Prompts) -> Result<Vec<u8>, Error>;

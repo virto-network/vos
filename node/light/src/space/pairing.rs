@@ -636,12 +636,11 @@ impl<H: Host> Personal<H> {
     /// it holds would be lost, and the person leaves or forgets it first. It is in none
     /// once out of it on the log it verifies (its removal read through: the
     /// agent serves a removed device's key that far), or named by a removal
-    /// whose maturity its log asserted and its evidence never supported (a
-    /// cosign's evidence never posted). A removal pending its delay leaves it
-    /// in, whatever a refusal says. One paired whose add it has not read is
-    /// in none only as the agent says so now, its key no device's there:
-    /// added, or its add undecided, it is refused, and unreached it stays as
-    /// it was.
+    /// whose maturity its log asserted and its evidence never supported. A
+    /// removal pending its delay leaves it in, whatever a refusal says. One
+    /// paired whose add it has not read is in none only as the agent says so
+    /// now, its key no device's there: added, or its add undecided, it is
+    /// refused, and unreached it stays as it was.
     fn in_no_set(&self, held: &mut Locked, identity: &[u8; 32]) -> Result<(), Error> {
         let holds = |held: &Locked| {
             let group = held.group.as_ref()?;

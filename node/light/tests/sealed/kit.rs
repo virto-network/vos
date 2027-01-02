@@ -65,6 +65,15 @@ pub(super) fn operate(
     index
 }
 
+/// A device's operation's delay passed, and each of `phones` calls: what
+/// fell due is settled.
+pub(super) fn wait_out(home: &mut Home, phones: &mut [Phone]) {
+    home.pass(policy().operation_delay_ms);
+    for phone in phones {
+        phone.alive(home);
+    }
+}
+
 fn state(home: &Home, reader: [u8; 32], index: u64) -> OpState {
     home.query::<Operation>(reader, "operation", index.encode())
         .unwrap()
@@ -180,8 +189,8 @@ pub(super) fn written(home: &mut Home, phones: &mut [Phone]) {
 /// words, which name it again; the security key's `hmac-secret` the same
 /// 32 bytes at every touch, never shown. A claim seals `R1` to both, each
 /// opens it and not the other's, and `R1 ⊕ R2` is the device's `R`. A
-/// device rotates the kit to a new phrase and a new security key, a
-/// second seasoned device's signature making it immediate: the new kit's
+/// device rotates the kit to a new phrase and a new security key, which
+/// matures after its delay, no device objecting: the new kit's
 /// `R` is the rotating device's from its verified maturity and the other
 /// device's from its archive, the recovery scope re-sealed under it for
 /// the new kit, and the old kit admitted no more.
@@ -234,8 +243,7 @@ fn phrase_and_security_key_kits_are_made_and_rotated() {
         *split.r(),
         "held aside until it matures"
     );
-    let (admin, sync) = (phones[1].admin.clone(), phones[1].sync.clone());
-    operate(&mut home, &admin, &sync, "cosign", index.encode(), None);
+    wait_out(&mut home, &mut phones);
     assert!(matches!(
         state(&home, phones[0].sync_key(), index),
         OpState::Matured { .. }
@@ -327,8 +335,7 @@ fn a_restore_here_reads_the_personal_space_back() {
 
 /// A leaked kit's restore: every device shows the kit's operation and
 /// answers it with `alive`, which cancels it; then the owner rotates the
-/// kit, two devices making it immediate, and the leaked kit signs nothing
-/// more.
+/// kit, and once the rotation matured the leaked kit signs nothing more.
 #[test]
 fn liveness_cancels_a_restore_and_the_kit_is_rotated() {
     let leaked = KitSecret::phrase().unwrap();
@@ -369,8 +376,11 @@ fn liveness_cancels_a_restore_and_the_kit_is_rotated() {
         rotation.kit.encode(),
         Some(*rotation.r2()),
     );
-    let (admin, sync) = (phones[0].admin.clone(), phones[0].sync.clone());
-    operate(&mut home, &admin, &sync, "cosign", rotate.encode(), None);
+    wait_out(&mut home, &mut phones);
+    assert!(matches!(
+        state(&home, phones[0].sync_key(), rotate),
+        OpState::Matured { .. }
+    ));
     settle(&mut home, &mut phones);
     sync_keys(&mut home, &mut phones);
     for phone in &mut phones {
@@ -501,8 +511,11 @@ fn r_rotates_at_a_removal_and_the_removed_device_opens_nothing_after() {
     assert_eq!(old, *split.r());
     let (admin, sync) = (phones[0].admin.clone(), phones[0].sync.clone());
     let removal = operate(&mut home, &admin, &sync, "remove", 2u32.encode(), None);
-    let (admin, sync) = (phones[1].admin.clone(), phones[1].sync.clone());
-    operate(&mut home, &admin, &sync, "cosign", removal.encode(), None);
+    wait_out(&mut home, &mut phones[..2]);
+    assert!(matches!(
+        state(&home, phones[0].sync_key(), removal),
+        OpState::Matured { .. }
+    ));
     settle(&mut home, &mut phones[..2]);
     for phone in &mut phones[..2] {
         assert_eq!(
@@ -575,8 +588,11 @@ fn a_void_verdict_after_a_confirmed_removal_rotates_r_all_the_same() {
     let old = *split.r();
     let (admin, sync) = (phones[0].admin.clone(), phones[0].sync.clone());
     let removal = operate(&mut home, &admin, &sync, "remove", 2u32.encode(), None);
-    let (admin, sync) = (phones[1].admin.clone(), phones[1].sync.clone());
-    operate(&mut home, &admin, &sync, "cosign", removal.encode(), None);
+    wait_out(&mut home, &mut phones[..2]);
+    assert!(matches!(
+        state(&home, phones[0].sync_key(), removal),
+        OpState::Matured { .. }
+    ));
     settle(&mut home, &mut phones[..2]);
     let epoch = phones[0].group().confirmed() + 1;
     let prepared = phones[0].group().commit(None, home.now()).unwrap();
@@ -776,6 +792,11 @@ fn a_rotation_maturing_before_a_removals_commit_reaches_no_removed_device() {
     let key = KitSecret::security_key(&mut Touch(6)).unwrap();
     let (mut home, mut phones, _) = household_with(3, vec![key.key()]);
     let next = KitSecret::security_key(&mut Touch(16)).unwrap();
+    // The removal half its delay ahead of the rotation.
+    let (admin, sync) = (phones[0].admin.clone(), phones[0].sync.clone());
+    let removal = operate(&mut home, &admin, &sync, "remove", 2u32.encode(), None);
+    let half = policy().operation_delay_ms / 2;
+    home.pass(half);
     let rotation = phones[1].group().rotate(&[next.key()]).unwrap();
     let (admin, sync) = (phones[1].admin.clone(), phones[1].sync.clone());
     let rotate = operate(
@@ -786,10 +807,15 @@ fn a_rotation_maturing_before_a_removals_commit_reaches_no_removed_device() {
         rotation.kit.encode(),
         Some(*rotation.r2()),
     );
-    let (admin, sync) = (phones[0].admin.clone(), phones[0].sync.clone());
-    let removal = operate(&mut home, &admin, &sync, "remove", 2u32.encode(), None);
-    let (admin, sync) = (phones[1].admin.clone(), phones[1].sync.clone());
-    operate(&mut home, &admin, &sync, "cosign", removal.encode(), None);
+    home.pass(half);
+    for phone in &mut phones[..2] {
+        phone.alive(&mut home);
+    }
+    assert!(matches!(
+        state(&home, phones[0].sync_key(), removal),
+        OpState::Matured { .. }
+    ));
+    assert_eq!(state(&home, phones[0].sync_key(), rotate), OpState::Pending);
     settle(&mut home, &mut phones[..2]);
     let removed_key = phones[2].group().archive_key().unwrap();
     let prepared = phones[0].group().commit(None, home.now()).unwrap();
@@ -805,7 +831,7 @@ fn a_rotation_maturing_before_a_removals_commit_reaches_no_removed_device() {
     let evidence = phones[0].group().called_commit(candidacy.index).unwrap();
     phones[0].evidence(&mut home, &evidence);
 
-    home.pass(policy().operation_delay_ms);
+    home.pass(half);
     for phone in &mut phones[..2] {
         phone.alive(&mut home);
     }

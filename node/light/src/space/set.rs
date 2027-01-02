@@ -1,6 +1,6 @@
-//! The device set: its operations under the admin key (remove, veto,
-//! cosign, resolve, a kit's rotation, a regroup), an admin key replaced by
-//! the kit or by another device, and a commit now.
+//! The device set: its operations under the admin key (remove, veto, a
+//! kit's rotation, a regroup), an admin key replaced by the kit or by
+//! another device, and a commit now.
 
 use ed25519_dalek::Signer as _;
 use vos_personal::msg;
@@ -355,31 +355,6 @@ impl<H: Host> Personal<H> {
         let veto = Unplaced::of(|place| msg::Veto { place, op: index });
         self.operation(prompts, |held, prompts| {
             self.operate(held, prompts, &veto, None)
-        })
-    }
-
-    /// An operation open cosigned, which makes it immediate.
-    pub fn cosign(&self, prompts: &dyn Prompts, index: u64) -> Result<Posted, Error> {
-        let cosign = Unplaced::of(|place| msg::Cosign { place, op: index });
-        self.operation(prompts, |held, prompts| {
-            self.operate(held, prompts, &cosign, None)
-        })
-    }
-
-    /// A contested operation upheld or dropped.
-    pub fn resolve(
-        &self,
-        prompts: &dyn Prompts,
-        index: u64,
-        upheld: bool,
-    ) -> Result<Posted, Error> {
-        let resolve = Unplaced::of(|place| msg::Resolve {
-            place,
-            op: index,
-            upheld,
-        });
-        self.operation(prompts, |held, prompts| {
-            self.operate(held, prompts, &resolve, None)
         })
     }
 
