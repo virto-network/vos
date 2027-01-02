@@ -307,6 +307,8 @@ impl Inner {
         }
         if run.agent.leading() {
             self.lane_call(agent, call).await
+        } else if self.leaderless(&run.shared) {
+            Response::Stopped
         } else {
             self.forward(&run, agent, Forwardable::Call(call)).await
         }

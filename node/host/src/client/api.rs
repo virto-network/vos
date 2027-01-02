@@ -1,7 +1,7 @@
 //! The node API as a blocking client's transport: a request's frame over
-//! the node's unix socket or QUIC, its answer frame given as the gateway's
-//! HTTP gives it. A client then speaks one interface, whichever transport
-//! its target names.
+//! the node's unix socket or QUIC, or handed to a node of this process, its
+//! answer frame given as the gateway's HTTP gives it. A client then speaks
+//! one interface, whichever transport its target names.
 
 use std::io::{Read, Write};
 use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
@@ -18,6 +18,7 @@ use vos_api::{Framing, Kind, MAX_ANSWER, frame};
 use super::target::Api as Way;
 use super::transport::Body;
 use super::{ClientError, Target};
+use crate::api::local::Local;
 use crate::lock;
 
 /// Idle socket connections kept to one node.
@@ -40,6 +41,7 @@ pub(super) struct Api {
 }
 
 enum ApiWay {
+    Local(Local),
     Socket {
         path: PathBuf,
         idle: Mutex<Vec<UnixStream>>,
@@ -53,6 +55,7 @@ enum ApiWay {
 impl Api {
     pub(super) fn new(target: &Target, answer: Duration) -> Self {
         let way = match target.api.as_ref().expect("an API target") {
+            Way::Local(local) => ApiWay::Local(local.clone()),
             Way::Socket(path) => ApiWay::Socket {
                 path: path.clone(),
                 idle: Mutex::new(Vec::new()),
@@ -86,7 +89,7 @@ impl Api {
                 &operated[..]
             }
         };
-        let (answered, bytes) = self.exchange(kind as u16, body, repeatable)?;
+        let (answered, bytes) = self.exchange(kind, body, repeatable)?;
         let answer = vos_http::routes::answer(answered, &bytes);
         Ok((answer.status, answer.body))
     }
@@ -96,12 +99,17 @@ impl Api {
     /// new connection when the kept one failed before any answer.
     fn exchange(
         &self,
-        kind: u16,
+        kind: Kind,
         body: &[u8],
         repeatable: bool,
     ) -> Result<(u16, Vec<u8>), ClientError> {
         let failed = |error: std::io::Error| ClientError::Http(error.to_string());
+        let asked = kind;
+        let kind = kind as u16;
         match &self.way {
+            ApiWay::Local(local) => local
+                .ask(asked, body, self.answer)
+                .map_err(ClientError::Http),
             ApiWay::Socket { path, idle } => {
                 let kept = lock(idle).pop();
                 let (mut stream, was_kept) = match kept {

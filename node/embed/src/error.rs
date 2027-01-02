@@ -1,0 +1,165 @@
+//! Why the device did not do what it was asked, each a plain sentence.
+
+use std::fmt;
+
+use vos_agent_abi::Decode;
+use vos_agent_abi::abi::{Failure, Kind, cap};
+use vos_agent_abi::ids::{AgentId, WorkflowId};
+
+/// Why the device did not do what it was asked. Unless its sentence says
+/// otherwise, nothing changed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Error {
+    /// The directory cannot be opened, or what it holds cannot be read.
+    Directory(String),
+    /// The directory is open already, in this process or another.
+    InUse,
+    /// The directory has agents, and the app's key is gone from it:
+    /// [`Device::replace_lost_key`](crate::Device::replace_lost_key) makes
+    /// another.
+    KeyLost,
+    /// The bytes given as the agent kernel are not one.
+    Kernel(String),
+    /// The device was dropped. A call or an install under way may have run
+    /// all the same: open the directory again, and read what the agent holds.
+    Closed,
+    /// The node stopped, as it does once a write to the disk fails, or it can
+    /// no longer tell what became of a call or an install, which may have
+    /// run: open the directory again, and read what the agent holds.
+    Stopped,
+    /// The agent was made with another agent kernel than the one the
+    /// directory was opened with, so it does not run.
+    OtherKernel(AgentId),
+    /// The bytes given are no chip an agent of this device can hold.
+    Package(String),
+    /// The chip has no method of that name.
+    NoMethod {
+        /// The name asked for.
+        method: String,
+        /// The names the chip has.
+        known: Vec<String>,
+    },
+    /// The method is of this kind, which is not run so: a command is called,
+    /// a query called or queried, and a workflow started; an app runs no
+    /// attestable method and no merge handler.
+    AnotherKind(String, Kind),
+    /// The agent holds no such workflow of the app's: none was started, or
+    /// it ended more than an hour ago.
+    NoWorkflow(WorkflowId),
+    /// The arguments are longer than a call holds.
+    TooLong(usize),
+    /// The chip refused, with these bytes, its own error encoded:
+    /// [`Error::refusal`] decodes them.
+    Refused(Vec<u8>),
+    /// The method failed: it stopped on its arguments or on a bug of the
+    /// chip's, passed a limit, or asks for a credential, which an app does
+    /// not have.
+    Failed(String, Failure),
+    /// The reply is not of the type asked for. A method called has run.
+    Reply(String),
+    /// The node failed, as on state that does not read, and did not do it.
+    Node(String),
+}
+
+impl Error {
+    /// The chip's own error, when the chip refused with an `E`.
+    pub fn refusal<E: Decode>(&self) -> Option<E> {
+        match self {
+            Error::Refused(bytes) => E::decode_exact(bytes),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::Directory(why) => write!(f, "the directory cannot be opened: {why}"),
+            Error::InUse => write!(
+                f,
+                "the directory is open already, in this process or another"
+            ),
+            Error::KeyLost => write!(
+                f,
+                "the app's key, app.key, is missing from the directory: put it back, or replace it \
+                 if it is lost"
+            ),
+            Error::Kernel(why) => write!(f, "the agent kernel does not load: {why}"),
+            Error::Closed => write!(
+                f,
+                "the device was closed: what was under way may have been done"
+            ),
+            Error::Stopped => write!(
+                f,
+                "the node stopped, or lost track of what was under way, which may have been done: \
+                 open the directory again"
+            ),
+            Error::OtherKernel(agent) => write!(
+                f,
+                "agent {} was made with another agent kernel: open the directory with that one",
+                agent.0
+            ),
+            Error::Package(why) => write!(f, "the chip cannot be installed: {why}"),
+            Error::NoMethod { method, known } => write!(
+                f,
+                "the chip has no method `{method}`; it has {}",
+                known.join(", ")
+            ),
+            Error::AnotherKind(method, Kind::Workflow) => {
+                write!(f, "`{method}` is a workflow: start it")
+            }
+            Error::AnotherKind(method, Kind::Command) => {
+                write!(f, "`{method}` changes the state: call it")
+            }
+            Error::AnotherKind(method, Kind::Query) => {
+                write!(f, "`{method}` is no workflow: call it or query it")
+            }
+            Error::AnotherKind(method, _) => write!(
+                f,
+                "`{method}` is an attestable method or a merge handler, which an app does not run"
+            ),
+            Error::NoWorkflow(workflow) => write!(
+                f,
+                "the agent holds no workflow {} of the app's: none was started, or it ended more \
+                 than an hour ago",
+                workflow.0
+            ),
+            Error::TooLong(bytes) => write!(
+                f,
+                "the arguments are {bytes} bytes, and a call holds {} at most",
+                cap::REQUEST
+            ),
+            Error::Refused(_) => write!(f, "the chip refused, and nothing changed"),
+            Error::Failed(method, Failure::Forbidden) => write!(
+                f,
+                "`{method}` asks for a credential, which the app does not have"
+            ),
+            Error::Failed(method, Failure::Trapped) => write!(
+                f,
+                "`{method}` stopped, and nothing changed: the arguments do not decode as the ones \
+                 it takes, or the chip panicked"
+            ),
+            Error::Failed(method, Failure::OutOfGas) => write!(
+                f,
+                "`{method}` ran longer than its limit, and nothing changed"
+            ),
+            Error::Failed(method, Failure::Cap) => write!(
+                f,
+                "`{method}` wrote, sent or replied more than a call may, and nothing changed"
+            ),
+            Error::Failed(method, why) => {
+                write!(f, "`{method}` failed, and nothing changed: {why:?}")
+            }
+            Error::Reply(method) => {
+                write!(
+                    f,
+                    "`{method}` ran, if it was called, and its reply is not of the type asked for"
+                )
+            }
+            Error::Node(why) => write!(f, "the node failed: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}

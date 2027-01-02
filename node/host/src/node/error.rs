@@ -24,7 +24,8 @@ pub enum CallError {
     /// The agent's queue is full.
     Busy,
     NoAgent,
-    /// The agent's leader stopped before answering.
+    /// The agent's leader stopped before answering, or it has none any more:
+    /// its one replica's stopped for good. What was asked may have run.
     Stopped,
     /// Storage or the agent program failed.
     Failed(String),

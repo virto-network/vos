@@ -288,6 +288,15 @@ pub enum DeriveError {
     StepPages { method: u32, pages: u64, most: u16 },
 }
 
+/// The schema section of a chip's ELF, read with nothing derived: what
+/// [`Derived::schema`] holds once the ELF derives.
+pub fn schema(elf: &[u8]) -> Result<Vec<u8>, DeriveError> {
+    if elf.len() > MAX_ELF {
+        return Err(DeriveError::TooLarge(elf.len()));
+    }
+    parse_linked_elf(elf)?.schema.ok_or(DeriveError::NoSchema)
+}
+
 /// Derive a chip's program and its kernels from its ELF.
 pub fn derive(elf: &[u8]) -> Result<Derived, DeriveError> {
     if elf.len() > MAX_ELF {

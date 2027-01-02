@@ -1,6 +1,7 @@
 //! Hooks a test gives a node: a gate that holds what passes it, its
 //! commits by default; a gate for its refines and another for its commits;
-//! a sync that fails once; and the batches that carry an input.
+//! a sync that fails once; a leader that stops for good; and the batches
+//! that carry an input.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex};
@@ -112,5 +113,22 @@ impl FailNextSync {
 impl Hooks for FailNextSync {
     fn fail_sync(&self) -> bool {
         self.0.swap(false, Ordering::SeqCst)
+    }
+}
+
+/// Stops a leader loop for good at its next commit once armed, before
+/// anything is answered.
+#[derive(Default)]
+pub struct StopLeader(AtomicBool);
+
+impl StopLeader {
+    pub fn arm(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+impl Hooks for StopLeader {
+    fn after_commit(&self, _: AgentId, _: u64) -> bool {
+        !self.0.swap(false, Ordering::SeqCst)
     }
 }

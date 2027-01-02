@@ -7,13 +7,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use vos_agent_abi::abi::Refusal;
-use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::ids::{AgentId, InstanceId};
 use vos_agent_abi::{Encode, SpaceId, WindowClock, keys};
 use vos_node::peer::Refusal as PeerRefusal;
 use vos_node::store::EntryKind;
 use vos_node::{CallError, Hooks, Node, Reply, Space};
 use vos_node_testkit::calls::done;
-use vos_node_testkit::hooks::carries;
+use vos_node_testkit::hooks::{StopLeader, carries};
 use vos_testkit::programs::chip;
 use vos_wire::batch::Batch;
 use vos_wire::ingress::{Call, Contact, NodeId, Response};
@@ -366,6 +366,35 @@ fn a_replica_with_another_agent_program_refuses_the_group() {
         cluster.node(3).applied(agent).is_none(),
         "node 3 runs no group"
     );
+}
+
+/// Of several replicas, one whose leader loop stopped for good hands
+/// leadership over, and names the next leader: past the call under way, it
+/// does not say the agent stopped.
+#[test]
+fn a_replica_whose_leader_stopped_for_good_names_the_next() {
+    let (cluster, hooks) = Cluster::with_hooks::<StopLeader>(3);
+    let agent = cluster.counter_agent(&[1, 2, 3]);
+    assert_eq!(done(cluster.increment_at_leader(agent, 1, 4)), 4);
+    let stopped = cluster.leader(agent);
+    let node = cluster.node(stopped);
+    hooks[usize::from(stopped) - 1].arm();
+    let under_way = cluster.increment(stopped, agent, 2, 5);
+    assert_eq!(under_way, Err(CallError::Stopped), "its answer is lost");
+    wait_until("another replica leads", || cluster.leader(agent) != stopped);
+    let elsewhere = |error: Option<CallError>| {
+        assert!(
+            matches!(error, Some(CallError::NotLeader(Some(_)))),
+            "{error:?}"
+        );
+    };
+    elsewhere(cluster.increment(stopped, agent, 3, 1).err());
+    elsewhere(smol::block_on(node.version(agent)).err());
+    let counter = &cluster.programs.counter_elf;
+    let install = node.install(agent, InstanceId(2), counter, Vec::new());
+    elsewhere(smol::block_on(install).err());
+    assert_eq!(done(cluster.increment_at_leader(agent, 2, 5)), 9);
+    assert_eq!(done(cluster.increment_at_leader(agent, 3, 1)), 10);
 }
 
 /// Fails the leader's dry run of a batch holding an input, a request or a

@@ -19,6 +19,7 @@ mod queue;
 mod recording;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::convert::Infallible;
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -298,11 +299,18 @@ impl Inner {
             .map(|node| node.number)
     }
 
+    /// Whether `shared`'s group has no leader any more: its leader loop here
+    /// stopped for good, and no other replica is there to lead.
+    pub(crate) fn leaderless(&self, shared: &Shared) -> bool {
+        let alone = |known: Arc<Known>| known.placement.replicas == [self.number];
+        shared.state().retired && self.directory.get(shared.agent).is_some_and(alone)
+    }
+
     /// That this node does not lead `shared`'s group, with its leader's
-    /// address when known; or that the group stopped.
+    /// address when known; or that the group stopped, or has none any more.
     pub(crate) fn not_leader(&self, shared: &Shared) -> CallError {
         let state = shared.state();
-        if state.stopped {
+        if state.stopped || self.leaderless(shared) {
             return CallError::Stopped;
         }
         CallError::NotLeader(
@@ -354,6 +362,9 @@ impl Inner {
     /// electing, then goes where it should.
     pub(crate) async fn settled(&self, id: AgentId) -> Result<(), CallError> {
         let run = self.present(id)?;
+        if self.leaderless(&run.shared) {
+            return Ok(());
+        }
         let electing = run
             .shared
             .wait(|state| state.stopped || self.knows_leader(&run, state));
@@ -542,12 +553,14 @@ impl Inner {
     /// Run `task` on the node's thread until it ends or the node stops.
     pub(crate) fn spawn(&self, task: impl Future<Output = ()> + Send + 'static) {
         // A node shutting down runs nothing new: what such a task would do
-        // (an old epoch dropped, say) is done again at the next start.
+        // (an old epoch dropped, say) is done again at the next start. The
+        // list is held from the check to the push, so the stop, which takes
+        // the list after it sets `closing`, ends every task spawned.
+        let mut tasks = lock(&self.tasks);
         if self.closing.load(Ordering::SeqCst) {
             return;
         }
-        let task = self.runtime.spawn(task);
-        lock(&self.tasks).push(task);
+        tasks.push(self.runtime.spawn(task));
     }
 }
 
@@ -582,6 +595,11 @@ pub struct Node {
     /// The API's socket servers on the node's thread, and what stops
     /// each.
     fronts: Mutex<Vec<(smol::Task<()>, smol::channel::Sender<()>)>>,
+    /// Closed to end the waits of this process's clients.
+    hung_up: (
+        smol::channel::Sender<Infallible>,
+        smol::channel::Receiver<Infallible>,
+    ),
     /// The API's QUIC endpoint, on its own thread.
     quic_api: Mutex<Option<crate::api::quic::Served>>,
     stop: Option<smol::channel::Sender<()>>,

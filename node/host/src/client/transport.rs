@@ -1,6 +1,6 @@
-//! How a client reaches a node: the node API over its socket or QUIC, or a
-//! gateway's HTTP, behind one interface of the node API's requests, a kind
-//! and its body, answered as HTTP gives an answer.
+//! How a client reaches a node: the node API in its own process, over its
+//! socket or QUIC, or a gateway's HTTP, behind one interface of the node
+//! API's requests, a kind and its body, answered as HTTP gives an answer.
 
 use std::time::Duration;
 
@@ -8,6 +8,7 @@ use vos_api::{Kind, Operated};
 
 use super::api::Api;
 use super::http::{ANSWER, Http};
+use super::target::Api as Way;
 use super::{ClientError, Target};
 
 pub(super) enum Transport {
@@ -24,8 +25,15 @@ pub(super) enum Body<'a> {
 }
 
 impl Transport {
+    /// One that waits for an answer as long as one may come. A node of this
+    /// process has no connection to lose: it answers, or its client is told
+    /// that it will not.
     pub(super) fn new(target: &Target) -> Self {
-        Self::within(target, ANSWER)
+        let answer = match target.api {
+            Some(Way::Local(_)) => Duration::MAX,
+            _ => ANSWER,
+        };
+        Self::within(target, answer)
     }
 
     /// One whose requests are answered within `answer`, connecting within

@@ -227,6 +227,13 @@ pub struct Operated {
   exclusive `flock` on `api.sock.lock`, held for the node's life, decides
   between twins: the holder replaces a stale socket file, the other
   refuses to start. Byte-stream frames with ids, multiplexed.
+- **In process** (`api::local`): a client in the node's own process hands
+  its requests over a channel, with no socket, file or listener. The
+  bodies' limits, the large bodies' places, the signatures and the handler
+  are the socket's. The number of requests in flight is not bounded, but
+  each one's life is, by `Config::answered`. The client's end holds nothing
+  of the node, whose stop, or `Node::hang_up` before it, ends the requests
+  under way unanswered.
 - **QUIC with mutual TLS:** its own UDP port (`api_listen`), allowlist and
   thread, apart from the peer endpoint, so API load never shares the
   consensus network's. TLS 1.3, raw ed25519 keys both ways (the node's own
@@ -241,7 +248,7 @@ pub struct Operated {
   `quic::Admission`). A host past Retry holds a handshake place without a
   key until the TLS verdict, so a deployment firewalls `api_listen` to its
   gateways and drivers. At most four large bodies (past `vos_api::LARGE`,
-  an install's) are held at once across both transports. Queries waiting
+  an install's) are held at once across every transport. Queries waiting
   for their floor are at most `floor_waits` (256); past it, `Behind`.
 
 ## 6. The gateway
@@ -332,9 +339,10 @@ pub struct Operated {
 
 ## 7. The client
 
-`node/host/src/client/` holds a node-API transport (the socket, or QUIC
-through quinn's smol runtime) and an HTTP one for a gateway, arms of the
-`Transport` that `Client` and `Operator` hold. A `Target` is `unix:/path`,
+`node/host/src/client/` holds a node-API transport (a node of the same
+process, the socket, or QUIC through quinn's smol runtime) and an HTTP one
+for a gateway, arms of the `Transport` that `Client` and `Operator` hold. A
+`Target` is a `&Node` (`Target::local`), `unix:/path`,
 `quic://host:port` (the node's key pinned, required), `http://` or
 `https://`. Over QUIC the client pins the node's key at the handshake and
 checks `GET /` (`NotTheNode`). Through a gateway it trusts the gateway

@@ -189,13 +189,18 @@ pub fn derived(name: &str) -> Derived {
 /// `panic-lines`), one of those `build-test-chips` builds so too, derived as
 /// [`derived`] derives one.
 pub fn panic_lines(name: &str) -> Derived {
+    derived_once(panic_lines_elf(name))
+}
+
+/// The ELF of test chip `name` built to log its panics, its package:
+/// another program than [`package`]'s, of the same state and methods.
+pub fn panic_lines_package(name: &str) -> Vec<u8> {
+    read(&panic_lines_elf(name))
+}
+
+fn panic_lines_elf(name: &str) -> PathBuf {
     let target = "target/panic-lines";
-    derived_once(guest_in(
-        "agent/test-chips",
-        target,
-        name,
-        "build-test-chips",
-    ))
+    guest_in("agent/test-chips", target, name, "build-test-chips")
 }
 
 /// The agent's guest program `name`, derived from its ELF as an install

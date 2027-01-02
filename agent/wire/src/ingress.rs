@@ -420,7 +420,8 @@ pub enum Response {
     Busy,
     #[codec(index = 5)]
     NoAgent,
-    /// The node stopped before answering.
+    /// The node stopped before answering, or the agent has no leader any
+    /// more: its one replica's stopped for good. The request may have run.
     #[codec(index = 6)]
     Stopped,
     /// The operator's new agent.
