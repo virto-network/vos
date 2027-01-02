@@ -3,14 +3,14 @@
 
 use std::collections::HashMap;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::task::{Context, Poll, Wake, Waker};
 use std::thread::Thread;
 use std::time::{Duration, Instant};
 
-use vos_light::space::{Around, Starting};
-use vos_light::tor::{BootstrapError, Circuit, Dial, Dialing, Target};
+use vos_light::space::{Around, LINGER, Starting};
+use vos_light::tor::BootstrapError;
 
 use crate::{World, wall};
 
@@ -27,25 +27,12 @@ pub struct Near {
     connects: AtomicUsize,
     /// How the next starts end, the last first; the world's network after.
     starts: Mutex<Vec<Start>>,
-    dormant: Arc<AtomicBool>,
+    linger: Option<Duration>,
     /// The thread whose reading of the clock panics, and how many it makes
     /// before that one.
     panics: Mutex<Option<(&'static str, usize)>>,
     /// The readings of the clock by each thread name.
     readings: Mutex<HashMap<String, usize>>,
-}
-
-/// The world's network, which says whether it is dormant.
-struct Resting(Arc<dyn Dial>, Arc<AtomicBool>);
-
-impl Dial for Resting {
-    fn dial(&self, target: &Target, circuit: Circuit) -> Dialing {
-        self.0.dial(target, circuit)
-    }
-
-    fn set_dormant(&self, dormant: bool) {
-        self.1.store(dormant, Ordering::SeqCst);
-    }
 }
 
 /// How a start of the network ends.
@@ -75,14 +62,20 @@ impl Wake for Unpark {
 
 impl Near {
     pub fn new(world: &Arc<World>, tag: u8) -> Arc<Self> {
+        Self::lingering(world, tag, None)
+    }
+
+    /// Its network up for `linger` after the last request, by the system's
+    /// clock: none, the host's own time.
+    pub fn lingering(world: &Arc<World>, tag: u8, linger: Option<Duration>) -> Arc<Self> {
         Arc::new(Self {
+            linger,
             world: Arc::clone(world),
             tag,
             began: Instant::now(),
             clock: Mutex::default(),
             connects: AtomicUsize::new(0),
             starts: Mutex::default(),
-            dormant: Arc::default(),
             panics: Mutex::default(),
             readings: Mutex::default(),
         })
@@ -106,11 +99,6 @@ impl Near {
             .get(name)
             .copied()
             .unwrap_or(0)
-    }
-
-    /// Whether the network was last told to be dormant.
-    pub fn dormant(&self) -> bool {
-        self.dormant.load(Ordering::SeqCst)
     }
 
     /// The network's next start ends as `start` says.
@@ -160,15 +148,19 @@ impl Near {
 impl Around for Near {
     fn connect(&self) -> Starting {
         self.connects.fetch_add(1, Ordering::SeqCst);
-        let dial = Resting(self.world.dial_as(self.tag), Arc::clone(&self.dormant));
+        let dial = self.world.dial_as(self.tag);
         let start = self.starts.lock().unwrap().pop();
         Box::pin(async move {
             match start {
-                None => Ok(Arc::new(dial) as Arc<dyn Dial>),
+                None => Ok(dial),
                 Some(Start::Fails(error)) => Err(error),
                 Some(Start::Stalls) => std::future::pending().await,
             }
         })
+    }
+
+    fn linger(&self) -> Duration {
+        self.linger.unwrap_or(LINGER)
     }
 
     fn now(&self) -> u64 {

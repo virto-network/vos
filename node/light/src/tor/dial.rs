@@ -87,6 +87,8 @@ pub trait Dial: Send + Sync + 'static {
     /// A stream to `target` on `circuit`, which a clearnet target ignores.
     fn dial(&self, target: &Target, circuit: Circuit) -> Dialing;
 
-    /// Dormant (no circuit kept, no timer firing) or awake.
+    /// Dormant, nothing dialed until it is awake, or awake. arti pauses its
+    /// periodic tasks then, and keeps its connections to its guards, the
+    /// circuits it has idle and their timers.
     fn set_dormant(&self, _dormant: bool) {}
 }

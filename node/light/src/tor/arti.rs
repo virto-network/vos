@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use arti_client::config::{BridgeConfigBuilder, TorClientConfigBuilder};
+use arti_client::config::{BridgeConfigBuilder, TorClientConfig, TorClientConfigBuilder};
 use arti_client::status::BlockageKind;
 use arti_client::{DormantMode, ErrorKind, HasKind, StreamPrefs, TorClient};
 use tor_rtcompat::PreferredRuntime;
@@ -208,6 +208,37 @@ fn named(signals: Signals) -> BootstrapError {
     }
 }
 
+/// How long arti hands a directory circuit out after its first use; 10 minutes
+/// by default. arti 0.48.0 looks whether a circuit is due at the time it set
+/// as it made it, 3 minutes on until it has timed 100 circuits and 30 to 60
+/// after: one due later than that it looks at again at each tick of the
+/// timer, about a thousand times a second, until another directory request or
+/// its end. With this, one used is due before that time, unless its first use
+/// came in the last 10 seconds before it. One never used and made in the 3
+/// minutes before the hundredth is not helped: arti draws its end anew each
+/// time it looks, up to an hour on, and looks without end from then. Onion
+/// circuits are kept by other rules, and no stream leaves by an exit.
+const DIRECTORY_CIRCUIT: Duration = Duration::from_secs(10);
+
+/// arti's configuration for `config`.
+fn configured(config: &TorConfig) -> Result<TorClientConfig, BootstrapError> {
+    let mut builder = TorClientConfigBuilder::from_directories(
+        config.directory.join("state"),
+        config.directory.join("cache"),
+    );
+    builder.storage().permissions().ignore_environment();
+    builder.circuit_timing().max_dirtiness(DIRECTORY_CIRCUIT);
+    // No circuit to an exit is built ahead: every stream goes to an onion.
+    builder.preemptive_circuits().disable_at_threshold(0);
+    for line in &config.bridges {
+        let bridge = bridge(line).map_err(BootstrapError::BridgeLine)?;
+        builder.bridges().bridges().push(bridge);
+    }
+    builder
+        .build()
+        .map_err(|error| BootstrapError::Tor(error.to_string()))
+}
+
 /// The process's arti client.
 #[derive(Clone)]
 pub struct Tor {
@@ -233,20 +264,8 @@ impl Tor {
                 .create(&config.directory)
                 .map_err(|error| BootstrapError::State(error.to_string()))?;
         }
-        let mut builder = TorClientConfigBuilder::from_directories(
-            config.directory.join("state"),
-            config.directory.join("cache"),
-        );
-        builder.storage().permissions().ignore_environment();
-        for line in &config.bridges {
-            let bridge = bridge(line).map_err(BootstrapError::BridgeLine)?;
-            builder.bridges().bridges().push(bridge);
-        }
-        let built = builder
-            .build()
-            .map_err(|error| BootstrapError::Tor(error.to_string()))?;
         let client = TorClient::builder()
-            .config(built)
+            .config(configured(config)?)
             .create_unbootstrapped()
             .map_err(|error| match error.kind() {
                 ErrorKind::FsPermissions => BootstrapError::State(error.to_string()),
@@ -397,6 +416,25 @@ mod tests {
         );
         assert!(matches!(bridge("not a bridge"), Err(BridgeError::Line(_))));
         assert!(matches!(bridge(""), Err(BridgeError::Line(_))));
+    }
+
+    /// arti is told how long a directory circuit is handed out, here as its
+    /// configuration prints itself: it gives no other reading of it.
+    #[test]
+    fn a_directory_circuit_is_handed_out_briefly() {
+        let config = configured(&TorConfig::new("unused")).unwrap();
+        let printed = format!("{config:?}");
+        let told = format!("max_dirtiness: {DIRECTORY_CIRCUIT:?}");
+        assert!(printed.contains(&told), "{printed}");
+    }
+
+    /// arti builds no exit circuit ahead of a need: it does while it has fewer
+    /// circuits than the threshold.
+    #[test]
+    fn no_exit_circuit_is_built_ahead() {
+        let config = configured(&TorConfig::new("unused")).unwrap();
+        let printed = format!("{config:?}");
+        assert!(printed.contains("disable_at_threshold: 0,"), "{printed}");
     }
 
     /// The clock is named whenever arti blamed it; a bootstrap through

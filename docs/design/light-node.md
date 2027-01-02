@@ -1665,9 +1665,12 @@ beside it for 7 days (`route::OnionSet`), and a connection's third attempt
 goes to one of them, so one forged answer cuts no device off.
 
 **Dormant and awake:** awake in the foreground or during a job; dormant
-otherwise (`set_dormant`: every connection closed, arti's
-`DormantMode::Soft`, requests refused), so battery costs come only from
-§2.3's work.
+otherwise (`set_dormant`: every connection to a gateway closed, arti's
+`DormantMode::Soft`, requests refused). A dormant arti keeps its connections
+to its guards and its idle circuits, and wakes the processor two or three
+times a second, or about a thousand times for a circuit its 0.48.0 looks at
+too early (vos#130). Battery costs come only from §2.3's work where Tor and
+its runtime are shut down in place of that, as the library's own host does.
 
 **s4's screens** are carried as bytes between a socketpair's end s4 hands
 over (`screens_fd`, `IVosNode.screens`) and the onion's port 22, on a
@@ -2035,12 +2038,14 @@ builds nothing of VOS.
   from one minute up to 15 after failures, each wait but the clock's drawn
   between half and one and a half of that; an app the system wakes turns
   that off and calls `pass`. After a pass that ran by itself, and after five
-  minutes with no request, the client is dormant: its connections to homes
-  closed, arti's periodic tasks stopped. arti keeps its connection to its
-  guard and its idle circuits then, until the relay or the network ends
-  them. A close tells everything to stop, waits for a proof begun and for no
-  prompt, shuts Tor down and ends the library's threads but the store's. An
-  app reaches the flows, the status and the pass, and not the host itself.
+  minutes with no request, Tor is shut down with its runtime, and the next
+  request starts both from Tor's directory: a dormant arti keeps its
+  connection to its guard and wakes the processor. A start costs the
+  connection to the guard; the home's descriptor is fetched for each
+  connection to it, whether Tor rested or not. A close tells everything
+  to stop, waits for a proof begun and for no prompt, shuts Tor down and ends
+  the library's threads but the store's. An app reaches the flows, the
+  status and the pass, and not the host itself.
   It reaches homes alone, over their onions, and proves claims alone: no
   enrollment in another space.
 - **One engine:** every flow is `vos_light::space::Personal`'s over a

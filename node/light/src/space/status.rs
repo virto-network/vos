@@ -56,7 +56,7 @@ pub enum Phase {
 /// ([`Host::network`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Network {
-    /// Not started: nothing needed it yet, or the host says nothing of it.
+    /// It does not run: nothing needs it, or the host says nothing of it.
     #[default]
     Off,
     /// Starting, for the first request that needs it.
