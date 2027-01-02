@@ -27,8 +27,8 @@ pub trait Loaded {
 
 /// What a model is asked, checked as far as it can be without the model:
 /// `tokens` is not zero, and the schema is an object within
-/// [`SCHEMA`](crate::SCHEMA), [`DEPTH`](crate::DEPTH) and
-/// [`COUNT`](crate::COUNT).
+/// [`SCHEMA`](crate::SCHEMA), [`DEPTH`](crate::DEPTH),
+/// [`PARTS`](crate::PARTS) and [`COUNT`](crate::COUNT).
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct Task {

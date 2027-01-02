@@ -46,7 +46,7 @@ fn run<T: Decode + Send + 'static>(
 fn a_chip_has_the_model_write() {
     let dir = tempfile::tempdir().unwrap();
     let (weights, tokenizer) = Tiny::new(GgmlDType::Q4K).write(dir.path());
-    let (_device, chip) = open(dir.path(), Model::new(weights, tokenizer));
+    let (_device, chip) = open(dir.path(), Model::new(weights, tokenizer).schemas());
     // It may ask once the person lets it.
     assert_eq!(
         run::<scribe::About>(&chip, "who", &()),

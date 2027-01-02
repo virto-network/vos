@@ -7,5 +7,7 @@ fn main() -> std::io::Result<()> {
         eprintln!("give it the model's weights and its tokenizer.json");
         std::process::exit(2);
     };
-    vos_extension::serve(vos_model::Model::new(weights, tokenizer))
+    // A schema it fails on ends this program, and not the app.
+    let model = vos_model::Model::new(weights, tokenizer).schemas();
+    vos_extension::serve(model)
 }

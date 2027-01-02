@@ -377,6 +377,13 @@ fn a_dropped_model_ends_at_once() {
 #[test]
 fn what_cannot_be_asked_is_refused_before_the_model_loads() {
     let (model, hand) = held();
+    // A right schema too, unless the app takes them.
+    let plain = Complete {
+        schema: Some("{}".into()),
+        ..prompt("text", 1)
+    };
+    assert_eq!(complete(&model, &plain), Err(ModelError::Schema));
+    let model = model.schemas();
     let refused = |wrong: Complete| complete(&model, &wrong).unwrap_err();
     assert_eq!(refused(prompt("", 1)), ModelError::Prompt);
     assert_eq!(refused(prompt("text", 0)), ModelError::Tokens);
@@ -411,6 +418,7 @@ fn what_cannot_be_asked_is_refused_before_the_model_loads() {
 #[test]
 fn a_reply_fits_what_carries_it() {
     let (model, hand) = held();
+    let model = model.schemas();
     for _ in 0..2 {
         hand.go.send(()).unwrap();
     }

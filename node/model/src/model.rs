@@ -46,6 +46,8 @@ pub struct Model {
     waiting: usize,
     /// The most requests of one agent.
     per_agent: usize,
+    /// Chips may give a schema.
+    schemas: bool,
 }
 
 struct Shared {
@@ -126,6 +128,7 @@ impl Model {
             shared: Arc::new(shared),
             waiting: WAITING,
             per_agent: PER_AGENT,
+            schemas: false,
         }
     }
 
@@ -140,6 +143,18 @@ impl Model {
     /// them, and refuse more ([`ModelError::Busy`]): the others find a place.
     pub fn per_agent(mut self, requests: usize) -> Self {
         self.per_agent = requests;
+        self
+    }
+
+    /// Let a chip give a JSON schema its answer is to satisfy. Without this
+    /// it is refused ([`ModelError::Schema`]).
+    ///
+    /// A schema is a small program of the chip's, for a compiler that runs in
+    /// this process. What it may say is bounded, but a fault of that compiler
+    /// is the process's: its memory, or its end. Where the chips are not
+    /// known, run the model as a program of its own.
+    pub fn schemas(mut self) -> Self {
+        self.schemas = true;
         self
     }
 
@@ -169,7 +184,8 @@ impl Model {
             return Err(ModelError::Sampling);
         }
         let schema = match schema {
-            Some(schema) => Some(schema::read(&schema).ok_or(ModelError::Schema)?),
+            Some(schema) if self.schemas => Some(schema::read(&schema).ok_or(ModelError::Schema)?),
+            Some(_) => return Err(ModelError::Schema),
             None => None,
         };
         Ok(Task {

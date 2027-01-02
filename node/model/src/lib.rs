@@ -13,7 +13,7 @@ pub use backend::{Backend, Loaded, Stop, Task, Unmet};
 #[cfg(feature = "candle")]
 pub use candle::{Candle, big_cores};
 pub use model::{Model, PER_AGENT, WAITING};
-pub use schema::{COUNT, DEPTH, SCHEMA};
+pub use schema::{COUNT, DEPTH, PARTS, SCHEMA};
 /// What a [`Model`] is, and what its tests make to ask it.
 pub use vos_extension;
 
@@ -90,8 +90,8 @@ pub enum ModelError {
     /// context.
     #[codec(index = 2)]
     Tokens = 2,
-    /// The schema is no JSON object, is too large, or asks what the model
-    /// cannot be held to.
+    /// The app takes no schemas, or this one is no JSON object, is too large,
+    /// or asks what the model cannot be held to.
     #[codec(index = 3)]
     Schema = 3,
     /// The temperature is none there is.
