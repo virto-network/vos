@@ -258,50 +258,77 @@ fn the_kits_second_signature_and_resolution_decide_at_their_evidence() {
 }
 
 /// A device's veto of its own operation withdraws it once the veto's
-/// evidence is posted, contested by another device or not: cancelled, it
-/// matures never, and the signer may open it again, contested then by a new
-/// veto alone. Another device's veto contests it and no more, and a leave
-/// takes no veto of its signer's either.
+/// evidence is posted: cancelled, it matures never, and the signer may open
+/// it again. A leave takes no veto of its signer's.
 #[test]
 fn its_signers_veto_withdraws_an_operation() {
-    for contested in [false, true] {
-        let mut home = seasoned(3);
-        let removal = home.operate(admin(0), "remove", 2u32).unwrap();
-        if contested {
-            home.operate(admin(2), "veto", removal).unwrap();
-            assert_eq!(state(&home, sync(0), removal), OpState::Contested);
-        }
-        let veto = home.unevidenced(admin(0), "veto", removal).unwrap();
-        assert_eq!(
-            state(&home, sync(0), removal),
-            OpState::Contested,
-            "a veto stops it at the call and withdraws it at its evidence"
-        );
-        home.post(sync(0), device(0).admin, "veto", veto, Attached::default())
-            .unwrap();
-        assert_eq!(
-            cancelled(state(&home, sync(0), removal)),
-            Some(Cancel::Veto)
-        );
-        assert_eq!(
-            home.operate(admin(1), "veto", removal),
-            Err(PersonalError::NoOperation)
-        );
-        home.pass(10 * MINUTE);
-        home.wake(sync(0)).unwrap();
-        assert_eq!(standing(&home, sync(0), 2), Standing::Active);
+    let mut home = seasoned(3);
+    let removal = home.operate(admin(0), "remove", 2u32).unwrap();
+    let veto = home.unevidenced(admin(0), "veto", removal).unwrap();
+    assert_eq!(
+        state(&home, sync(0), removal),
+        OpState::Contested,
+        "a veto stops it at the call and withdraws it at its evidence"
+    );
+    home.evidenced(0, "veto", veto).unwrap();
+    assert_eq!(
+        cancelled(state(&home, sync(0), removal)),
+        Some(Cancel::Veto)
+    );
+    assert_eq!(
+        home.operate(admin(1), "veto", removal),
+        Err(PersonalError::NoOperation)
+    );
+    home.pass(10 * MINUTE);
+    home.wake(sync(0)).unwrap();
+    assert_eq!(standing(&home, sync(0), 2), Standing::Active);
+    let again = home.operate(admin(0), "remove", 2u32).unwrap();
+    assert_eq!(state(&home, sync(0), again), OpState::Pending);
 
-        let again = home.operate(admin(0), "remove", 2u32).unwrap();
-        assert_eq!(state(&home, sync(0), again), OpState::Pending);
-        home.operate(admin(2), "veto", again).unwrap();
-        assert_eq!(state(&home, sync(0), again), OpState::Contested);
-    }
     let mut home = seasoned(3);
     let leave = home.unevidenced(admin(0), "remove", 0u32).unwrap();
     assert_eq!(
         home.operate(admin(0), "veto", leave),
         Err(PersonalError::Leaving)
     );
+}
+
+/// Once another device vetoed an operation its signer's veto changes
+/// nothing, the other's called before it or between its call and its
+/// evidence: the operation stays
+/// contested and holds its place, so its signer opens no other of it, until
+/// the kit decides.
+#[test]
+fn its_signers_veto_withdraws_nothing_another_device_vetoed() {
+    for before in [true, false] {
+        let mut home = seasoned(4);
+        let removal = home.operate(admin(0), "remove", 2u32).unwrap();
+        if before {
+            home.operate(admin(2), "veto", removal).unwrap();
+        }
+        let veto = home.unevidenced(admin(0), "veto", removal).unwrap();
+        if !before {
+            home.operate(admin(2), "veto", removal).unwrap();
+        }
+        home.evidenced(0, "veto", veto).unwrap();
+        assert_eq!(state(&home, sync(0), removal), OpState::Contested);
+        assert_eq!(
+            home.operate(admin(0), "veto", removal),
+            Err(PersonalError::Vetoed)
+        );
+        assert_eq!(
+            home.operate(admin(0), "remove", 2u32),
+            Err(PersonalError::Pending)
+        );
+        home.pass(10 * MINUTE);
+        home.wake(sync(0)).unwrap();
+        assert_eq!(state(&home, sync(0), removal), OpState::Contested);
+        home.operate(KIT, "resolve", (removal, false)).unwrap();
+        assert_eq!(
+            cancelled(state(&home, sync(0), removal)),
+            Some(Cancel::Resolved)
+        );
+    }
 }
 
 /// Of two removals aimed at each other, the one its signer withdraws

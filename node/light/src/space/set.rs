@@ -352,7 +352,8 @@ impl<H: Host> Personal<H> {
     }
 
     /// An operation open vetoed, by the admin key: another device's is
-    /// contested, the kit's cancelled, and this device's own withdrawn.
+    /// contested, the kit's cancelled, and this device's own withdrawn
+    /// unless another device vetoed it.
     pub fn veto(&self, prompts: &dyn Prompts, index: u64) -> Result<Posted, Error> {
         let veto = Unplaced::of(|place| msg::Veto { place, op: index });
         self.operation(prompts, |held, prompts| {

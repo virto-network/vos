@@ -234,10 +234,19 @@ fn a_removal_whose_rival_is_withdrawn_is_carried() {
 }
 
 /// Operators assert that one of two removals aimed at each other was
-/// withdrawn, which its signer never vetoed: the other stays contested, and
-/// its maturity is `Unsigned` on every device.
+/// withdrawn, which its signer never vetoed, or vetoed after another
+/// device: the other stays contested, and its maturity is `Unsigned` on
+/// every device.
 #[test]
-fn a_withdrawal_no_signer_made_lifts_no_contest() {
+fn a_withdrawal_no_signer_may_make_lifts_no_contest() {
+    for vetoes in [&[][..], &[1, 0]] {
+        unlifted_by(vetoes);
+    }
+}
+
+/// [`a_withdrawal_no_signer_may_make_lifts_no_contest`], with the devices
+/// of `vetoes` vetoing the removal asserted withdrawn, in turn.
+fn unlifted_by(vetoes: &[usize]) {
     let (mut home, mut phones) = seasoned(3);
     let mut rivals = [0u64; 2];
     for (signer, target) in [(0, 2u32), (2, 0)] {
@@ -245,6 +254,11 @@ fn a_withdrawal_no_signer_made_lifts_no_contest() {
         rivals[signer / 2] = operate(&mut home, &admin, &sync, "remove", target.encode(), None);
     }
     let [dropped, kept] = rivals;
+    for &by in vetoes {
+        let (admin, sync) = (phones[by].admin.clone(), phones[by].sync.clone());
+        operate(&mut home, &admin, &sync, "veto", dropped.encode(), None);
+        assert_eq!(state(&home, &phones[0], dropped), OpState::Contested);
+    }
     home.pass(policy().operation_delay_ms);
     for phone in &mut phones {
         let (cursor, before) = phone.group().view();

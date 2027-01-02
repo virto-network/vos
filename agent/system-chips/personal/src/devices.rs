@@ -550,7 +550,8 @@ impl Personal {
 
     /// `device`'s veto of the operation at `index`: the kit's is cancelled,
     /// a device's contested, and its signer's own withdraws it once the
-    /// veto's evidence is posted ([`Personal::evidenced_call`]).
+    /// veto's evidence is posted, while no other device's stands
+    /// ([`Personal::evidenced_call`]).
     pub(crate) fn veto_operation(
         &mut self,
         now: u64,
@@ -668,8 +669,10 @@ impl Personal {
     /// The admin call at `index`, its evidence now posted: a leave
     /// matures, the kit's second signature matures its regroup, the kit's
     /// resolution decides its contest, and a device's veto of its own
-    /// operation withdraws it. A device's second signature or resolution,
-    /// which a log may hold, decides nothing.
+    /// operation withdraws it, unless another device vetoed it: what one
+    /// contested is the kit's to decide, so its signer cannot withdraw it
+    /// and open it again. A device's second signature or resolution, which
+    /// a log may hold, decides nothing.
     pub(crate) fn evidenced_call(&mut self, ctx: &mut Command<Self>, index: u64, now: u64) {
         match self.log.entries.get(&index).map(|entry| entry.body) {
             Some(Body::Operation { .. }) => self.evidenced_leave(ctx, index, now),
@@ -689,7 +692,12 @@ impl Personal {
             Some(Body::Veto { by, op, .. })
                 if self
                     .open_at(op)
-                    .is_ok_and(|operation| operation.by == Signer::Device(by)) =>
+                    .is_ok_and(|operation| operation.by == Signer::Device(by))
+                    && self
+                        .operations
+                        .vetoes
+                        .prefix(&op)
+                        .all(|(vetoer, ())| vetoer == by) =>
             {
                 self.cancel(op, Cancel::Veto, now);
             }

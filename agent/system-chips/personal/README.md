@@ -69,7 +69,7 @@ removal takes effect, even if it is new or lost.
 No device can shorten another's wait. A veto cancels what the recovery kit
 asked for. What a device asked for it only holds, until the kit decides
 (`resolve`): so keep the kit safe. A device takes back what it asked for
-with its own `veto`.
+with its own `veto`, as long as no other device has objected.
 
 Whether an admin key is hardware-held is the device's own word. It decides
 only whether that device waits to add another. Only a device that has been

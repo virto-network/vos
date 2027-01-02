@@ -795,9 +795,11 @@ checks the same in `node/light/src/group/{set,state,follow}.rs`):
    contested; by `d` itself, a leave (rule 10).
 3. **Being targeted suspends no right,** the target's veto included.
 4. **Veto:** any active device may veto a pending operation: contested, it
-   does not mature. Its signer's own veto withdraws it: cancelled at the
-   veto's evidence, contested or not, and a removal it was contesting is
-   contested by it no more.
+   does not mature. Its signer's own veto withdraws it while no other
+   device has vetoed it: cancelled at the veto's evidence, and a removal it
+   was contesting is contested by it no more. Once another device's veto
+   stands, its signer's changes nothing. **Why:** withdrawn then, it could
+   be opened again and again, each time needing a new veto.
 5. **A contest is resolved** by the kit alone, at once (`resolve`). Two
    removals aimed at each other are one contest. Without the kit, nothing
    contested matures.
@@ -830,8 +832,9 @@ its daily allowance, 4). Bounds: one open operation of each kind a target
 or agent, two a signer, eight live devices; a call settles at most four due
 steps first, in time order, so no step grows with what an adversary queued
 (settling handlers declare 40M gas; the worst call in a full set takes
-15.2M [measured, deterministic gas]). Delays are the policy's
-(`operation_delay_ms`, `kit_delay_ms`, `probation_ms`, `seasoning_ms`).
+15.2M [measured, deterministic gas], and a test holds it under 20M).
+Delays are the policy's (`operation_delay_ms`, `kit_delay_ms`,
+`probation_ms`, `seasoning_ms`).
 
 *Why a leave waits on nothing:* it only lowers its signer's power; the
 delay and veto exist so a removal a device did not ask for can be answered,
