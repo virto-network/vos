@@ -306,6 +306,21 @@ async fn allow(chip: &Chip) -> Result<(), Error> {
   workflow's last step is in none of them. Rebuilding the state asks nothing
   again.
 
+### A lot of data
+
+A request's arguments and its reply are at most 64 KiB each, and a workflow's
+memory is kept where it waits. So a chip takes in little, and the bulk, such as
+a recording, stays with the extension and the app:
+
+- **Answer with a root, a length and a handle:** the root of a hash tree over
+  the bulk's chunks, how long it is, and a number the extension finds it by.
+- **Have a method that reads a range,** by the handle, an offset and a length,
+  and gives the hashes that lead from it to the root. Against a hash of the
+  whole, a chip cannot check a range.
+- **The root is the name, the handle a shortcut:** a handle ends with the
+  process, while the chip's state and a request asked again outlive it. So let
+  the extension find the bulk by its root too.
+
 ## An agent is a unit
 
 `agent.delete()` removes an agent for good, with its chips and their state.
