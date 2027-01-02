@@ -71,6 +71,20 @@ fn asleep(name: &str) {
     }
 }
 
+/// None of the library's threads is left. One that was joined stays in the
+/// kernel's list for a moment, a tenth of a second on a busy host.
+fn none_left() {
+    let began = Instant::now();
+    while all_threads() > 0 {
+        assert!(
+            began.elapsed() < Duration::from_secs(2),
+            "{}",
+            all_threads()
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
 /// Those named `name`.
 fn threads(name: &str) -> usize {
     let tasks = std::fs::read_dir("/proc/self/task").unwrap();
@@ -156,7 +170,7 @@ impl Device {
         assert_eq!(space.close(), Closed::Now);
         assert!(began.elapsed() < BOUND, "{:?}", began.elapsed());
         assert_eq!(space.close(), Closed::Before);
-        assert_eq!(all_threads(), 0);
+        none_left();
         let version = space.status().unwrap().version;
         let mut context = Context::from_waker(Waker::noop());
         let changed = pin!(space.changed(version)).poll(&mut context);
@@ -553,7 +567,7 @@ fn a_prompt_may_close_the_space() {
                 let began = Instant::now();
                 space.close();
                 assert!(began.elapsed() < BOUND);
-                assert_eq!(all_threads(), 0);
+                none_left();
             }
             Ok(())
         },
@@ -570,7 +584,7 @@ fn a_drop_closes_the_space() {
     let space = device.claimed();
     assert!(all_threads() > 0);
     drop(space);
-    assert_eq!(all_threads(), 0);
+    none_left();
     let space = device.open();
     assert_eq!(space.status().unwrap().phase, Phase::Held);
     device.close(space);
@@ -676,7 +690,7 @@ fn close_during_a_claim(device: &Device, at: impl Fn(&Running) -> bool) {
         // What begins after is stopped too, and starts nothing.
         assert_eq!(device.claim(&space, &device.phone), Err(Error::Stopped));
         assert_eq!(space.pass(), Err(Error::Stopped));
-        assert_eq!(all_threads(), 0);
+        none_left();
     });
     drop(space);
     device.world.delay(Delays::default());
@@ -742,7 +756,7 @@ fn a_close_waits_for_no_prompt() {
         let began = Instant::now();
         space.close();
         assert!(began.elapsed() < BOUND);
-        assert_eq!(all_threads(), 0);
+        none_left();
         answer.send(()).unwrap();
         assert_eq!(claiming.join().unwrap(), Err(Error::Stopped));
     });
