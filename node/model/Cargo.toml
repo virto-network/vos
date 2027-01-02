@@ -3,6 +3,8 @@ name = "vos-model"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+# The one there is a program of its own, below.
+autoexamples = false
 description = "An extension that answers VOS chips with text from a language model on the device."
 
 [features]
@@ -17,10 +19,14 @@ candle = [
     "dep:toktrie_hf_tokenizers",
 ]
 
-# The model as a program of its own.
-[[example]]
-name = "model"
+# The model as a program of its own, which the tests start: cargo builds it for
+# them, and not for a crate that depends on this one.
+[[bin]]
+name = "model-program"
+path = "examples/model.rs"
 required-features = ["candle"]
+test = false
+doc = false
 
 [dependencies]
 vos-extension = { workspace = true }
