@@ -325,6 +325,28 @@ fn an_operation_of_a_later_release_is_held_then_replayed() {
     ));
 }
 
+/// A chip built again at its release, its programs the same and its ELF
+/// another, as from another path: it installs over the first, whose state
+/// stays, and the first over it.
+#[test]
+fn a_release_built_again_installs_over_itself() {
+    let agent = common::agent();
+    let (first, _) = device_books();
+    let mut elf = std::fs::read(programs::program_elf("vos-device-book")).unwrap();
+    elf.push(0);
+    let again = vos_light::release::package(&elf, first.release).unwrap();
+    assert_eq!(again.programs, first.programs);
+    assert_ne!(again.derivation.elf, first.derivation.elf);
+    let device = Device::new(agent, BOOK, &first);
+    device.done("label", (1u32, "phone".to_string()).encode());
+    for package in [&again, &first] {
+        let installed = device.light.install(BOOK, package, Vec::new()).unwrap();
+        assert!(matches!(installed, Outcome::Done(_)), "{installed:?}");
+        assert_eq!(labels(&device), [(1, "phone".to_string())]);
+        assert_eq!(device.light.release(BOOK).unwrap(), Some(first.release));
+    }
+}
+
 /// A peer's operations that no device records: a label past its bound,
 /// which the handler refuses; arguments that do not decode; arguments past
 /// what a call takes; and a command, which no merge entry runs. Each is

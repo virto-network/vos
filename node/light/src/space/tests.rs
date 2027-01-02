@@ -233,6 +233,31 @@ fn a_local_chip_is_upgraded_in_place() {
     assert!(!stores::install(&light, &artifacts.books).unwrap());
 }
 
+/// A store whose local chips were installed from other ELFs of the same
+/// programs at the same release opens, and takes their next release.
+#[test]
+fn a_store_of_other_elfs_opens_and_is_upgraded() {
+    let directory = tempfile::tempdir().unwrap();
+    let artifacts = artifacts();
+    let changed = |change: &dyn Fn(&mut crate::release::Package)| {
+        let books = artifacts.books.iter().map(|(instance, package)| {
+            let mut package = crate::release::Package::decode_exact(package).unwrap();
+            change(&mut package);
+            (*instance, package.encode())
+        });
+        Artifacts {
+            agent: artifacts.agent.clone(),
+            books: books.collect(),
+        }
+    };
+    let earlier = changed(&|package| package.derivation.elf[0] ^= 1);
+    drop(stores::open(directory.path(), &earlier).unwrap());
+    let (_, light) = stores::open(directory.path(), &artifacts).unwrap();
+    assert!(!stores::install(&light, &artifacts.books).unwrap());
+    let next = changed(&|package| package.release += 1);
+    assert!(stores::install(&light, &next.books).unwrap());
+}
+
 /// A device's operations held for a run that faulted: opening the personal
 /// space runs them again, the one that runs applied and the garbage beside
 /// it quarantined, its device named until the user acknowledges it and

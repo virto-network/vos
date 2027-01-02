@@ -34,7 +34,7 @@ use vos_agent_abi::abi::Failure;
 use vos_agent_abi::abi::cap::Target;
 use vos_agent_abi::ids::{InstanceId, MethodId, Principal};
 use vos_agent_abi::merge::{Cutoff, Origin};
-use vos_agent_abi::records::{Installed, stored};
+use vos_agent_abi::records::{Derivation, Installed, stored};
 use vos_agent_abi::result::{Outcome, Run, Step, split_output};
 use vos_agent_abi::{Decode, Encode, SpaceId, WindowClock, keys};
 use vos_exec::{Fault, Machines, ProgramStore, StateReader, decode, panic_message};
@@ -388,8 +388,15 @@ impl Light {
         if let Some(installed) = release(&snapshot, instance)? {
             let over = snapshot.record::<Installed>(&keys::installed(instance))?;
             let over = over.ok_or(StoreError::Corrupt)?;
+            // The same programs are the same release whatever ELF they came
+            // from: a build elsewhere, or another description, moves its
+            // hash alone.
+            let over = Derivation {
+                elf: package.derivation.elf,
+                ..over.derivation
+            };
             if package.release < installed
-                || (package.release == installed && over.derivation != package.derivation)
+                || (package.release == installed && over != package.derivation)
             {
                 return Err(Error::Release { installed });
             }
