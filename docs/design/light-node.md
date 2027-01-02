@@ -2000,6 +2000,7 @@ full vanguards on, PoW when a release declares it.
 | crate | what it holds of this design |
 |---|---|
 | `vos-light` (`node/light`) | merge and query dispatch over its store, the embedded release artifacts, the device prover path, the node-API client, sealed sync, the device group through `vmls`, the personal space's flows (`space`), arti's client behind a feature; its device library (secrets, wire, the tree keeper) |
+| `vos-embed` (`node/embed`) | the personal space for an app that links it, its feature `personal`: a claim, the passes and forgetting over `vos_light::space::Running`, each prompt a value the app answers |
 | `vos-facility` (on the `android-apps` branch, §2.2) | the `vos.credential` facility's cdylib and the `:vos` service: the Binder interfaces, Tor, the jobs, the personal space's screens (§2.2, §7.3) |
 | `vmls` (`support/vmls`) | one MLS layer over mls-rs [E12] (§3.4) |
 | `vos-exec` (`node/exec`) | the executor's host-call layer, linked by `vos-node` and `vos-light` |

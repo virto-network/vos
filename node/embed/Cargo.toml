@@ -10,6 +10,18 @@ description = "What an app links to hold VOS agents and their chips on its own d
 # the node's proofs, whose prover needs a nightly compiler. Without it the
 # crate builds on stable Rust, 1.90 the oldest (`just check-embed-stable`).
 device-kernels = ["vos-node/proofs"]
+# The person's space: this device claims one at a home and keeps to it, over
+# the light node, its Tor client and its prover. It needs a nightly compiler.
+personal = [
+    "dep:vos-light",
+    "dep:vos-personal",
+    "dep:vos-pvm-precompiles",
+    "dep:zeroize",
+    "dep:tracing",
+]
+# The release build of the file of programs `personal` takes, from ELFs
+# (`examples/parts.rs`), on the host that builds an app: no app enables it.
+parts = ["personal", "vos-light/release"]
 
 # An extension its tests start as a program, which cargo builds for them: no
 # part of the crate for one that depends on it.
@@ -18,6 +30,14 @@ name = "oracle-program"
 path = "tests/bin/oracle.rs"
 test = false
 doc = false
+
+[[example]]
+name = "parts"
+required-features = ["parts"]
+
+[[example]]
+name = "space"
+required-features = ["personal"]
 
 [dependencies]
 # The node, and its client over the node in process.
@@ -35,6 +55,13 @@ ed25519-dalek = "3"
 getrandom = "0.2"
 hex = "0.4"
 smol = "2"
+# The person's space, what its statuses name, the hash of its file of
+# programs, its secrets and its log.
+vos-light = { workspace = true, features = ["tor"], optional = true }
+vos-personal = { workspace = true, optional = true }
+vos-pvm-precompiles = { workspace = true, optional = true }
+zeroize = { version = "1", optional = true }
+tracing = { version = "0.1", optional = true }
 
 [dev-dependencies]
 # The node's store as rows, for what an agent keeps of an answer.
@@ -46,5 +73,8 @@ counter = { path = "../../agent/test-chips/counter" }
 # A chip that asks an extension, and the interface it asks it by.
 asker = { path = "../../agent/test-chips/asker" }
 tempfile = "3"
+# The example's keys of a space, in files.
+hmac = "0.12"
+sha2 = "0.10"
 # A runtime an app may await on, which the crate itself has nothing of.
 tokio = { version = "1", features = ["rt-multi-thread", "time"] }

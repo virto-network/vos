@@ -6,6 +6,8 @@ mod error;
 mod key;
 mod open;
 mod pending;
+#[cfg(feature = "personal")]
+pub mod personal;
 mod status;
 mod theirs;
 
