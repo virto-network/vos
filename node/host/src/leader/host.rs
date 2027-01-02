@@ -148,8 +148,6 @@ impl Leader {
                         extension,
                         ask,
                         responder,
-                        agent: Arc::downgrade(&self.agent),
-                        sequence,
                         until,
                     });
                 }

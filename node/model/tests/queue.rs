@@ -3,13 +3,13 @@
 
 mod asking;
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use asking::{Coming, LONG, ask, ask_as, complete, prompt};
+use asking::{Coming, LONG, ask, ask_as, ask_while, complete, prompt};
 use vos_extension::{AgentId, Ask, Extension, Failure, InstanceId, Responder, method};
 use vos_model::{
     About, Backend, Complete, Completion, Loaded, Model, ModelError, Sampling, Stop, Task, Unmet,
@@ -281,6 +281,31 @@ fn a_model_that_does_not_stop_keeps_no_one_waiting() {
         hand.go.send(()).unwrap();
     }
     assert_eq!(next.came(), says("next"));
+    assert_eq!(hand.next(), "next");
+}
+
+/// The model ends what nobody waits for any more, and one that waits for the
+/// model takes no place and is not asked.
+#[test]
+fn what_nobody_waits_for_is_let_go() {
+    let (model, hand) = held();
+    let model = model.waiting(1);
+    let waits = Arc::new(AtomicBool::new(true));
+    let _forever = ask_while(&model, &prompt("forever", 1), &waits);
+    assert_eq!(hand.next(), "forever");
+    waits.store(false, Ordering::SeqCst);
+    let first = asks(&model, "first");
+    assert_eq!(hand.next(), "first");
+    waits.store(true, Ordering::SeqCst);
+    let _gone = ask_while(&model, &prompt("gone", 1), &waits);
+    let refused = asks(&model, "more");
+    assert_eq!(refused.came::<Completion>(), Ok(Err(ModelError::Busy)));
+    waits.store(false, Ordering::SeqCst);
+    let next = asks(&model, "next");
+    for (coming, text) in [(first, "first"), (next, "next")] {
+        hand.go.send(()).unwrap();
+        assert_eq!(coming.came(), says(text));
+    }
     assert_eq!(hand.next(), "next");
 }
 

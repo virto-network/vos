@@ -93,16 +93,43 @@ pub fn method(name: &str) -> MethodId {
 
 /// Where the answer to an [`Ask`] goes, once, from any thread. Dropped
 /// without one, it fails the request ([`Failure::Trapped`]). An answer
-/// nobody waits for any more goes nowhere: the workflow's deadline passed, or
-/// the extension's time, the agent was deleted, or the node stopped.
+/// nobody waits for any more ([`Responder::is_awaited`]) goes nowhere.
 #[must_use = "dropped, it fails the request"]
-pub struct Responder(Option<Box<dyn FnOnce(Answer) + Send + Sync>>);
+pub struct Responder {
+    answered: Option<Box<dyn FnOnce(Answer) + Send + Sync>>,
+    /// None if somebody always waits.
+    awaited: Option<Box<dyn Fn() -> bool + Send + Sync>>,
+}
 
 impl Responder {
     /// One that gives its answer, [`Answer::Done`] or [`Answer::Failed`], to
     /// `answered`: the node's, or of an extension's tests.
     pub fn new(answered: impl FnOnce(Answer) + Send + Sync + 'static) -> Self {
-        Self(Some(Box::new(answered)))
+        Self {
+            answered: Some(Box::new(answered)),
+            awaited: None,
+        }
+    }
+
+    /// The same, its answer waited for while `awaited` says so, which is
+    /// asked often, from any thread, and is to be quick.
+    pub fn awaited_while(mut self, awaited: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+        self.awaited = Some(Box::new(awaited));
+        self
+    }
+
+    /// Whether anybody waits for the answer: not once the node finds that the
+    /// workflow's deadline passed, or the extension's time, that the agent was
+    /// deleted, or that it is to stop. Then nobody will again, so long work
+    /// looks at this between its steps, and ends.
+    ///
+    /// The node looks at the two times only while it leads the agent, so bound
+    /// the work by [`Ask::within`] too.
+    ///
+    /// In a program ([`serve`]) it says so only once the app is done with the
+    /// program, or gone: the app does not tell it of one request.
+    pub fn is_awaited(&self) -> bool {
+        self.awaited.as_ref().is_none_or(|awaited| awaited())
     }
 
     /// The method's reply. One that encodes past [`cap::REPLY`] fails the
@@ -136,7 +163,7 @@ impl Responder {
     }
 
     fn give(&mut self, answer: Answer) {
-        let Some(answered) = self.0.take() else {
+        let Some(answered) = self.answered.take() else {
             return;
         };
         let long = match &answer {

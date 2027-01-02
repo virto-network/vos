@@ -53,7 +53,7 @@ pub struct Model {
 /// How the process ends once its model is lost.
 const LOST: i32 = 1;
 
-struct Shared {
+pub(crate) struct Shared {
     /// What the thread that answers works with, for as long as it runs.
     backend: Mutex<Box<dyn Backend>>,
     state: Mutex<State>,
@@ -222,6 +222,11 @@ impl Model {
             waiter: Waiter { until, responder },
         };
         let mut state = self.shared.lock();
+        // Those nobody waits for any more make room.
+        let (requests, gone) = std::mem::take(&mut state.requests)
+            .into_iter()
+            .partition::<VecDeque<_>, _>(|request| request.waiter.responder.is_awaited());
+        state.requests = requests;
         // One beside those that wait, unless the model is at it.
         let places = self.waiting.saturating_add(usize::from(state.at.is_none()));
         let waiting = state.requests.iter().filter(|other| other.agent == agent);
@@ -244,6 +249,7 @@ impl Model {
         drop(state);
         self.shared.changed.notify_all();
         // Answered with nothing locked.
+        drop(gone);
         if let Some(request) = refused {
             request.waiter.responder.refuse(&ModelError::Busy);
         }
@@ -254,7 +260,7 @@ impl Model {
 
     /// Start the threads, but those that run.
     fn start(&self, state: &mut State) -> std::io::Result<()> {
-        let work: [fn(&Shared); 2] = [Shared::keep_time, Shared::answer];
+        let work: [fn(&Arc<Shared>); 2] = [|shared| shared.keep_time(), Shared::answer];
         for work in &work[state.threads.len()..] {
             let (shared, work) = (Arc::clone(&self.shared), *work);
             let thread = thread::Builder::new().name("model".into());
@@ -355,7 +361,7 @@ impl Shared {
     }
 
     /// Answer what comes, until the extension is dropped, past any panic.
-    fn answer(&self) {
+    fn answer(self: &Arc<Self>) {
         let mut backend = self.backend.lock().unwrap_or_else(PoisonError::into_inner);
         let mut answer = || self.answer_by(&mut **backend);
         while catch_unwind(AssertUnwindSafe(&mut answer)).is_err() {
@@ -365,10 +371,10 @@ impl Shared {
         }
     }
 
-    fn answer_by(&self, backend: &mut dyn Backend) {
+    fn answer_by(self: &Arc<Self>, backend: &mut dyn Backend) {
         let mut loaded: Option<Box<dyn Loaded>> = None;
         while let Some((asked, until)) = self.next(&mut loaded) {
-            let stop = Stop::new(&self.dropped, until);
+            let stop = Stop::new(&self.dropped, until, self);
             let met = AssertUnwindSafe(|| self.meet(&mut *backend, &mut loaded, &asked, &stop));
             let met = match stop.is_due() {
                 true => Err(Unmet::Stopped),
@@ -395,8 +401,10 @@ impl Shared {
                 match met {
                     Ok(Met::About(about)) => waiter.responder.reply(&about),
                     Ok(Met::Complete(completion)) => waiter.responder.reply(&completion),
-                    // Dropped, the extension answers nobody.
-                    Err(ModelError::Time) if self.dropped.load(Ordering::Relaxed) => {}
+                    // What nobody waits for is let go, not told of a time.
+                    Err(ModelError::Time)
+                        if self.dropped.load(Ordering::Relaxed)
+                            || !waiter.responder.is_awaited() => {}
                     Err(error) => waiter.responder.refuse(&error),
                 }
             }
@@ -405,6 +413,13 @@ impl Shared {
                 std::process::exit(LOST);
             }
         }
+    }
+
+    /// Whether anybody waits for the answer to the request the model is at.
+    pub(crate) fn is_awaited(&self) -> bool {
+        let state = self.lock();
+        let running = state.running.as_ref();
+        running.is_some_and(|waiter| waiter.responder.is_awaited())
     }
 
     /// The model is at no request: who waits for the last one, if anyone.

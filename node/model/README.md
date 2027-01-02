@@ -83,12 +83,32 @@ catches itself. A hook the app sets later takes its place, and stays.
 
 ### Threads
 
-**On a phone, set `CANDLE_NUM_THREADS` to the number of big cores** before the
-first request. Candle reads it once, and takes every core on Android otherwise:
-the small ones then hold up the big ones. `vos_model::big_cores()` counts them.
-An Android app sets it with `Os.setenv` as it starts, before it has threads; a
-program in its `Command`. More threads than cores that are free is far slower,
-on any machine.
+**On an Android phone with small cores and three big ones or more, set
+`CANDLE_NUM_THREADS` to one fewer than the big ones** before the first request,
+and [build with the flags](#what-it-costs). `vos_model::most_threads()` gives the
+number: a core is big if it is within a tenth of the largest. Asked to read 128
+tokens and write 65, the phone measured below, which was at rest, takes:
+
+| | One thread fewer, 3 | For each big core, 4 | Every core, 8 |
+|---|---|---|---|
+| With the flags | 3.9 s | 6.4 s * | not measured |
+| Without them | 5.1 s | 4.6 to 5.5 s | 6.6 s |
+
+\* Built for `i8mm` too. Without the flags, one thread fewer is steadier, not
+faster.
+
+**With one or two big cores, or all alike, it gives none:** no such phone was
+measured. Candle then takes every core. The app's log warns of that where some
+are small, but not of a model that runs as a program. On the phone below, without
+the flags, every core wrote at 60% of the speed of 3 threads, and read a third
+faster. So try what is fastest on such a phone.
+
+Candle reads the variable once, and otherwise takes every core on Android, where
+the small ones hold up the big ones. One fewer, because Android may park a big
+core: with a thread for each, writing is then at half its speed or less. An app
+sets it with `Os.setenv` as it starts, before it has threads; `model-program`
+does so itself where there is a number. More threads than cores that are free is
+far slower, on any machine.
 
 Candle's threads are the whole process's. They sleep between requests, and stay
 when the device closes. **Should one of them panic, they are lost:** every
@@ -227,30 +247,49 @@ Give each string a `maxLength`: a small model may not end one by itself.
 
 ## What it costs
 
-With TinyLlama 1.1B chat, Q4_K_M, a file of 638 MiB:
+With TinyLlama 1.1B chat, Q4_K_M, a file of 638 MiB, on 4 threads of an Intel
+i5-1340P, a laptop's processor, and on a Fairphone 6 with the flags and the 3
+threads it should have:
 
-| On 4 threads of an Intel i5-1340P, a laptop's processor | |
-|---|---|
-| Reading a prompt of 128 tokens | 212 tokens a second |
-| Writing | 49 tokens a second |
-| A prompt of 2000 tokens, and 40 written | 20 s |
-| From a request to the first token, the model not loaded | 0.8 to 1.8 s |
-| Memory, at most, with a short prompt | 0.92 GiB |
-| Memory, at most, with 2000 tokens | 1.01 GiB |
-| What an aarch64 Android program grows by, stripped | 5 MB |
+| | Laptop | Phone | Phone, small cores |
+|---|---|---|---|
+| Reading a prompt of 128 tokens, tokens a second | 212 | 86 | 19 |
+| Writing, tokens a second | 49 | 28 | 8 |
+| A prompt of 2000 tokens, and 40 written | 20 s | | |
+| From a request to the first token, the model not loaded | 0.8 to 1.8 s | 2.6 to 3.5 s * | |
+| Memory, at most, with a short prompt | 0.92 GiB | 0.70 GiB * | |
+| Memory, at most, with 2000 tokens | 1.01 GiB | 0.73 GiB * | |
 
-- **No build needs flags:** candle picks its kernels for the processor as it
-  runs. Do not set `MISTRALRS_FORCE_AVXVNNI`, which makes it pick some that not
-  every processor has: where one lacks them, each request answers `Model`. An x86-64 app that only runs where AVX2 and FMA are gains some speed
-  from `-C target-feature=+avx2,+fma,+f16c`.
+\* On 4 threads, without the flags. So built, the phone takes 33 to 38 s to read
+1900 tokens. An Android program grows by 5 MB, stripped.
+
+- **Build for Android with `-C target-feature=+dotprod,+fp16`,** worth about a
+  quarter with the [threads](#threads) set. **Such a build crashes on a phone
+  without these features,** so an app has one without them too, and picks before
+  it loads either: the `Features` in `/proc/cpuinfo` are to have `asimddp`,
+  `fphp` and `asimdhp`. In the build with the flags,
+  `is_aarch64_feature_detected!` says yes on every phone.
+- **No other build needs flags:** candle picks its kernels for the processor as
+  it runs. An x86-64 app that only runs where AVX2 and FMA are gains some speed
+  from `-C target-feature=+avx2,+fma,+f16c`. Do not set
+  `MISTRALRS_FORCE_AVXVNNI`, which makes candle pick kernels that not every
+  processor has: where one lacks them, each request answers `Model`.
+- **In the background an app may have the small cores alone,** as seen on this
+  one phone. 1000 tokens read and 1000 written take 3 minutes there at least, and
+  in front 50 seconds at least. The 120 seconds [above](#in-an-app) are over there
+  after at most 900 written to a short prompt, or 570 by the build without the
+  flags. All of these are computed from the speeds of short prompts, and a long
+  one is read more slowly. So on a phone set `context` to 500 or so, or give a
+  request more time.
 - **The model loads at the first request**, and stays until the device closes,
   or for the time `idle` sets.
 - **A request's own memory** is 45 KiB for each token of its prompt and of
   `tokens`, in this model: 90 MiB for all of its context, 2048.
-- **A device or chip that is done with it waits for nothing:** a generation
-  ends within one step of the model when its time is over or the device closes.
-  Loading ends first: up to a few seconds. A request is told in time all the
-  same, and the next one waits.
+- **What nobody waits for ends within one step of the model:** when its time is
+  over, its agent is deleted or the device closes. Loading ends first: up to a
+  few seconds. A request is told in time all the same, and the next one waits.
+  A program ends as soon when the device closes or the app is gone, but is not
+  told that an agent is deleted: it goes on until the request's time is over.
 - **A file is refused** if its header is over 64 MiB, or if the context would
   take more than 256 MiB or 4 times the file's size, whichever is larger. Lower
   `context` then.

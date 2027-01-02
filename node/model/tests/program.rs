@@ -44,6 +44,31 @@ fn a_program_answers_and_outlives_a_request_of_all_its_time() {
     assert_eq!(complete(&worker, &bound), Ok(yes));
 }
 
+/// Closed under more than it answers in seconds, the program ends at once.
+#[test]
+fn a_program_ends_with_its_device() {
+    let dir = tempfile::tempdir().unwrap();
+    let (weights, tokenizer) = Tiny::new(GgmlDType::Q4K).write(dir.path());
+    let mut command = Command::new(env!("CARGO_BIN_EXE_model-program"));
+    command.args([weights, tokenizer]);
+    let worker = Worker::new(command);
+    let about = || ask(&worker, "about", &(), LONG).came::<About>();
+    about().unwrap().unwrap();
+    let long = prompt("a", CONTEXT - 10);
+    let asks = |agent| ask_as(AgentId(agent), &worker, "complete", &long, LONG);
+    let all: Vec<_> = (0..8).map(|at| asks(1 + at / 2)).collect();
+    // Answered, loaded as it is, once the others are there.
+    about().unwrap().unwrap();
+    let dropped = Instant::now();
+    drop(worker);
+    let took = dropped.elapsed();
+    assert!(took < Duration::from_secs(5), "it was killed: {took:?}");
+    // And none is told anything else, such as that its time is over.
+    for one in all {
+        assert_eq!(one.came::<Completion>(), Err(Failure::Trapped as u8));
+    }
+}
+
 /// A program whose model is lost answers, and ends: the next one has it.
 #[test]
 fn a_program_without_threads_makes_room_for_another() {
