@@ -93,6 +93,8 @@ proposals live in the project's issues.
     account.
   - [`extension`](node/extension/README.md): native code that chips ask, in
     the app or as a program of its own.
+  - [`model`](node/model/README.md): an extension that answers chips with text
+    from a language model on the device.
   - `host` (storage, the leader loops, the API), `exec` (the agent
     program's runs, which the node and the light node share),
     [`light`](node/light/README.md) (the light node: local chips over its own store, and the device library,

@@ -42,6 +42,7 @@ c0d33c8a084e2bcf13b4a7338ea77d524d01ee190e0dcae603dca71a7dd5375d  agent/test-chi
 44378bc13b8803d4855d5f09a29d0815377e15c20b637f73986f464531974b78  agent/test-chips/target/riscv64em-vos/release/reader.elf
 62f3f0df24a91ef288ff6e3e71adb08020b5429a49ac1be8187272c7bfcdaf70  agent/test-chips/target/riscv64em-vos/release/roomy.elf
 dd9e4523c1a9fec2958a7bd5013b193a3c55fa9932bf4ead8c679d4f6c6a0232  agent/test-chips/target/riscv64em-vos/release/rounds.elf
+65d662bd950434839cd1bcd159c526c910c221177c078e5de52090a9c9350554  agent/test-chips/target/riscv64em-vos/release/scribe.elf
 8c48375ef84c9e5c0d538c7d9a353def63be5bce74249bf75e6ae25f95136d7e  agent/test-chips/target/riscv64em-vos/release/shard.elf
 f9cca72a6b37a31f951f21687cebccabab941c748c372128b5347187e5de3aaf  agent/test-chips/target/riscv64em-vos/release/shop.elf
 74a76b030a60d66616fd8eadcd0736e9f1c424f33275ba4e1ba4c08583e2d745  agent/test-chips/target/riscv64em-vos/release/tainted.elf

@@ -1,0 +1,67 @@
+[package]
+name = "vos-model"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+# The one there is a program of its own, below.
+autoexamples = false
+description = "An extension that answers VOS chips with text from a language model on the device."
+
+[features]
+default = ["candle"]
+# The model run by candle, on the processor, in this process.
+candle = [
+    "dep:candle-core",
+    "dep:half",
+    "dep:llguidance",
+    "dep:memmap2",
+    "dep:tokenizers",
+    "dep:toktrie_hf_tokenizers",
+]
+
+# The model as a program of its own, which the tests start: cargo builds it for
+# them, and not for a crate that depends on this one.
+[[bin]]
+name = "model-program"
+path = "examples/model.rs"
+required-features = ["candle"]
+test = false
+doc = false
+
+# That program, started in a state a test needs.
+[[bin]]
+name = "model-program-lost"
+path = "tests/bin/lost.rs"
+required-features = ["candle"]
+test = false
+doc = false
+
+[dependencies]
+vos-extension = { workspace = true }
+# A schema, read and bounded before the model sees it.
+serde_json = "1"
+# What became of the model file, in the app's log: nothing of a prompt.
+tracing = "0.1"
+
+# Exactly this version: the generator relies on what candle's kernels do with
+# the threads and the weights they are given.
+candle-core = { version = "=0.11.1", default-features = false, optional = true }
+half = { version = "2", optional = true }
+memmap2 = { version = "0.9", optional = true }
+# No `onig`, which is C, and nothing that downloads.
+tokenizers = { version = "=0.23.2", default-features = false, features = ["fancy-regex"], optional = true }
+toktrie_hf_tokenizers = { version = "=1.11.0", default-features = false, optional = true }
+# A JSON schema's answers. Without `referencing` a schema refers to itself
+# alone.
+llguidance = { version = "=1.11.0", default-features = false, features = ["lark"], optional = true }
+
+[dev-dependencies]
+# The tiny model the tests make, written as a model file.
+candle-core = { version = "=0.11.1", default-features = false }
+tempfile = "3"
+# What a chip is written with, for the one the README shows.
+vos-chip = { workspace = true }
+# A chip that asks the model on a device, and that device.
+scribe = { path = "../../agent/test-chips/scribe" }
+vos-embed = { path = "../embed" }
+vos-testkit = { path = "../../agent/testkit" }

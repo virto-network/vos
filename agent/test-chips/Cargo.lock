@@ -375,6 +375,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "scribe"
+version = "0.1.0"
+dependencies = [
+ "vos-chip",
+]
+
+[[package]]
 name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"

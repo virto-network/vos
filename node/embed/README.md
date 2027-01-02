@@ -243,6 +243,9 @@ async fn allow(chip: &Chip) -> Result<(), Error> {
 }
 ```
 
+One is ready to use: [`vos-model`](../model/README.md) answers chips with text
+from a language model on the device.
+
 - **A function is an extension, and so is any type that implements
   `Extension`**, which keeps what is expensive to set up. It lives as long as
   the device is open.
