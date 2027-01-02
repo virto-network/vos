@@ -401,7 +401,8 @@ pub fn restoring(
 /// An open operation of the device set as this device verified it, for
 /// the chrome: its index, signer and operation, when it matures, whether
 /// it is contested, the devices whose vetoes verified, and whether its
-/// own evidence did. The kit alone resolves a contest, so `cannot_resolve`
+/// own evidence did (`verified`): until then it is the agent's word that
+/// its signer asked for it, and it matures on no device. The kit alone resolves a contest, so `cannot_resolve`
 /// (this device) and `kit_only` are each `contested`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Open {
@@ -414,6 +415,17 @@ pub struct Open {
     pub verified: bool,
     pub cannot_resolve: bool,
     pub kit_only: bool,
+}
+
+impl Open {
+    /// Whether a device asked for it and another device's veto holds it:
+    /// any device's operation but its own leave.
+    pub(crate) fn contestable(&self) -> bool {
+        match (self.by, &self.op) {
+            (Signer::Device(by), Op::Remove(target)) => by != *target,
+            (by, _) => matches!(by, Signer::Device(_)),
+        }
+    }
 }
 
 /// Whether this device adds a device now, and why not, as the log it read

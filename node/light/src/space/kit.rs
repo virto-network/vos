@@ -35,7 +35,8 @@ use crate::route::Purpose;
 const KIT_CALLS: usize = 4;
 
 /// The device set as the kit reads it: each device, and the operations
-/// open, as the chrome raises them.
+/// open, as the chrome raises them: the agent's word, which the kit checks
+/// no evidence of, so each is told unconfirmed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KitView {
     pub devices: Vec<Device>,
@@ -96,6 +97,7 @@ impl<H: Host> Personal<H> {
                         at: Some(operation.at),
                         cannot_resolve: contested,
                         kit_only: contested,
+                        verified: false,
                     }
                 })
                 .collect(),

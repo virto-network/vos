@@ -115,11 +115,19 @@ pub trait Control: Link {
 /// What the chrome raises as a local notification.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Notice {
-    /// A device-set operation open at `index`, maturing at `matures`
-    /// unless vetoed: `at` is when the log took it, if this pass read it.
-    /// Contested, it waits for the kit's resolution, which alone settles
-    /// it: `cannot_resolve` and `kit_only` are each `contested`
+    /// A device-set operation open at `index`: `by` asked for what `kind`
+    /// and `target` say, and it takes effect at `matures` unless vetoed, by
+    /// one prompt on any active device; after a rotation the kit before
+    /// opens nothing more. `at` is when the log took it, if this pass read
+    /// it. Contested, it waits for the kit's resolution, which alone
+    /// settles it: `cannot_resolve` and `kit_only` are each `contested`
     /// ([`group::Open`]).
+    ///
+    /// A device's is told from the pass that read its call, `verified`
+    /// false until its evidence verified: unconfirmed, the agent's word
+    /// that the device asked. The same index is told `verified` once the
+    /// evidence is read. The kit's is told once verified. A device's own
+    /// leave is told once verified too: no one may stop it.
     Operation {
         index: u64,
         by: Signer,
@@ -131,6 +139,7 @@ pub enum Notice {
         at: Option<u64>,
         cannot_resolve: bool,
         kit_only: bool,
+        verified: bool,
     },
     /// The kit opened a restore, at `index`, which asserts every device
     /// lost: this device's `alive` stopped it, and its user rotates the
@@ -244,7 +253,7 @@ impl Pass {
         let mut notices: Vec<Notice> = self
             .operations
             .iter()
-            .filter(|open| open.verified)
+            .filter(|open| open.verified || open.contestable())
             .map(|open| Notice::Operation {
                 index: open.index,
                 by: open.by,
@@ -254,6 +263,7 @@ impl Pass {
                 contested: open.contested,
                 cannot_resolve: open.cannot_resolve,
                 kit_only: open.kit_only,
+                verified: open.verified,
                 at: self
                     .taken
                     .iter()
