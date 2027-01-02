@@ -115,10 +115,23 @@ pub trait Control: Link {
 /// What the chrome raises as a local notification.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Notice {
-    /// A device-set operation open at `index`, maturing at `matures`
-    /// unless vetoed: `at` is when the log took it, if this pass read it.
-    /// Contested, it waits for a resolution: none of this device's when it
-    /// `cannot_resolve`, the kit's alone when `kit_only` ([`group::Open`]).
+    /// A device-set operation open at `index`: `by` asked for what `kind`
+    /// and `target` say, and it takes effect at `matures` unless vetoed, by
+    /// one prompt on any active device; after a rotation the kit before
+    /// opens nothing more. `at` is when the log took it, if this pass read
+    /// it. Contested, it waits for the kit's resolution, which alone
+    /// settles it: `cannot_resolve` and `kit_only` are each `contested`,
+    /// but in the kit's own view ([`super::space::KitView`]), where the
+    /// reader can. `rival` is the operation removing its signer that it is
+    /// one contest with, which a veto of the signer's own sets free
+    /// ([`group::Open`]); the kit's view names none.
+    ///
+    /// It is told from the pass that read its call, as its delay runs from
+    /// there, `verified` false until its evidence verified: unconfirmed,
+    /// the agent's word that the device or the kit asked. The same index is
+    /// told `verified` once the evidence is read. A device's own leave is
+    /// told only once verified: no one may stop it, and it does nothing
+    /// before its evidence, at which it matures.
     Operation {
         index: u64,
         by: Signer,
@@ -127,9 +140,11 @@ pub enum Notice {
         target: Option<DeviceId>,
         matures: u64,
         contested: bool,
+        rival: Option<u64>,
         at: Option<u64>,
         cannot_resolve: bool,
         kit_only: bool,
+        verified: bool,
     },
     /// The kit opened a restore, at `index`, which asserts every device
     /// lost: this device's `alive` stopped it, and its user rotates the
@@ -243,7 +258,7 @@ impl Pass {
         let mut notices: Vec<Notice> = self
             .operations
             .iter()
-            .filter(|open| open.verified)
+            .filter(|open| open.verified || open.stoppable())
             .map(|open| Notice::Operation {
                 index: open.index,
                 by: open.by,
@@ -251,8 +266,10 @@ impl Pass {
                 target: Kind::target(&open.op),
                 matures: open.matures,
                 contested: open.contested,
+                rival: open.rival,
                 cannot_resolve: open.cannot_resolve,
                 kit_only: open.kit_only,
+                verified: open.verified,
                 at: self
                     .taken
                     .iter()

@@ -401,10 +401,15 @@ pub fn restoring(
 /// An open operation of the device set as this device verified it, for
 /// the chrome: its index, signer and operation, when it matures, whether
 /// it is contested, the devices whose vetoes verified, and whether its
-/// own evidence did; and for a contest, whether this device cannot resolve
-/// it (one of its targets, or not a seasoned strong device, as the agent
-/// rules), and whether fewer than the two devices a resolution needs can,
-/// so the kit alone resolves it.
+/// own evidence did (`verified`): until then it is the agent's word that
+/// its signer asked for it, and it matures on no device.
+///
+/// Contested, as the agent holds it: by a veto of a device still in the set,
+/// one whose evidence is not in the log too, which `vetoes` does not name;
+/// or by `rival`, the operation removing its signer that it is one contest
+/// with. The kit alone resolves a contest, so `cannot_resolve` (this device)
+/// and `kit_only` are each `contested`. Its signer's veto withdraws it, from
+/// which `rival` is uncontested and due a full delay later.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Open {
     pub index: u64,
@@ -412,10 +417,22 @@ pub struct Open {
     pub op: Op,
     pub matures: u64,
     pub contested: bool,
+    pub rival: Option<u64>,
     pub vetoes: Vec<DeviceId>,
     pub verified: bool,
     pub cannot_resolve: bool,
     pub kit_only: bool,
+}
+
+impl Open {
+    /// Whether a device's veto stops it: any operation but a device's own
+    /// leave.
+    pub(crate) fn stoppable(&self) -> bool {
+        match (self.by, &self.op) {
+            (Signer::Device(by), Op::Remove(target)) => by != *target,
+            _ => true,
+        }
+    }
 }
 
 /// Whether this device adds a device now, and why not, as the log it read
@@ -465,24 +482,6 @@ pub struct Newcomer {
     /// When its probation ends, by the agent's time: `None` while a removal
     /// against it holds the probation.
     pub ends: Option<u64>,
-}
-
-/// The devices an operation names as its target: those it removes, or
-/// whose admin key it replaces.
-fn targets(op: &Op) -> Vec<DeviceId> {
-    match op {
-        Op::Replace { device, .. } => vec![*device],
-        _ => removes(op),
-    }
-}
-
-/// The devices an operation removes.
-fn removes(op: &Op) -> Vec<DeviceId> {
-    match op {
-        Op::Remove(target) => vec![*target],
-        Op::Regroup(named) => named.clone(),
-        _ => Vec::new(),
-    }
 }
 
 /// A candidate processed on a copy, in memory: after a restart the logged
@@ -992,34 +991,19 @@ impl DeviceGroup {
                         Signer::Kit(_) => None,
                     })
                     .collect::<Vec<_>>();
-                let contested = call.rival.is_some() || !vetoes.is_empty();
-                // As the agent rules: a resolution is two seasoned strong
-                // devices', none of them a target of the operation (those
-                // it names) or of its rival (those it removes).
-                let mut named = targets(op);
-                if let Some(Act::Op { op: rival, .. }) = call
-                    .rival
-                    .and_then(|rival| state.call_at(rival))
-                    .map(|rival| &rival.act)
-                {
-                    named.extend(removes(rival));
-                }
-                let resolver = |id: DeviceId| {
-                    !named.contains(&id)
-                        && state.seasoned(id, state.time)
-                        && state.known(id).is_some_and(|known| known.strong)
-                };
-                let resolvers = state.devices.iter().filter(|(id, _)| resolver(*id)).count();
+                let rival = self.rival(call.index);
+                let contested = rival.is_some() || self.vetoed(call.index, None);
                 Some(Open {
                     index: call.index,
                     by: call.by,
                     op: op.clone(),
                     matures: *matures,
                     contested,
+                    rival,
                     vetoes,
                     verified: call.evidence == Check::Valid && call.awaits.is_none(),
-                    cannot_resolve: contested && !state.id.is_some_and(resolver),
-                    kit_only: contested && resolvers < 2,
+                    cannot_resolve: contested,
+                    kit_only: contested,
                 })
             })
             .collect()
@@ -1139,6 +1123,23 @@ impl DeviceGroup {
             asked
                 .is(signed.method, &signed.arguments)
                 .then_some((call.at, evidence))
+        })
+    }
+
+    /// Whether `asked` is this device's veto of an operation of its own
+    /// that another device's veto stands against: the agent refuses it.
+    pub(crate) fn overruled(&self, asked: &Unplaced) -> bool {
+        let Some(me) = self.state.id else {
+            return false;
+        };
+        let mine = self
+            .state
+            .set
+            .operations
+            .iter()
+            .filter(|call| matches!(call.act, Act::Op { .. }) && call.by == Signer::Device(me));
+        mine.map(|call| call.index).any(|op| {
+            *asked == Unplaced::of(|place| msg::Veto { place, op }) && self.vetoed(op, Some(me))
         })
     }
 

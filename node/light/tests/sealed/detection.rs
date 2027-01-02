@@ -997,7 +997,7 @@ fn an_archive_plants_no_author_and_no_later_key() {
     assert_eq!(caught.passed[0].why, Unusable::Author);
     assert_eq!(count(&phones[0].light, NOTES, 98), None);
 
-    let removal = operate(
+    operate(
         &mut home,
         &phones[0].admin.clone(),
         &phones[0].sync.clone(),
@@ -1005,14 +1005,7 @@ fn an_archive_plants_no_author_and_no_later_key() {
         2u32.encode(),
         None,
     );
-    operate(
-        &mut home,
-        &phones[1].admin.clone(),
-        &phones[1].sync.clone(),
-        "cosign",
-        removal.encode(),
-        None,
-    );
+    super::kit::wait_out(&mut home, &mut phones[..2]);
     settle(&mut home, &mut phones[..2]);
     phones[0].update(&mut home).unwrap();
     settle(&mut home, &mut phones[..2]);

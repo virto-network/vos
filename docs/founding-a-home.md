@@ -193,7 +193,7 @@ Each `[policy]` value may be left out; this is the default of each:
 | `operation_delay` | `"72h"` | how long a change to a person's devices waits, so another device can object |
 | `kit_delay` | `"7d"` | the same wait, for what the recovery kit asks |
 | `probation` | `"72h"` | how long a new device cannot change the list |
-| `seasoning` | `"7d"` | how long until a device counts as trusted |
+| `seasoning` | `"7d"` | how long a device is in use before it may replace another's admin key or start a new group |
 | `confirm_window` | `"72h"` | how recently a device must have called to be counted as present |
 | `lease` | `"395d"` | how long an agent takes new data, from its claim |
 | `bytes_new` | 8388608 | the bytes an agent may hold |

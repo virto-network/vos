@@ -1,12 +1,14 @@
 //! The device set's operations as a device checks them (`light-node.md`
 //! §3.5): each admin call of the set checked against its signer and its
 //! evidence, and each maturity the log asserts honoured only once the
-//! evidence supports it: its delay passed unvetoed, or a second signature,
-//! or a resolution, each verified; a leave, by its evidence alone.
+//! evidence supports it: its delay passed unvetoed, or the kit's resolution,
+//! or its second signature of a regroup, each verified; a leave, by its
+//! evidence alone. A device's second signature or resolution counts for
+//! nothing, whatever the log holds or the agent made of it.
 
 use vos_agent_abi::ids::MethodId;
 use vos_personal::msg;
-use vos_personal::wire::{AdminCall, AdminClass, DeviceId, Op, Signer};
+use vos_personal::wire::{AdminCall, AdminClass, Cancel, DeviceId, Op, Signer};
 use vos_wire::ingress::CallMessage;
 
 use super::follow::verifies;
@@ -33,8 +35,7 @@ pub(super) fn removes(op: &Op) -> &[DeviceId] {
     }
 }
 
-/// The devices an operation acts on, which sign none of its second
-/// signatures or resolutions.
+/// The devices an operation acts on, which do not sign it, a leave aside.
 fn targets(op: &Op) -> &[DeviceId] {
     match op {
         Op::Replace { device, .. } => core::slice::from_ref(device),
@@ -111,13 +112,6 @@ impl DeviceGroup {
         }
     }
 
-    /// Seasoned with a strong admin at `at`: one of the two the two-device
-    /// rules need.
-    fn two_device(&self, device: DeviceId, at: u64) -> bool {
-        self.state.seasoned(device, at)
-            && self.state.known(device).is_some_and(|known| known.strong)
-    }
-
     /// An admin call of the device set the log holds at `index`: checked
     /// against its signer, what it may sign and the delay it must wait,
     /// and kept until it closes.
@@ -143,18 +137,19 @@ impl DeviceGroup {
                     && *matures >= at.saturating_add(delay);
                 (Unplaced::from(op.clone()), allowed)
             }
-            // No one vetoes or cosigns a leave: the agent logs neither.
+            // No one vetoes or cosigns a leave, and the kit alone cosigns or
+            // resolves: the agent logs nothing else.
             &Act::Veto(op) => (
                 Unplaced::of(|place| msg::Veto { place, op }),
                 matches!(by, Signer::Device(_)) && !self.leave_at(op),
             ),
             &Act::Cosign(op) => (
                 Unplaced::of(|place| msg::Cosign { place, op }),
-                !self.leave_at(op),
+                matches!(by, Signer::Kit(_)) && !self.leave_at(op),
             ),
             &Act::Resolve { op, upheld } => (
                 Unplaced::of(|place| msg::Resolve { place, op, upheld }),
-                true,
+                matches!(by, Signer::Kit(_)),
             ),
         };
         let leaving = matches!(&act, Act::Op { op, .. } if leaves(by, op));
@@ -491,8 +486,8 @@ impl DeviceGroup {
 
     /// Whether the evidence supports `maturity`: the operation's own, valid,
     /// and its delay passed with no verified veto of a device with a voice
-    /// (and, for a restore, no `alive` since), or a verified second
-    /// signature, or verified resolutions naming it.
+    /// (and, for a restore, no `alive` since), or the kit's verified second
+    /// signature of a regroup, or its verified resolution naming it.
     fn supports(&self, maturity: &Maturity) -> Support {
         let state = &self.state;
         if state.set.closed.contains(&maturity.op) {
@@ -564,63 +559,25 @@ impl DeviceGroup {
         if matures <= maturity.at && !vetoed && !contested && !alive && !waiting {
             return Support::Held;
         }
-        for cosign in before
-            .clone()
-            .filter(|other| other.act == Act::Cosign(maturity.op))
-        {
-            match cosign.evidence {
-                Check::Valid if cosign.awaits.is_some() => waiting = true,
-                Check::Valid if self.cosigns(cosign, call, op) => return Support::Held,
-                Check::Missing => waiting = true,
-                _ => {}
-            }
-        }
-        // Each device's latest resolution of the contest counts, as the
-        // agent keeps it.
-        let rival = maturity.rival;
-        let mut latest: Vec<(DeviceId, Option<u64>, Check, u64)> = Vec::new();
-        for resolve in before {
-            let Act::Resolve { op: named, upheld } = resolve.act else {
-                continue;
-            };
-            if named != maturity.op && Some(named) != rival {
-                continue;
-            }
-            let winner = match (upheld, named == maturity.op) {
-                (true, _) => Some(named),
-                (false, true) => rival,
-                (false, false) => Some(maturity.op),
-            };
-            let evidence = match resolve.evidence {
-                Check::Valid if resolve.awaits.is_some() => Check::Missing,
-                evidence => evidence,
-            };
-            match resolve.by {
-                Signer::Kit(_) => match evidence {
-                    Check::Valid if winner == Some(maturity.op) => return Support::Held,
-                    Check::Missing => waiting = true,
-                    _ => {}
+        // The kit's alone: a device's, whatever the store holds of its
+        // evidence, supports nothing and is not waited for.
+        let kits = before.filter(|other| matches!(other.by, Signer::Kit(_)));
+        for other in kits {
+            let supports = match other.act {
+                Act::Cosign(named) => named == maturity.op && self.cosigns(other, call, op),
+                // Dropping the one it names, it matures a rival opened
+                // before it alone.
+                Act::Resolve { op: named, upheld } => match upheld {
+                    true => named == maturity.op,
+                    false => Some(named) == maturity.rival && maturity.op < other.index,
                 },
-                Signer::Device(device) if evidence != Check::Invalid => {
-                    latest.retain(|(other, ..)| *other != device);
-                    latest.push((device, winner, evidence, resolve.at));
-                }
-                Signer::Device(_) => {}
-            }
-        }
-        let mut resolvers = 0;
-        for (device, winner, evidence, at) in latest {
-            if winner != Some(maturity.op) {
-                continue;
-            }
-            match evidence {
-                Check::Valid if self.resolves(device, at, maturity) => resolvers += 1,
-                Check::Missing => waiting = true,
+                Act::Op { .. } | Act::Veto(_) => false,
+            };
+            match other.evidence {
+                Check::Valid if supports => return Support::Held,
+                Check::Missing if supports => waiting = true,
                 _ => {}
             }
-        }
-        if resolvers >= 2 {
-            return Support::Held;
         }
         if waiting {
             Support::Waiting
@@ -629,51 +586,19 @@ impl DeviceGroup {
         }
     }
 
-    /// Whether `cosign` is a second signature that makes `op`, signed in
-    /// `call`, immediate: a removal, a rotation or a regroup by a device,
-    /// cosigned by another seasoned device with a strong admin, neither a
-    /// target, or a regroup cosigned by the kit.
+    /// Whether `cosign`, the kit's, makes `op`, signed in `call`,
+    /// immediate: a regroup of a device seasoned by then.
     fn cosigns(&self, cosign: &Call, call: &Call, op: &Op) -> bool {
-        let Some(signer) = call.device() else {
-            return false;
-        };
-        let regroup = matches!(op, Op::Regroup(_));
-        if !(regroup || matches!(op, Op::Remove(_) | Op::Rotate(_))) || cosign.by == call.by {
-            return false;
-        }
-        match cosign.by {
-            Signer::Device(device) => {
-                !targets(op).contains(&device)
-                    && !targets(op).contains(&signer)
-                    && self.two_device(device, cosign.at)
-                    && self.two_device(signer, cosign.at)
-            }
-            Signer::Kit(_) => regroup && self.state.seasoned(signer, cosign.at),
-        }
+        matches!(op, Op::Regroup(_))
+            && call
+                .device()
+                .is_some_and(|signer| self.state.seasoned(signer, cosign.at))
     }
 
-    /// The open removal contesting the one at `index`.
-    fn rival(&self, index: u64) -> Option<u64> {
-        let state = &self.state;
-        state
-            .call_at(index)?
-            .rival
-            .filter(|rival| !state.set.closed.contains(rival))
-    }
-
-    /// Whether `device` may resolve the contest `maturity` came from at
-    /// `at`: seasoned with a strong admin, and a target of neither side.
-    fn resolves(&self, device: DeviceId, at: u64, maturity: &Maturity) -> bool {
-        let state = &self.state;
-        let targeted = |index: u64| {
-            state
-                .call_at(index)
-                .and_then(Call::op)
-                .is_some_and(|(op, _)| targets(op).contains(&device))
-        };
-        self.two_device(device, at)
-            && !targeted(maturity.op)
-            && maturity.rival.is_none_or(|rival| !targeted(rival))
+    /// The removal contesting the one at `index`, until its contest is
+    /// lifted ([`Self::cancelled`]).
+    pub(super) fn rival(&self, index: u64) -> Option<u64> {
+        self.state.call_at(index)?.rival
     }
 
     /// A supported maturity's effect on what this device knows.
@@ -792,16 +717,80 @@ impl DeviceGroup {
                     && matches!(&call.act, Act::Op { op, matures }
                         if *matures <= cutoff && removes(op).contains(&device))
                     && self.rival(call.index).is_none()
-                    && !state.set.operations.iter().any(|veto| {
-                        veto.act == Act::Veto(call.index)
-                            && veto.evidence != Check::Invalid
-                            && veto.device().is_some_and(|device| state.voiced(device))
-                    })
+                    && !self.vetoed(call.index, None)
             })
     }
 
-    /// The log closed the operation at `op` without its maturity.
-    pub(super) fn cancelled(&mut self, op: u64) {
+    /// Whether a veto of the operation at `op` stands: of a device with a
+    /// voice, other than `but`, and not found unsigned. One whose evidence
+    /// the log does not hold stands too, as at the agent.
+    pub(super) fn vetoed(&self, op: u64, but: Option<DeviceId>) -> bool {
+        let state = &self.state;
+        state.set.operations.iter().any(|veto| {
+            veto.act == Act::Veto(op)
+                && veto.evidence != Check::Invalid
+                && veto
+                    .device()
+                    .is_some_and(|device| Some(device) != but && state.voiced(device))
+        })
+    }
+
+    /// Whether the signer of the operation at `op` withdrew it: by its own
+    /// verified veto, with no other device's standing.
+    fn withdrawn(&self, op: u64) -> bool {
+        let Some(signer) = self.state.call_at(op).and_then(Call::device) else {
+            return false;
+        };
+        let own = self.state.set.operations.iter().any(|veto| {
+            veto.act == Act::Veto(op)
+                && veto.device() == Some(signer)
+                && veto.evidence == Check::Valid
+                && veto.awaits.is_none()
+        });
+        own && !self.vetoed(op, Some(signer))
+    }
+
+    /// The kit's first verified resolution dropping the operation at `op`.
+    fn dropped(&self, op: u64) -> Option<u64> {
+        let drop = Act::Resolve { op, upheld: false };
+        let calls = self.state.set.operations.iter();
+        calls
+            .filter(|call| call.act == drop && call.evidence == Check::Valid)
+            .map(|call| call.index)
+            .min()
+    }
+
+    /// The log closed the operation at `op` without its maturity, for
+    /// `why`. It contests its rival no more on what this device verified,
+    /// never on the log's word alone: its signer's removal matured; its
+    /// signer withdrew it, from which the rival waits a full delay; or the
+    /// kit dropped it, the rival opened after the kit's call.
+    pub(super) fn cancelled(&mut self, op: u64, why: Cancel) {
+        let (time, delay) = (self.state.time, self.state.policy.operation_delay_ms);
+        // The index a rival freed is past, and the time it is due no sooner
+        // than.
+        let freed = match why {
+            Cancel::Signer => {
+                let signer = self.state.call_at(op).and_then(Call::device);
+                let left = signer.and_then(|signer| self.state.known(signer));
+                left.filter(|known| known.matured.is_some() || known.out)
+                    .map(|_| (0, 0))
+            }
+            Cancel::Veto => (self.withdrawn(op)).then(|| (0, time.saturating_add(delay))),
+            Cancel::Resolved => self.dropped(op).map(|resolution| (resolution, 0)),
+            _ => None,
+        };
+        if let Some((after, earliest)) = freed {
+            for call in &mut self.state.set.operations {
+                if call.rival != Some(op) || call.index < after {
+                    continue;
+                }
+                call.rival = None;
+                if let Act::Op { matures, .. } = &mut call.act {
+                    *matures = (*matures).max(earliest);
+                }
+            }
+        }
         if let Some((Op::Rotate(kit) | Op::Restore { kit, .. }, _)) =
             self.state.call_at(op).and_then(Call::op)
         {

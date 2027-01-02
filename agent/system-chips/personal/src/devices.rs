@@ -10,23 +10,25 @@
 //! operation's maturity, or one row of a removed device's silencing (an
 //! operation of its cancelled, a veto of its lifted) or of a replaced kit's
 //! (an operation of its cancelled), queued in the due index at the time it
-//! takes effect; `evidence` makes one more, a leave's maturity or a second
-//! signature's or a resolution's decision (two cancels, a reopen and a
-//! candidate decided at most). So no step's work grows with what an
-//! adversary queued, and everything takes effect in time order, however
-//! late the call that settles it.
+//! takes effect; `evidence` makes one more, a leave's maturity or the
+//! decision of the kit's resolution or second signature (two cancels, a
+//! reopen and a candidate decided at most). So no step's work grows with
+//! what an adversary queued, and everything takes effect in time order,
+//! however late the call that settles it.
 //!
-//! What a call signed makes immediate (a leave, a second signature, a
-//! resolution) takes effect at its evidence, never at the call: the
-//! devices take it only behind that evidence, so a signer who withholds
+//! No device's signature makes another operation take effect early, and no
+//! device settles a contested one: each waits its delay, any active device
+//! can stop it, and the kit alone settles what was stopped. What a call
+//! signed makes immediate (a leave, the kit's resolution, its second
+//! signature on a regroup) takes effect at its evidence, never at the call:
+//! the devices take it only behind that evidence, so a signer who withholds
 //! it decides nothing on either side.
 
 use vos_chip::prelude::*;
 
 use crate::wire::{
-    AdminCall, AdminClass, Body, Cancel, Device, DeviceId, Holder, KitEntry, NewDevice, Op,
-    OpState, Operation, PersonalError, Place, RECOVERY, Recorded, Removal, Signer, Standing,
-    Status, Verdict, Void,
+    AdminCall, Body, Cancel, Device, DeviceId, Holder, KitEntry, NewDevice, Op, OpState, Operation,
+    PersonalError, Place, RECOVERY, Recorded, Removal, Signer, Standing, Status, Verdict, Void,
 };
 
 use crate::rows::{By, Due, Gone, Kind, Recovery};
@@ -39,6 +41,13 @@ pub const SETTLE: usize = 4;
 /// The open operations a signer holds at once, removals aside: a device's,
 /// or a kit entry's. A removal is one open a target.
 pub const OPEN_OPERATIONS: usize = 2;
+
+/// The operations of a device's withdrawn before their time it has at once,
+/// each until it would have matured: with as many it opens no other but its
+/// leave, so opening and withdrawing grows the log by a bounded amount a
+/// delay. Only a withdrawal counts, and eight in one delay are more than
+/// anyone takes back, whatever they set up in it.
+pub const WITHDRAWN: usize = 8;
 
 /// The live devices a set holds.
 pub const DEVICES: usize = 8;
@@ -62,15 +71,6 @@ fn kind(by: Signer, op: &Op) -> Option<(Kind, DeviceId)> {
         Op::Add(_) => return None,
     };
     Some((kind, target))
-}
-
-/// The devices an operation acts on: a removal's and a regroup's targets,
-/// and the device whose admin key a replacement replaces.
-pub fn targets(op: &Op) -> Vec<DeviceId> {
-    match op {
-        Op::Replace { device, .. } => Vec::from([*device]),
-        _ => removes(op),
-    }
 }
 
 /// The devices an operation removes when it matures, bar a restore's
@@ -192,17 +192,6 @@ impl Personal {
                     .saturating_add(self.policy().seasoning_ms)
                     <= now
         })
-    }
-
-    /// Seasoned with a strong admin: one of the two the two-device rules
-    /// need. A delayed admin's signature makes nothing immediate.
-    fn two_device(&self, id: DeviceId, now: u64) -> bool {
-        self.seasoned(id, now)
-            && self
-                .devices
-                .by_id
-                .get(&id)
-                .is_some_and(|device| device.keys.class == AdminClass::Strong)
     }
 
     /// The device the pending candidate adds, undecided until its verdict.
@@ -342,7 +331,12 @@ impl Personal {
             return Err(PersonalError::Operations);
         }
         let device = match by {
-            Signer::Device(device) => Some(device),
+            Signer::Device(device) => {
+                if !leaves(by, &op) && self.withdrawn(device, now) >= WITHDRAWN {
+                    return Err(PersonalError::Operations);
+                }
+                Some(device)
+            }
             Signer::Kit(_) => {
                 self.charge_kit(now)?;
                 None
@@ -415,6 +409,32 @@ impl Personal {
             self.devices.seen.insert(&device, &now);
         }
         Ok(Recorded { at: now, index })
+    }
+
+    /// The operations of `device`'s withdrawn whose time has not come at
+    /// `now`; the rows of those whose time has are deleted. They are the
+    /// ones among its signed that are neither open nor ready.
+    fn withdrawn(&mut self, device: DeviceId, now: u64) -> usize {
+        let by = By(Signer::Device(device));
+        let signed: Vec<u64> = self
+            .operations
+            .signed
+            .prefix(&by)
+            .map(|(index, _)| index)
+            .filter(|index| {
+                !self.operations.open.contains(index) && !self.operations.ready.contains(index)
+            })
+            .collect();
+        let mut counted = 0;
+        for index in signed {
+            let operation = self.operations.by_index.get(&index);
+            if operation.is_some_and(|operation| operation.matures > now) {
+                counted += 1;
+            } else {
+                self.operations.signed.remove(&(by, index));
+            }
+        }
+        counted
     }
 
     /// Who may sign `op`, and whether the set allows it now.
@@ -567,7 +587,9 @@ impl Personal {
     // ===== Vetoes, second signatures and resolutions =====
 
     /// `device`'s veto of the operation at `index`: the kit's is cancelled,
-    /// a device's contested.
+    /// a device's contested, and its signer's own withdraws it once the
+    /// veto's evidence is posted ([`Personal::evidenced_call`]). The
+    /// signer's is refused while another device's stands.
     pub(crate) fn veto_operation(
         &mut self,
         now: u64,
@@ -579,7 +601,12 @@ impl Personal {
         if leaves(operation.by, &operation.op) {
             return Err(PersonalError::Leaving);
         }
-        if self.operations.vetoes.contains(&(index, device)) {
+        // What another device contested its signer cannot withdraw, and a
+        // veto of the signer's would only keep it contested after the
+        // other's is lifted.
+        let own = operation.by == Signer::Device(device);
+        let mut vetoes = self.operations.vetoes.prefix(&index);
+        if vetoes.any(|(vetoer, ())| own || vetoer == device) {
             return Err(PersonalError::Vetoed);
         }
         let at = self.append(
@@ -604,12 +631,11 @@ impl Personal {
         Ok(Recorded { at: now, index: at })
     }
 
-    /// The second signature that makes the operation at `index` immediate:
-    /// a removal, a kit rotation or a regroup, signed by two seasoned
-    /// devices with strong admins other than its targets, or a regroup by
-    /// its device and the kit. It matures, contested or not, once the
-    /// second signature's evidence is posted ([`Personal::evidenced_call`]),
-    /// any of the signer's if it signed more than one.
+    /// The kit's second signature, which makes the open regroup at `index`
+    /// immediate: it matures, contested or not, once the signature's
+    /// evidence is posted ([`Personal::evidenced_call`]), any of them if the
+    /// kit signed more than one. No other operation takes one, and a
+    /// device's is refused.
     pub(crate) fn cosign_operation(
         &mut self,
         now: u64,
@@ -621,31 +647,13 @@ impl Personal {
         if leaves(operation.by, &operation.op) {
             return Err(PersonalError::Leaving);
         }
-        let Signer::Device(signer) = operation.by else {
+        let (Signer::Kit(_), Signer::Device(signer), Op::Regroup(_)) =
+            (by, operation.by, &operation.op)
+        else {
             return Err(PersonalError::NotSigner);
         };
-        let regroup = matches!(operation.op, Op::Regroup(_));
-        let cosignable = regroup || matches!(operation.op, Op::Remove(_) | Op::Rotate(_));
-        if by == operation.by || !cosignable {
-            return Err(PersonalError::NotSigner);
-        }
-        let targets = targets(&operation.op);
-        match by {
-            Signer::Device(device) => {
-                if targets.contains(&device) || targets.contains(&signer) {
-                    return Err(PersonalError::Targeted);
-                }
-                if !self.two_device(device, now) || !self.two_device(signer, now) {
-                    return Err(PersonalError::Unseasoned);
-                }
-                self.devices.seen.insert(&device, &now);
-            }
-            Signer::Kit(_) if regroup => {
-                if !self.seasoned(signer, now) {
-                    return Err(PersonalError::Unseasoned);
-                }
-            }
-            Signer::Kit(_) => return Err(PersonalError::NotSigner),
+        if !self.seasoned(signer, now) {
+            return Err(PersonalError::Unseasoned);
         }
         self.evidenced_op(index, &operation.op)?;
         let at = self.append(
@@ -660,12 +668,11 @@ impl Personal {
         Ok(Recorded { at: now, index: at })
     }
 
-    /// A resolution of the contest of the operation at `index`: `upheld`,
-    /// it matures and its rival is dropped; else it is dropped and its
-    /// rival matures. The kit's acts at its evidence; a device's, one of
-    /// two seasoned devices with strong admins other than the contest's
-    /// targets, at the evidence that makes two agree, each device's latest
-    /// resolution counting ([`Personal::evidenced_call`]).
+    /// The kit's resolution of the contest of the operation at `index`:
+    /// `upheld`, it matures and its rival is dropped; else it is dropped and
+    /// its rival, if it was opened before this call, matures: at the
+    /// resolution's evidence ([`Personal::evidenced_call`]). A device's is
+    /// refused.
     pub(crate) fn resolve_operation(
         &mut self,
         now: u64,
@@ -674,30 +681,22 @@ impl Personal {
         index: u64,
         upheld: bool,
     ) -> Result<Recorded, PersonalError> {
+        if matches!(by, Signer::Device(_)) {
+            return Err(PersonalError::NotSigner);
+        }
         let operation = self.open_at(index)?;
         if operation.state != OpState::Contested {
             return Err(PersonalError::Uncontested);
         }
-        let rival = self.operations.rivals.get(&index);
-        let winner = if upheld { Some(index) } else { rival };
+        let winner = if upheld {
+            Some(index)
+        } else {
+            self.operations.rivals.get(&index)
+        };
         if let Some(winner) = winner
             && let Some(operation) = self.operations.by_index.get(&winner)
         {
             self.evidenced_op(winner, &operation.op)?;
-        }
-        let contest = rival.map_or(index, |rival| rival.min(index));
-        if let Signer::Device(device) = by {
-            let mut targets = targets(&operation.op);
-            if let Some(rival) = rival.and_then(|rival| self.operations.by_index.get(&rival)) {
-                targets.extend(removes(&rival.op));
-            }
-            if targets.contains(&device) {
-                return Err(PersonalError::Targeted);
-            }
-            if !self.two_device(device, now) {
-                return Err(PersonalError::Unseasoned);
-            }
-            self.devices.seen.insert(&device, &now);
         }
         let at = self.append(
             now,
@@ -708,43 +707,55 @@ impl Personal {
                 upheld,
             },
         );
-        if let Signer::Device(device) = by {
-            // The latest resolution replaces the one before, which counts
-            // no more, evidenced or not.
-            self.operations.resolving.insert(&(contest, device), &at);
-            self.operations.resolutions.remove(&(contest, device));
-        }
         Ok(Recorded { at: now, index: at })
     }
 
     /// The admin call at `index`, its evidence now posted: a leave
-    /// matures, a second signature matures its operation, a resolution
-    /// decides its contest when it is the kit's or makes two agree.
+    /// matures, the kit's second signature matures its regroup, the kit's
+    /// resolution decides its contest, and a device's veto of its own
+    /// operation withdraws it, unless another device vetoed it since the
+    /// veto's call: what one contested is the kit's to decide, so its signer
+    /// cannot withdraw it and open it again. A device's second signature or
+    /// resolution, which a log may hold, decides nothing.
     pub(crate) fn evidenced_call(&mut self, ctx: &mut Command<Self>, index: u64, now: u64) {
         match self.log.entries.get(&index).map(|entry| entry.body) {
             Some(Body::Operation { .. }) => self.evidenced_leave(ctx, index, now),
-            Some(Body::Cosign { by, op, .. })
-                if self.operations.cosigning.contains(&(op, By(by))) =>
-            {
+            Some(Body::Cosign {
+                by: by @ Signer::Kit(_),
+                op,
+                ..
+            }) if self.operations.cosigning.contains(&(op, By(by))) => {
                 self.mature(ctx, op, now, now);
             }
-            Some(Body::Resolve { by, op, upheld, .. }) => {
-                self.evidenced_resolution(ctx, index, by, op, upheld, now)
+            Some(Body::Resolve {
+                by: Signer::Kit(_),
+                op,
+                upheld,
+                ..
+            }) => self.evidenced_resolution(ctx, (op, upheld), index, now),
+            Some(Body::Veto { by, op, .. })
+                if self
+                    .open_at(op)
+                    .is_ok_and(|operation| operation.by == Signer::Device(by))
+                    && self
+                        .operations
+                        .vetoes
+                        .prefix(&op)
+                        .all(|(vetoer, ())| vetoer == by) =>
+            {
+                self.withdraw(op, now);
             }
             _ => {}
         }
     }
 
-    /// The resolution logged at `at`, by `by`, of the contest of the
-    /// operation at `index`, its evidence posted: the contest decided if
-    /// it is still open and this resolution decides it.
+    /// The kit's resolution of the contest of the operation at `index`, its
+    /// evidence posted: the contest decided if it is still open.
     fn evidenced_resolution(
         &mut self,
         ctx: &mut Command<Self>,
-        at: u64,
-        by: Signer,
-        index: u64,
-        upheld: bool,
+        (index, upheld): (u64, bool),
+        resolution: u64,
         now: u64,
     ) {
         let Ok(operation) = self.open_at(index) else {
@@ -753,29 +764,14 @@ impl Personal {
         if operation.state != OpState::Contested {
             return;
         }
-        let rival = self.operations.rivals.get(&index);
-        let winner = if upheld { Some(index) } else { rival };
-        let contest = rival.map_or(index, |rival| rival.min(index));
-        let decided = match by {
-            Signer::Kit(_) => true,
-            Signer::Device(device) => {
-                if self.operations.resolving.get(&(contest, device)) != Some(at) {
-                    return;
-                }
-                self.operations
-                    .resolutions
-                    .insert(&(contest, device), &winner);
-                self.operations
-                    .resolutions
-                    .prefix(&contest)
-                    .filter(|(other, named)| *named == winner && self.two_device(*other, now))
-                    .count()
-                    >= 2
-            }
+        // A rival opened after the resolution's call is none the kit
+        // decided: freed by the drop, it is pending for its own delay.
+        let winner = if upheld {
+            Some(index)
+        } else {
+            let rival = self.operations.rivals.get(&index);
+            rival.filter(|rival| *rival < resolution)
         };
-        if !decided {
-            return;
-        }
         // A replacement upheld still waits out its new key's probation:
         // due at its own time.
         let probation = winner
@@ -872,8 +868,12 @@ impl Personal {
         {
             if self.operations.open.contains(&index) {
                 self.cancel(index, Cancel::Signer, now);
-            } else {
+            } else if self.operations.ready.contains(&index) {
                 self.drop_ready(index, now);
+            } else {
+                // A withdrawn one, cancelled already.
+                let by = By(Signer::Device(device));
+                self.operations.signed.remove(&(by, index));
             }
             return true;
         }
@@ -934,7 +934,7 @@ impl Personal {
     }
 
     /// Lift a contest left with no veto of a device with a voice and no
-    /// rival: pending again, due no sooner than `at`.
+    /// rival: pending again, due at its time, no sooner than `at`.
     fn reopen(&mut self, index: u64, at: u64, now: u64) {
         let Some(mut operation) = self.operations.by_index.get(&index) else {
             return;
@@ -993,6 +993,26 @@ impl Personal {
             self.thaw(target, now);
         }
         rival
+    }
+
+    /// Cancel the open operation at `index`, which its signer withdrew. The
+    /// removal it was contesting removes that signer, so it is due no sooner
+    /// than a full delay from `now`, whatever vetoes it still has.
+    fn withdraw(&mut self, index: u64, now: u64) {
+        let Ok(operation) = self.open_at(index) else {
+            return;
+        };
+        let delayed = now.saturating_add(self.policy().operation_delay_ms);
+        if let Some(rival) = self.operations.rivals.get(&index) {
+            self.operations.by_index.update(&rival, |rival| {
+                rival.matures = rival.matures.max(delayed);
+            });
+        }
+        self.cancel(index, Cancel::Veto, now);
+        // Counted until its time ([`WITHDRAWN`]), in no open one's place.
+        self.operations
+            .signed
+            .insert(&(By(operation.by), index), &false);
     }
 
     /// Cancel the open operation at `index`; its rival's contest is lifted.

@@ -213,16 +213,16 @@ impl DeviceGroup {
                 upheld,
             } => self.call(index, at, call, by, Act::Resolve { op, upheld }),
             Body::Settled { op, state } => match state {
-                // A cosign or a resolution that made it mature is held
-                // until its own evidence is logged: the devices take the
-                // maturity only with it.
+                // The kit's resolution or second signature that made it
+                // mature is held until its own evidence is logged: the
+                // devices take the maturity only with it.
                 OpState::Matured { at } => {
                     self.state.sent.retain(|sent| sent.index != Some(op));
                     self.asserted(index, op, at, events)?
                 }
-                OpState::Cancelled { .. } => {
+                OpState::Cancelled { why, .. } => {
                     self.state.sent.retain(|sent| !sent.about(op));
-                    self.cancelled(op)
+                    self.cancelled(op, why)
                 }
                 OpState::Pending | OpState::Contested | OpState::Carried { .. } => {}
             },

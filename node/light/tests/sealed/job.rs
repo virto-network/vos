@@ -13,7 +13,9 @@ use vos_light::group::Alarm;
 use vos_light::job::{self, Commit, Control, Kind, Notice, Pass, Post, Read};
 use vos_light::kit::KitSecret;
 use vos_personal::msg;
-use vos_personal::wire::{Cancel, DeviceView, Entry, OpState, Operation, Overview};
+use vos_personal::wire::{
+    Attached, Cancel, DeviceView, Entry, OpState, Operation, Overview, Recorded,
+};
 
 use super::kit::{household_with, open_restore, operate};
 use super::*;
@@ -303,6 +305,30 @@ fn a_pass_wakes_a_quiet_home() {
     assert!(next.pass.at + MIN / 2 < before, "no wake a minute on");
 }
 
+/// An operation past its time that the agent holds contested by a veto
+/// without evidence wakes no agent: nothing falls due until the kit
+/// resolves it.
+#[test]
+fn a_pass_wakes_no_agent_for_a_contest() {
+    let (mut home, mut phones, _) = household_with(2, vec![KitSecret::phrase().unwrap().key()]);
+    let (admin, sync) = (phones[0].admin.clone(), phones[0].sync.clone());
+    let removal = operate(&mut home, &admin, &sync, "remove", 1u32.encode(), None);
+    home.call(&phones[1].admin, "veto", removal.encode())
+        .answer::<Recorded>()
+        .unwrap();
+    home.pass(3 * 60 * MIN);
+    let late = pass(&mut home, &mut phones[0]);
+    let held = late.pass.notices().into_iter().any(|notice| {
+        matches!(notice, Notice::Operation { contested, matures, .. }
+            if contested && matures < home.now())
+    });
+    assert!(held, "{:?}", late.pass.notices());
+    home.pass(MIN);
+    let before = home.now();
+    let next = pass(&mut home, &mut phones[0]);
+    assert!(next.pass.at + MIN / 2 < before, "no wake a minute on");
+}
+
 /// A pass pushes the scope's queued operations and reads what the other
 /// phone pushed; the agent has the pushing phone's last call at its push.
 #[test]
@@ -412,6 +438,64 @@ fn an_open_operation_is_a_notice() {
     assert_eq!(matures, at + policy().operation_delay_ms);
     let latency = home.now() - at;
     eprintln!("operation to notice: {latency} ms of the home's clock");
+}
+
+/// An operation of another phone or of the kit whose evidence is missing is
+/// told at the pass that reads its call, unconfirmed, and at the pass that
+/// reads its evidence, confirmed: once a pass, at one index. The phone's
+/// leave is not told before its evidence, at which it matures.
+#[test]
+fn an_operation_is_told_unconfirmed_until_its_evidence() {
+    let kit = KitSecret::phrase().unwrap();
+    let (mut home, mut phones, _) = household_with(3, vec![kit.key()]);
+    let told = |home: &mut Home, phone: &mut Phone| -> Vec<(u64, bool)> {
+        let notices = pass(home, phone).pass.notices();
+        let told = notices.iter().filter_map(|notice| match notice {
+            Notice::Operation {
+                index, verified, ..
+            } => Some((*index, *verified)),
+            _ => None,
+        });
+        told.collect()
+    };
+    let (admin, sync) = (phones[1].admin.clone(), phones[1].sync.clone());
+    let calls = [
+        (admin.clone(), sync.clone(), "remove", 0u32, true),
+        (kit.signing(), kit.signing(), "remove", 1, true),
+        (admin, sync, "remove", 1, false),
+    ];
+    for (signer, poster, name, target, unconfirmed) in calls {
+        let before = told(&mut home, &mut phones[0]);
+        let reply = home.call(&signer, name, target.encode());
+        let index = reply.answer::<Recorded>().unwrap().index;
+        for _ in 0..2 {
+            let mut expected = before.clone();
+            expected.extend(unconfirmed.then_some((index, false)));
+            assert_eq!(told(&mut home, &mut phones[0]), expected, "{target}");
+        }
+        home.call(
+            &poster,
+            "evidence",
+            (
+                (index, reply.message),
+                (reply.signature, Attached::default()),
+            )
+                .encode(),
+        )
+        .answer::<Recorded>()
+        .unwrap();
+        // A leave matures at its evidence, and the next call closes what
+        // its signer had open.
+        let leave = target == 1 && signer != kit.signing();
+        let mut expected = before;
+        if leave {
+            phones[0].alive(&mut home);
+            expected.clear();
+        } else {
+            expected.push((index, true));
+        }
+        assert_eq!(told(&mut home, &mut phones[0]), expected, "{target}");
+    }
 }
 
 /// A phone paired is a notice at each other phone's every pass, a restart

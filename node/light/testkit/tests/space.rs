@@ -476,6 +476,62 @@ fn a_commit_is_evidenced_where_the_log_holds_it() {
     first.space.update(&first.phone).unwrap();
 }
 
+/// A device's veto of its own removal withdraws it: no operation is open at
+/// it or at the device it named, whose standing is as it was.
+#[test]
+fn a_device_withdraws_its_own_removal() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x60);
+    first.claim(&world, home);
+    let second = device(&world, 0x61);
+    let id = first.pair(&second);
+    let removal = first.space.remove(&first.phone, id).unwrap();
+    second.pass();
+    assert_eq!(second.space.operations().unwrap().len(), 1);
+    first.space.veto(&first.phone, removal.index).unwrap();
+    for device in [&first, &second] {
+        device.pass();
+        assert_eq!(device.space.operations().unwrap(), []);
+    }
+    world.pass(suite().operation_delay_ms);
+    first.pass();
+    assert_ne!(first.standing(id), Some(Standing::Removed));
+}
+
+/// A device's veto of its own removal that another device vetoed is refused
+/// with no prompt: nothing is signed, and the removal stays contested.
+#[test]
+fn a_device_withdraws_no_removal_another_vetoed() {
+    let world = world_of(Policy {
+        probation_ms: 1_000,
+        operation_delay_ms: 30_000,
+        ..suite()
+    });
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x67);
+    first.claim(&world, home);
+    let second = device(&world, 0x68);
+    let id = first.pair(&second);
+    after(1_000);
+    let removal = first.space.remove(&first.phone, id).unwrap();
+    second.space.veto(&second.phone, removal.index).unwrap();
+    // A prompt declined would be told so instead.
+    first.phone.decline(1);
+    assert_eq!(
+        first.space.veto(&first.phone, removal.index).unwrap_err(),
+        Error::AgentRefused(PersonalError::Vetoed)
+    );
+    first.phone.decline(0);
+    assert!(matches!(
+        first.space.operations().unwrap()[..],
+        [vos_light::job::Notice::Operation {
+            contested: true,
+            ..
+        }]
+    ));
+}
+
 /// A veto answered as logged at another place holds its operation back no
 /// longer than the log says: nothing was dropped.
 #[test]
@@ -1260,6 +1316,43 @@ fn the_kit_removes_a_lost_phone_and_the_restore_completes() {
     assert!(removal.index > 0);
 }
 
+/// The kit's view of a contest says that its reader can resolve it, and no
+/// device can.
+#[test]
+fn the_kits_view_shows_a_contest_it_resolves() {
+    let world = world_of(Policy {
+        probation_ms: 1_000,
+        operation_delay_ms: 30_000,
+        ..suite()
+    });
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x69);
+    let words = first.claim_phrase(&world, home);
+    let second = device(&world, 0x6a);
+    let id = first.pair(&second);
+    after(1_000);
+    let removal = first.space.remove(&first.phone, id).unwrap();
+    second.space.veto(&second.phone, removal.index).unwrap();
+    let fresh = device(&world, 0x6b);
+    fresh.phone.will_enter(words);
+    let view = fresh
+        .space
+        .kit_view(&fresh.phone, world.home_of(home), KitKind::Phrase)
+        .unwrap();
+    assert!(
+        matches!(
+            view.operations[..],
+            [vos_light::job::Notice::Operation {
+                contested: true,
+                cannot_resolve: false,
+                kit_only: true,
+                ..
+            }]
+        ),
+        "{view:?}"
+    );
+}
+
 /// A quiet home reads at its last batch's time: a joiner just paired, its
 /// probation past by the home's clock with no call since, reads as in
 /// probation there. The Devices read wakes the home first, so it reads
@@ -1644,16 +1737,16 @@ fn an_approved_add_another_admin_call_passed_is_signed_again() {
     assert_eq!(asked(&world, 0xdc, Step::call(msg::Commit::ID)), 2);
 }
 
-/// A cosign whose evidence post dies on the way is held past the maturity
-/// it caused: the devices take that maturity only with the cosign's
-/// evidence, which the cosigner's next pass posts, and the commit carries
-/// the removal; the removed phone, on again, reads it so too.
+/// A removal whose evidence post dies on the way is held: its signer's next
+/// pass posts it, so the removal matures at its time, the devices take the
+/// maturity and the commit carries it; the removed phone, on again, reads
+/// it so too.
 #[test]
-fn a_cosigns_lost_evidence_is_posted_after_the_maturity_it_caused() {
+fn a_removals_lost_evidence_is_posted_before_it_is_due() {
+    let delay = 60_000;
     let world = world_of(Policy {
         probation_ms: 500,
-        seasoning_ms: 3_000,
-        operation_delay_ms: 60_000,
+        operation_delay_ms: delay,
         ..suite()
     });
     let home = world.home(HOME, 2, 1);
@@ -1663,26 +1756,24 @@ fn a_cosigns_lost_evidence_is_posted_after_the_maturity_it_caused() {
     first.pair(&second);
     let third = device(&world, 0xb3);
     let target = first.pair(&third);
-    after(3_000);
+    after(500);
     for device in [&first, &second, &third] {
         device.pass();
     }
-    let removal = first.space.remove(&first.phone, target).unwrap();
+    world.kill(0xb1, Step::call(msg::Evidence::ID), 1, Death::Before);
+    first.space.remove(&first.phone, target).unwrap_err();
+    world.revive(0xb1);
     second.pass();
-    world.kill(0xb2, Step::call(msg::Evidence::ID), 1, Death::Before);
-    second
-        .space
-        .cosign(&second.phone, removal.index)
-        .unwrap_err();
-    world.revive(0xb2);
+    first.pass();
+    world.pass(delay);
     second.pass();
     first.space.update(&first.phone).unwrap();
     assert_eq!(first.standing(target), Some(Standing::Removed));
     let raised = second.raised();
     let alarm = |notice: &Notice| matches!(notice, Notice::Alarm(_));
     assert!(!raised.iter().any(alarm), "{raised:?}");
-    // The removed phone reads the log through the cosign's evidence, past
-    // its removal's entry, and is out on it.
+    // The removed phone reads the log through its removal's entry, and is
+    // out on it.
     let removed = third.pass();
     assert!(
         removed.notices.contains(&vos_light::job::Notice::Removed),
@@ -2422,14 +2513,6 @@ fn a_decline_a_failed_key_and_a_lost_call_are_three_errors() {
         (
             msg::Veto::ID,
             Box::new(|prompts| space.veto(prompts, 99).map(drop)),
-        ),
-        (
-            msg::Cosign::ID,
-            Box::new(|prompts| space.cosign(prompts, 99).map(drop)),
-        ),
-        (
-            msg::Resolve::ID,
-            Box::new(|prompts| space.resolve(prompts, 99, true).map(drop)),
         ),
         (
             msg::Rotate::ID,

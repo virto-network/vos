@@ -35,7 +35,8 @@ use crate::route::Purpose;
 const KIT_CALLS: usize = 4;
 
 /// The device set as the kit reads it: each device, and the operations
-/// open, as the chrome raises them.
+/// open, as the chrome raises them: the agent's word, which the kit checks
+/// no evidence of, so each is told unconfirmed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KitView {
     pub devices: Vec<Device>,
@@ -84,16 +85,22 @@ impl<H: Host> Personal<H> {
                 .collect(),
             operations: open
                 .into_iter()
-                .map(|(index, operation)| Notice::Operation {
-                    index,
-                    by: operation.by,
-                    kind: Kind::of(&operation.op),
-                    target: Kind::target(&operation.op),
-                    matures: operation.matures,
-                    contested: operation.state == OpState::Contested,
-                    at: Some(operation.at),
-                    cannot_resolve: false,
-                    kit_only: false,
+                .map(|(index, operation)| {
+                    let contested = operation.state == OpState::Contested;
+                    Notice::Operation {
+                        index,
+                        by: operation.by,
+                        kind: Kind::of(&operation.op),
+                        target: Kind::target(&operation.op),
+                        matures: operation.matures,
+                        contested,
+                        rival: None,
+                        at: Some(operation.at),
+                        // The kit that reads this resolves it.
+                        cannot_resolve: false,
+                        kit_only: contested,
+                        verified: false,
+                    }
                 })
                 .collect(),
         })

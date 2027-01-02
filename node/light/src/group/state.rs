@@ -94,10 +94,12 @@ pub(crate) enum Act {
     /// A veto of the operation at the index.
     #[codec(index = 1)]
     Veto(u64),
-    /// The second signature making the operation at the index immediate.
+    /// The kit's second signature making the regroup at the index
+    /// immediate; a device's, which counts for nothing.
     #[codec(index = 2)]
     Cosign(u64),
-    /// A resolution of the contest of the operation at `op`.
+    /// The kit's resolution of the contest of the operation at `op`; a
+    /// device's, which counts for nothing.
     #[codec(index = 3)]
     Resolve { op: u64, upheld: bool },
 }

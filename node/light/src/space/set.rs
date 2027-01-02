@@ -1,6 +1,6 @@
-//! The device set: its operations under the admin key (remove, veto,
-//! cosign, resolve, a kit's rotation, a regroup), an admin key replaced by
-//! the kit or by another device, and a commit now.
+//! The device set: its operations under the admin key (remove, veto, a
+//! kit's rotation, a regroup), an admin key replaced by the kit or by
+//! another device, and a commit now.
 
 use ed25519_dalek::Signer as _;
 use vos_personal::msg;
@@ -114,9 +114,10 @@ impl AdminOffer {
 
 /// A device of the set, as a screen lists it: its id and label (its own text,
 /// which nothing vouches for; `None` when this device cannot open it), whether
-/// its admin is strong, its standing, its last call the agent took (0 before
-/// any, or before the agent was asked), whether it is removed, and whether it
-/// is this device.
+/// its admin is strong (its own report, which nothing vouches for either: it
+/// decides only whether the device adds another without waiting), its
+/// standing, its last call the agent took (0 before any, or before the agent
+/// was asked), whether it is removed, and whether it is this device.
 ///
 /// Removed is once its removal matured, by the log this device verified: a
 /// removal still waiting its delay leaves it a device of the set, and is
@@ -350,36 +351,14 @@ impl<H: Host> Personal<H> {
         Ok(())
     }
 
-    /// An operation open vetoed, by the admin key.
+    /// An operation open vetoed, by the admin key: another device's is
+    /// contested, the kit's cancelled, and this device's own withdrawn.
+    /// Its own while another device's veto stands is refused `Vetoed`, with
+    /// no prompt.
     pub fn veto(&self, prompts: &dyn Prompts, index: u64) -> Result<Posted, Error> {
         let veto = Unplaced::of(|place| msg::Veto { place, op: index });
         self.operation(prompts, |held, prompts| {
             self.operate(held, prompts, &veto, None)
-        })
-    }
-
-    /// An operation open cosigned, which makes it immediate.
-    pub fn cosign(&self, prompts: &dyn Prompts, index: u64) -> Result<Posted, Error> {
-        let cosign = Unplaced::of(|place| msg::Cosign { place, op: index });
-        self.operation(prompts, |held, prompts| {
-            self.operate(held, prompts, &cosign, None)
-        })
-    }
-
-    /// A contested operation upheld or dropped.
-    pub fn resolve(
-        &self,
-        prompts: &dyn Prompts,
-        index: u64,
-        upheld: bool,
-    ) -> Result<Posted, Error> {
-        let resolve = Unplaced::of(|place| msg::Resolve {
-            place,
-            op: index,
-            upheld,
-        });
-        self.operation(prompts, |held, prompts| {
-            self.operate(held, prompts, &resolve, None)
         })
     }
 
@@ -675,6 +654,9 @@ impl<H: Host> Personal<H> {
                 let index = evidence.index;
                 post_held(link, evidence)?;
                 return Ok(Recorded { at, index });
+            }
+            if group.overruled(call) {
+                return Err(Error::AgentRefused(PersonalError::Vetoed));
             }
             let group = std::cell::RefCell::new(group);
             let mut read = Some(read);

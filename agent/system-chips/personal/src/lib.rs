@@ -28,10 +28,11 @@
 //!   the epoch check, numbered per scope in the order taken.
 //! - **The device set** (`light-node.md` §3.5): operations signed by a
 //!   device's admin key or the kit's, each pending for its signer's delay
-//!   on batch time, vetoed, contested and resolved, made immediate by two
-//!   seasoned devices; the kit's operations cancelled by any device's
-//!   veto, a restore by any device's `alive` too. A device whose removal
-//!   matured has no voice.
+//!   on batch time, vetoed and contested, a contest resolved by the kit
+//!   alone; no device's signature shortens another operation's wait. The
+//!   kit's operations are cancelled by any device's veto, a restore by any
+//!   device's `alive` too, and a device's by its own. A device whose
+//!   removal matured has no voice.
 //! - **The lease:** past it the agent is in its grace, refusing pushes, the
 //!   inbox and any commit but one carrying a removal.
 //!
@@ -118,15 +119,18 @@ struct Operations {
     /// the kind and its target.
     kinds: Table<(Kind, DeviceId), u64>,
     /// The open operations by their signer: whether each counts against
-    /// its signer's open operations, as all but a removal do.
+    /// its signer's open operations, as all but a removal do. A matured
+    /// add's row stays until its commit, and a withdrawn operation's, which
+    /// counts against none, until its signer opens another past its time.
     signed: Table<(By, u64), bool, Ordered>,
     /// The keys open operations bring, and a matured add's until its
     /// commit: by the operation.
     claimed: Table<[u8; 32], u64>,
     /// The matured add operations no confirmed commit carried yet.
     ready: Table<u64, (), Ordered>,
-    /// The second signatures of each open operation not yet evidenced, by
-    /// their signer: one at a time each.
+    /// The kit's second signatures of each open regroup not yet evidenced,
+    /// by their signer: one at a time each. A row may name a device, whose
+    /// signature matures nothing.
     cosigning: Table<(u64, By), (), Ordered>,
 
     /// The devices' vetoes of each operation, and by each device.
@@ -134,12 +138,12 @@ struct Operations {
     vetoed: Table<(DeviceId, u64), (), Ordered>,
     /// Two removals aimed at each other, one contest: each one's rival.
     rivals: Table<u64, u64>,
-    /// Each device's resolution of a contest, by the contest's lower
-    /// operation: the operation it lets mature, if any.
+    /// A device's resolution of a contest, by the contest's lower
+    /// operation: the operation it named, if any. None is written, as the
+    /// kit alone resolves; a contest's rows are cleared as it closes.
     resolutions: Table<(u64, DeviceId), Option<u64>, Ordered>,
-    /// Each device's latest resolution of a contest, by the contest's
-    /// lower operation: its call's log index. It counts in `resolutions`
-    /// once its evidence is posted, and a later one replaces it.
+    /// A device's latest resolution of a contest, by the contest's lower
+    /// operation: its call's log index. As `resolutions`, only cleared.
     resolving: Table<(u64, DeviceId), u64, Ordered>,
 }
 
@@ -436,8 +440,11 @@ impl Personal {
     }
 
     /// Veto the operation at `op`, signed by an active device, its target
-    /// included: the kit's is cancelled, a device's contested. The kit
-    /// vetoes nothing.
+    /// included: the kit's is cancelled, another device's contested, and
+    /// the signer's own withdrawn: contested until the veto's evidence is
+    /// posted, which cancels it unless another device vetoed it meanwhile.
+    /// The signer's is refused `Vetoed` once another device's stands, and
+    /// the kit vetoes nothing.
     #[msg(gas = 40_000_000)]
     pub async fn veto(
         &mut self,
@@ -460,7 +467,9 @@ impl Personal {
         self.veto_operation(now, call, device, op)
     }
 
-    /// The second signature making the operation at `op` immediate.
+    /// The kit's second signature, making the regroup at `op` immediate: a
+    /// device's is refused (`NotSigner`), as no device's signature makes
+    /// another operation take effect early.
     #[msg(gas = 40_000_000)]
     pub async fn cosign(
         &mut self,
@@ -472,8 +481,9 @@ impl Personal {
         self.cosign_operation(now, call, by, op)
     }
 
-    /// Resolve the contest of the operation at `op`: `upheld`, it matures
-    /// and its rival is dropped; else the reverse.
+    /// Resolve the contest of the operation at `op`, signed by the kit:
+    /// `upheld`, it matures and its rival is dropped; else the reverse. A
+    /// device's is refused (`NotSigner`).
     #[msg(gas = 40_000_000)]
     pub async fn resolve(
         &mut self,
@@ -487,11 +497,11 @@ impl Personal {
     }
 
     /// Propose `epoch`'s commit: an admin call by an active device, placed
-    /// as every admin call is ([`Personal::placed`]), taken as the
+    /// as every admin call is (`Personal::placed`), taken as the
     /// candidate when `epoch` is the confirmed epoch plus one and none is
     /// pending, its effect carrying every matured removal, and with any
     /// removal the kit re-sealed under a new `R`, and adding inline for an
-    /// admin whose add is taken at once ([`Personal::adds_at_once`]) or a
+    /// admin whose add is taken at once (`Personal::adds_at_once`) or a
     /// matured add operation's device. A commit already taken answers as it
     /// did, or `Decided` once decided.
     #[msg(gas = 40_000_000)]
@@ -1120,8 +1130,7 @@ impl Personal {
     /// The control log from `from`, as much as one answer holds. A removed
     /// device's sync key reads it through its removal's entry and on while
     /// the entries are within the confirming window after the maturity,
-    /// where the evidence its removal rests on is (a cosign's or a
-    /// resolution's, posted after the call that matured it): so the device
+    /// where the evidence its removal rests on may be: so the device
     /// leaves on the log it verifies, not on a refusal.
     #[msg]
     pub async fn log(
