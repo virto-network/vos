@@ -305,6 +305,30 @@ fn a_pass_wakes_a_quiet_home() {
     assert!(next.pass.at + MIN / 2 < before, "no wake a minute on");
 }
 
+/// An operation past its time that the agent holds contested by a veto
+/// without evidence wakes no agent: nothing falls due until the kit
+/// resolves it.
+#[test]
+fn a_pass_wakes_no_agent_for_a_contest() {
+    let (mut home, mut phones, _) = household_with(2, vec![KitSecret::phrase().unwrap().key()]);
+    let (admin, sync) = (phones[0].admin.clone(), phones[0].sync.clone());
+    let removal = operate(&mut home, &admin, &sync, "remove", 1u32.encode(), None);
+    home.call(&phones[1].admin, "veto", removal.encode())
+        .answer::<Recorded>()
+        .unwrap();
+    home.pass(3 * 60 * MIN);
+    let late = pass(&mut home, &mut phones[0]);
+    let held = late.pass.notices().into_iter().any(|notice| {
+        matches!(notice, Notice::Operation { contested, matures, .. }
+            if contested && matures < home.now())
+    });
+    assert!(held, "{:?}", late.pass.notices());
+    home.pass(MIN);
+    let before = home.now();
+    let next = pass(&mut home, &mut phones[0]);
+    assert!(next.pass.at + MIN / 2 < before, "no wake a minute on");
+}
+
 /// A pass pushes the scope's queued operations and reads what the other
 /// phone pushed; the agent has the pushing phone's last call at its push.
 #[test]

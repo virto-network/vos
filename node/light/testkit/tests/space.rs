@@ -519,10 +519,7 @@ fn a_device_withdraws_no_removal_another_vetoed() {
     // A prompt declined would be told so instead.
     first.phone.decline(1);
     assert_eq!(
-        first
-            .space
-            .veto(&first.phone, removal.index)
-            .unwrap_err(),
+        first.space.veto(&first.phone, removal.index).unwrap_err(),
         Error::AgentRefused(PersonalError::Vetoed)
     );
     first.phone.decline(0);
@@ -1317,6 +1314,43 @@ fn the_kit_removes_a_lost_phone_and_the_restore_completes() {
     fresh.space.restored(&fresh.phone).unwrap();
     assert_eq!(fresh.space.status().unwrap().phase, Phase::Held);
     assert!(removal.index > 0);
+}
+
+/// The kit's view of a contest says that its reader can resolve it, and no
+/// device can.
+#[test]
+fn the_kits_view_shows_a_contest_it_resolves() {
+    let world = world_of(Policy {
+        probation_ms: 1_000,
+        operation_delay_ms: 30_000,
+        ..suite()
+    });
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x69);
+    let words = first.claim_phrase(&world, home);
+    let second = device(&world, 0x6a);
+    let id = first.pair(&second);
+    after(1_000);
+    let removal = first.space.remove(&first.phone, id).unwrap();
+    second.space.veto(&second.phone, removal.index).unwrap();
+    let fresh = device(&world, 0x6b);
+    fresh.phone.will_enter(words);
+    let view = fresh
+        .space
+        .kit_view(&fresh.phone, world.home_of(home), KitKind::Phrase)
+        .unwrap();
+    assert!(
+        matches!(
+            view.operations[..],
+            [vos_light::job::Notice::Operation {
+                contested: true,
+                cannot_resolve: false,
+                kit_only: true,
+                ..
+            }]
+        ),
+        "{view:?}"
+    );
 }
 
 /// A quiet home reads at its last batch's time: a joiner just paired, its

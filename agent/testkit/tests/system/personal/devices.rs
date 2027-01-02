@@ -5,8 +5,8 @@
 //! not, a regroup and a leave.
 
 use vos_personal::wire::{
-    AdminClass, Attestation, Body, Cancel, DeviceView, Entry, NewAdmin, OpState, Operation, RECOVERY,
-    RecoveryView, Standing, Verdict, Void,
+    AdminClass, Attestation, Body, Cancel, DeviceView, Entry, NewAdmin, OpState, Operation,
+    RECOVERY, RecoveryView, Standing, Verdict, Void,
 };
 
 use super::*;

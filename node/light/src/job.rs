@@ -120,8 +120,11 @@ pub enum Notice {
     /// one prompt on any active device; after a rotation the kit before
     /// opens nothing more. `at` is when the log took it, if this pass read
     /// it. Contested, it waits for the kit's resolution, which alone
-    /// settles it: `cannot_resolve` and `kit_only` are each `contested`
-    /// ([`group::Open`]).
+    /// settles it: `cannot_resolve` and `kit_only` are each `contested`,
+    /// but in the kit's own view ([`super::space::KitView`]), where the
+    /// reader can. `rival` is the operation removing its signer that it is
+    /// one contest with, which a veto of the signer's own sets free
+    /// ([`group::Open`]); the kit's view names none.
     ///
     /// It is told from the pass that read its call, as its delay runs from
     /// there, `verified` false until its evidence verified: unconfirmed,
@@ -137,6 +140,7 @@ pub enum Notice {
         target: Option<DeviceId>,
         matures: u64,
         contested: bool,
+        rival: Option<u64>,
         at: Option<u64>,
         cannot_resolve: bool,
         kit_only: bool,
@@ -262,6 +266,7 @@ impl Pass {
                 target: Kind::target(&open.op),
                 matures: open.matures,
                 contested: open.contested,
+                rival: open.rival,
                 cannot_resolve: open.cannot_resolve,
                 kit_only: open.kit_only,
                 verified: open.verified,

@@ -597,7 +597,7 @@ impl DeviceGroup {
 
     /// The removal contesting the one at `index`, until its contest is
     /// lifted ([`Self::cancelled`]).
-    fn rival(&self, index: u64) -> Option<u64> {
+    pub(super) fn rival(&self, index: u64) -> Option<u64> {
         self.state.call_at(index)?.rival
     }
 

@@ -402,8 +402,14 @@ pub fn restoring(
 /// the chrome: its index, signer and operation, when it matures, whether
 /// it is contested, the devices whose vetoes verified, and whether its
 /// own evidence did (`verified`): until then it is the agent's word that
-/// its signer asked for it, and it matures on no device. The kit alone resolves a contest, so `cannot_resolve`
-/// (this device) and `kit_only` are each `contested`.
+/// its signer asked for it, and it matures on no device.
+///
+/// Contested, as the agent holds it: by a veto of a device still in the set,
+/// one whose evidence is not in the log too, which `vetoes` does not name;
+/// or by `rival`, the operation removing its signer that it is one contest
+/// with. The kit alone resolves a contest, so `cannot_resolve` (this device)
+/// and `kit_only` are each `contested`. Its signer's veto withdraws it, from
+/// which `rival` is uncontested and due a full delay later.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Open {
     pub index: u64,
@@ -411,6 +417,7 @@ pub struct Open {
     pub op: Op,
     pub matures: u64,
     pub contested: bool,
+    pub rival: Option<u64>,
     pub vetoes: Vec<DeviceId>,
     pub verified: bool,
     pub cannot_resolve: bool,
@@ -984,13 +991,15 @@ impl DeviceGroup {
                         Signer::Kit(_) => None,
                     })
                     .collect::<Vec<_>>();
-                let contested = call.rival.is_some() || !vetoes.is_empty();
+                let rival = self.rival(call.index);
+                let contested = rival.is_some() || self.vetoed(call.index, None);
                 Some(Open {
                     index: call.index,
                     by: call.by,
                     op: op.clone(),
                     matures: *matures,
                     contested,
+                    rival,
                     vetoes,
                     verified: call.evidence == Check::Valid && call.awaits.is_none(),
                     cannot_resolve: contested,
@@ -1123,9 +1132,12 @@ impl DeviceGroup {
         let Some(me) = self.state.id else {
             return false;
         };
-        let mine = self.state.set.operations.iter().filter(|call| {
-            matches!(call.act, Act::Op { .. }) && call.by == Signer::Device(me)
-        });
+        let mine = self
+            .state
+            .set
+            .operations
+            .iter()
+            .filter(|call| matches!(call.act, Act::Op { .. }) && call.by == Signer::Device(me));
         mine.map(|call| call.index).any(|op| {
             *asked == Unplaced::of(|place| msg::Veto { place, op }) && self.vetoed(op, Some(me))
         })

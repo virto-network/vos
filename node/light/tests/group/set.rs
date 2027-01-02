@@ -214,8 +214,14 @@ fn carried_after_a_withdrawal(waited: u64) {
     signed(&settle(&mut home, &mut all(&mut phones)));
     for phone in &mut phones {
         let open = phone.group().operations();
-        assert!(open.iter().all(|open| open.contested), "{open:?}");
-        assert_eq!(open.len(), 2);
+        let rivals: Vec<_> = open
+            .iter()
+            .map(|open| (open.index, open.contested, open.rival))
+            .collect();
+        assert_eq!(
+            rivals,
+            vec![(withdrawn, true, Some(ours)), (ours, true, Some(withdrawn))]
+        );
     }
     home.pass(waited);
     let withdrawing = home.now();
@@ -692,6 +698,45 @@ fn a_contest_is_shown_as_the_kits_alone() {
                 (open.contested, open.cannot_resolve, open.kit_only),
                 (contested, contested, contested)
             );
+        }
+    }
+}
+
+/// An operation is shown contested as the agent holds it: by a veto whose
+/// evidence the log does not hold, which names no device as its vetoer; and
+/// no more once the device that vetoed it is removed, its evidence posted
+/// or not.
+#[test]
+fn a_contest_is_shown_as_the_agent_holds_it() {
+    for evidenced in [false, true] {
+        let (mut home, mut phones) = seasoned(4);
+        let (admin, sync) = (phones[0].admin.clone(), phones[0].sync.clone());
+        let removal = operate(&mut home, &admin, &sync, "remove", 2u32.encode(), None);
+        let (veto, message, signature) =
+            unevidenced(&mut home, &phones[3].admin, "veto", removal.encode());
+        if evidenced {
+            post(&mut home, &phones[3].sync, veto, message, signature, None);
+        }
+        let shown = |home: &mut Home, phones: &mut [Phone]| {
+            let each = phones.iter_mut().map(|phone| {
+                phone.read(home);
+                let open = phone.group().operations();
+                let open = open.into_iter().find(|open| open.index == removal).unwrap();
+                assert_eq!(open.cannot_resolve, open.contested);
+                assert_eq!(open.kit_only, open.contested);
+                (open.contested, open.vetoes)
+            });
+            each.collect::<Vec<_>>()
+        };
+        assert_eq!(state(&home, &phones[0], removal), OpState::Contested);
+        let vetoes = if evidenced { vec![3] } else { vec![] };
+        assert_eq!(shown(&mut home, &mut phones), vec![(true, vetoes); 4]);
+        let (admin, sync) = (phones[3].admin.clone(), phones[3].sync.clone());
+        operate(&mut home, &admin, &sync, "remove", 3u32.encode(), None);
+        phones[0].alive(&mut home);
+        assert_eq!(state(&home, &phones[0], removal), OpState::Pending);
+        for (contested, _) in shown(&mut home, &mut phones[..3]) {
+            assert!(!contested, "{evidenced}");
         }
     }
 }

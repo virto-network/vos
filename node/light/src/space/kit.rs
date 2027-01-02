@@ -94,8 +94,10 @@ impl<H: Host> Personal<H> {
                         target: Kind::target(&operation.op),
                         matures: operation.matures,
                         contested,
+                        rival: None,
                         at: Some(operation.at),
-                        cannot_resolve: contested,
+                        // The kit that reads this resolves it.
+                        cannot_resolve: false,
                         kit_only: contested,
                         verified: false,
                     }
