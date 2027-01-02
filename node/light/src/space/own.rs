@@ -7,17 +7,18 @@
 //! - **Nothing after a start that failed.** Tor and the runtime are shut down
 //!   before whoever waits is told, arti's own tasks with them, and the next
 //!   request starts both anew.
-//! - **At rest.** With no request for [`LINGER`], or as a pass that ran by
-//!   itself ends, the client is dormant: its connections to homes are closed
-//!   and its timers and arti's periodic tasks stopped. arti closes neither its
-//!   connection to its guard nor the circuits it has idle then, and no longer
-//!   expires them: they last until the relay or the network ends them, or Tor
-//!   is shut down.
+//! - **At rest nothing of it runs.** With no request for [`LINGER`], or as a
+//!   pass that ran by itself ends, Tor and the runtime are shut down, and the
+//!   next request starts both anew, from Tor's directory on disk. A dormant
+//!   arti is not at rest: it keeps its connection to its guard, wakes the
+//!   processor, and may do so a thousand times a second
+//!   (`tor::arti::DIRECTORY_CIRCUIT`).
 //! - **The prover** is made for a proof and dropped after it.
 //! - **Closed**, it ends its requests, waits for a proof begun and shuts Tor
 //!   and the runtime down, for [`SHUTDOWN`] at most.
 
 use std::collections::BTreeMap;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
 use std::thread::JoinHandle;
@@ -38,12 +39,13 @@ use crate::route::{Purpose, Route, Routes};
 use crate::tor::{self, BootstrapError, Client, Dial, Tor, TorConfig};
 use crate::{Prover, Threads, wire};
 
-/// How long after its last request the client goes dormant: as long as it
-/// keeps an idle connection open.
-const LINGER: Duration = Duration::from_secs(300);
+/// How long after its last request the network is shut down: as long as the
+/// client keeps an idle connection open.
+#[doc(hidden)]
+pub const LINGER: Duration = Duration::from_secs(300);
 /// The runtime's threads.
 const WORKERS: usize = 2;
-/// How long a close waits for the runtime's threads at most.
+/// How long a close, and a rest, wait for the runtime's threads at most.
 const SHUTDOWN: Duration = Duration::from_secs(5);
 
 /// The start of a network: the dialer, or why there is none. What it started
@@ -59,6 +61,11 @@ pub trait Around: Send + Sync + 'static {
 
     /// [`Host::now`].
     fn now(&self) -> u64;
+
+    /// How long the network is up after its last request.
+    fn linger(&self) -> Duration {
+        LINGER
+    }
 
     /// A clock that is never set back, from any start.
     fn ticks(&self) -> Duration;
@@ -119,9 +126,9 @@ enum Way {
     Off,
     Starting,
     Up(Client),
-    /// A start failed, and what it left on the runtime is shut down.
+    /// The runtime is shut down, for a rest or after a start that failed.
     Ending,
-    /// It is, and there is no runtime.
+    /// A start failed, and there is no runtime.
     Failed(String),
 }
 
@@ -129,13 +136,17 @@ struct Net {
     /// None unless the client starts or is up.
     runtime: Option<Runtime>,
     way: Way,
-    /// The thread that shut a failed start down, last.
+    /// The thread that shut the runtime down, last.
     ending: Option<JoinHandle<()>>,
     /// The routes told so far, which a client starts with.
     pins: BTreeMap<[u8; 32], Routes>,
     /// The requests and the proof under way.
     users: usize,
-    /// What makes the client dormant once it lingered.
+    /// How many of them began so far.
+    begun: u64,
+    /// [`Around::linger`].
+    linger: Duration,
+    /// What shuts the network down once it lingered.
     rest: Option<AbortHandle>,
     /// While a pass runs, whether the network failed to start for it.
     pass: Option<bool>,
@@ -156,13 +167,6 @@ impl Net {
         let runtime = self.runtime.as_ref().expect("started above");
         Ok(runtime.handle().clone())
     }
-
-    fn set_dormant(&self, dormant: bool) {
-        if let (Some(runtime), Way::Up(client)) = (&self.runtime, &self.way) {
-            let _entered = runtime.enter();
-            client.set_dormant(dormant);
-        }
-    }
 }
 
 /// The library's own [`Host`], which [`Running`](super::Running) opens a
@@ -178,22 +182,25 @@ pub(super) struct Own {
     pub(super) schedule: Schedule,
 }
 
-/// A request or a proof under way, the client kept awake and the runtime
-/// running until it is dropped.
-struct User(Arc<Watch<Net>>);
+/// A request or a proof under way, the network kept up until it is dropped.
+struct User {
+    net: Arc<Watch<Net>>,
+    said: Arc<OnceLock<NetworkSaid>>,
+}
 
 impl Drop for User {
     fn drop(&mut self) {
-        let rested = Arc::clone(&self.0);
-        self.0.turn(|net| {
+        let (rested, said) = (Arc::clone(&self.net), Arc::clone(&self.said));
+        self.net.turn(|net| {
             net.users -= 1;
             if net.users > 0 {
                 return (false, ());
             }
             if let (false, Some(runtime), Way::Up(_)) = (net.closed, &net.runtime, &net.way) {
+                let (linger, begun) = (net.linger, net.begun);
                 let rest = runtime.spawn(async move {
-                    tokio::time::sleep(LINGER).await;
-                    doze(&rested);
+                    tokio::time::sleep(linger).await;
+                    lingered(&rested, &said, begun);
                 });
                 net.rest = Some(rest.abort_handle());
             }
@@ -212,17 +219,62 @@ impl Drop for OnePass {
     }
 }
 
-/// The client dormant, unless something uses it.
-fn doze(net: &Watch<Net>) {
-    net.turn(|net| {
-        if net.users == 0 {
-            if let Some(rest) = net.rest.take() {
-                rest.abort();
-            }
-            net.set_dormant(true);
+/// The network at rest once it lingered after the last of `begun`, unless
+/// another began since: its timer may run past the abort that one made.
+fn lingered(net: &Arc<Watch<Net>>, said: &Arc<OnceLock<NetworkSaid>>, begun: u64) {
+    rest(net, said, |net| net.begun == begun);
+}
+
+/// The network shut down, unless something uses it or `idle` says it is not
+/// at rest: who asks for it meanwhile waits, and starts it anew. If no thread
+/// can be had for that it stays up, until its next rest.
+fn rest(net: &Arc<Watch<Net>>, said: &Arc<OnceLock<NetworkSaid>>, idle: impl FnOnce(&Net) -> bool) {
+    let off = {
+        let (net, said) = (Arc::clone(net), Arc::clone(said));
+        move || {
+            say(&said, Network::Off);
+            net.turn(|net| (true, net.way = Way::Off));
+        }
+    };
+    net.turn(|held| {
+        if held.users > 0 || held.closed || !idle(held) {
+            return (false, ());
+        }
+        if let Some(rest) = held.rest.take() {
+            rest.abort();
+        }
+        if let Way::Up(client) = &held.way
+            && let Ok(ending) = shut(net, Some(client.clone()), off)
+        {
+            held.ending = Some(ending);
+            held.way = Way::Ending;
         }
         (false, ())
     });
+}
+
+/// `client` let go and the runtime shut down, then `then`, by a thread of its
+/// own: a runtime is not shut down from inside it. `then` runs whatever
+/// panics before it, as who closes and who asks wait for it.
+fn shut(
+    net: &Arc<Watch<Net>>,
+    client: Option<Client>,
+    then: impl FnOnce() + Send + 'static,
+) -> std::io::Result<JoinHandle<()>> {
+    let net = Arc::clone(net);
+    let named = std::thread::Builder::new().name("vos-net".into());
+    named.spawn(move || {
+        // Whoever asked for this holds the network until it is said to end.
+        let (_, runtime) = net.turn(|net| (false, net.runtime.take()));
+        // Each on its own: a runtime dropped by a panic has no bound.
+        let _ = catch_unwind(AssertUnwindSafe(|| drop(client)));
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            if let Some(runtime) = runtime {
+                runtime.shutdown_timeout(SHUTDOWN);
+            }
+        }));
+        then();
+    })
 }
 
 const CLOSED: &str = "the space is closed";
@@ -238,7 +290,6 @@ impl Own {
             .ok_or_else(|| failed("the auth kernel's release artifact does not decode"))?;
         Ok(Self {
             schedule: Schedule::new(Arc::clone(&around), scheduled),
-            around,
             auth,
             net: Watch::new(Net {
                 runtime: None,
@@ -246,12 +297,15 @@ impl Own {
                 ending: None,
                 pins: BTreeMap::new(),
                 users: 0,
+                begun: 0,
+                linger: around.linger(),
                 rest: None,
                 pass: None,
                 closed: false,
             }),
             stops: Stops::new(),
             said: Arc::new(OnceLock::new()),
+            around,
         })
     }
 
@@ -262,14 +316,17 @@ impl Own {
                 return (false, false);
             }
             net.users += 1;
+            net.begun += 1;
             if let Some(rest) = net.rest.take() {
                 rest.abort();
             }
-            net.set_dormant(false);
             (false, true)
         });
         match begun.1 {
-            true => Ok(User(Arc::clone(&self.net))),
+            true => Ok(User {
+                net: Arc::clone(&self.net),
+                said: Arc::clone(&self.said),
+            }),
             false => Err(CLOSED.into()),
         }
     }
@@ -339,9 +396,11 @@ impl Own {
         OnePass(Arc::clone(&self.net))
     }
 
-    /// The client dormant now, unless something uses it.
+    /// The network shut down now, unless something uses it or a pass is under
+    /// way, whose next request is near. A flow is not seen between two of its
+    /// requests: a rest there costs it one more start of the network.
     pub(super) fn rest(&self) {
-        doze(&self.net);
+        rest(&self.net, &self.said, |net| net.pass.is_none());
     }
 
     /// Everything under way told to stop and waited for, a proof begun to
@@ -439,17 +498,15 @@ async fn connect(around: Arc<dyn Around>, net: Arc<Watch<Net>>, said: Arc<OnceLo
             client.set_space(*home, routes.clone());
         }
         net.way = Way::Up(client);
-        // Whoever asked may have given up since.
-        if net.users == 0 {
-            net.set_dormant(true);
-        }
         (true, None)
     });
+    // Whoever asked may have given up since.
+    rest(&net, &said, |_| true);
 }
 
 /// A start that failed for `error` ended, from a task of its runtime: the
-/// runtime shut down by a thread of its own, as it is not from inside it,
-/// and then whoever waits told. A close meanwhile shuts it down itself.
+/// runtime shut down, and then whoever waits told. A close meanwhile shuts it
+/// down itself.
 fn end(net: &Arc<Watch<Net>>, said: &Arc<OnceLock<NetworkSaid>>, error: &BootstrapError) {
     let (_, closed) = net.turn(|net| {
         if !net.closed {
@@ -472,18 +529,7 @@ fn end(net: &Arc<Watch<Net>>, said: &Arc<OnceLock<NetworkSaid>>, error: &Bootstr
             });
         }
     };
-    let ending = {
-        let (net, failed) = (Arc::clone(net), failed.clone());
-        move || {
-            let (_, runtime) = net.turn(|net| (false, net.runtime.take()));
-            if let Some(runtime) = runtime {
-                runtime.shutdown_timeout(SHUTDOWN);
-            }
-            failed();
-        }
-    };
-    let named = std::thread::Builder::new().name("vos-net".into());
-    match named.spawn(ending) {
+    match shut(net, None, failed.clone()) {
         // Kept before that thread is done: it waits for this task.
         Ok(ending) => {
             net.turn(|net| (false, net.ending = Some(ending)));
@@ -664,6 +710,19 @@ mod tests {
         }
     }
 
+    /// An `auth` release that proves nothing.
+    fn release() -> Release {
+        Release {
+            elf: [0; 32],
+            method: vos_agent_abi::ids::MethodId(0),
+            kernel: Vec::new(),
+            format: 0,
+            units: 0,
+            log_sizes: Vec::new(),
+            id: [0; 32],
+        }
+    }
+
     /// A network whose starts are counted, and never end.
     #[derive(Default)]
     struct Counted(std::sync::atomic::AtomicUsize);
@@ -711,19 +770,10 @@ mod tests {
     /// starts neither a runtime nor Tor; the close waits for it.
     #[test]
     fn a_request_a_close_overtook_starts_nothing() {
-        let release = Release {
-            elf: [0; 32],
-            method: vos_agent_abi::ids::MethodId(0),
-            kernel: Vec::new(),
-            format: 0,
-            units: 0,
-            log_sizes: Vec::new(),
-            id: [0; 32],
-        };
         let around = Arc::new(Counted::default());
         let own = Own::new(
             Arc::clone(&around) as Arc<dyn Around>,
-            &release.encode(),
+            &release().encode(),
             true,
         );
         let own = own.unwrap();
@@ -740,6 +790,165 @@ mod tests {
         assert!(own.net.turn(|net| (false, net.runtime.is_none())).1);
         assert_eq!(around.0.load(std::sync::atomic::Ordering::SeqCst), 0);
         assert_eq!(own.begin().err(), Some(CLOSED.into()));
+    }
+
+    /// A network that starts at once and reaches nothing, its starts counted.
+    #[derive(Default)]
+    struct Near {
+        starts: std::sync::atomic::AtomicUsize,
+        /// Whether what it starts panics as it is let go.
+        panics: std::sync::atomic::AtomicBool,
+    }
+
+    struct Nothing(bool);
+
+    impl Drop for Nothing {
+        fn drop(&mut self) {
+            assert!(!self.0, "a network that panics, as the test asks");
+        }
+    }
+
+    impl Dial for Nothing {
+        fn dial(&self, _: &tor::Target, _: tor::Circuit) -> tor::Dialing {
+            Box::pin(std::future::pending())
+        }
+    }
+
+    impl Around for Near {
+        fn connect(&self) -> Starting {
+            self.starts
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let dial = Nothing(self.panics.load(std::sync::atomic::Ordering::SeqCst));
+            Box::pin(async { Ok(Arc::new(dial) as Arc<dyn Dial>) })
+        }
+
+        fn now(&self) -> u64 {
+            0
+        }
+
+        fn ticks(&self) -> Duration {
+            Duration::ZERO
+        }
+
+        fn draw(&self, mean: Duration) -> Duration {
+            mean
+        }
+
+        fn wait(&self, woken: Pin<&mut dyn Future<Output = ()>>, _: Duration) {
+            wait(woken, Duration::MAX);
+        }
+    }
+
+    fn near(around: &Arc<Near>) -> Own {
+        let way = Arc::clone(around) as Arc<dyn Around>;
+        Own::new(way, &release().encode(), true).unwrap()
+    }
+
+    /// Whether the network is up.
+    fn up(own: &Own) -> bool {
+        own.net.turn(|net| (false, matches!(net.way, Way::Up(_)))).1
+    }
+
+    /// Waits for the network to be off, its runtime gone.
+    fn off(own: &Own) {
+        loop {
+            let (number, over) = own.net.turn(|net| {
+                let off = matches!(net.way, Way::Off) && net.runtime.is_none();
+                (false, off)
+            });
+            if over {
+                break;
+            }
+            wait(own.net.past(number), Duration::MAX);
+        }
+    }
+
+    /// Starts the network, if it is not up, for one request.
+    fn used(own: &Own) {
+        let _user = own.begin().unwrap();
+        drop(own.client(&Stop::never()).unwrap());
+    }
+
+    /// A network that panics as it is let go is at rest all the same: the next
+    /// request starts it anew, and a close during it ends.
+    #[test]
+    fn a_rest_that_panics_ends() {
+        let around = Arc::new(Near::default());
+        let own = near(&around);
+        around
+            .panics
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+        for starts in 1..4 {
+            used(&own);
+            assert_eq!(
+                around.starts.load(std::sync::atomic::Ordering::SeqCst),
+                starts
+            );
+            own.rest();
+        }
+        own.close();
+        assert!(!up(&own));
+    }
+
+    /// A linger that ran out as another request began, and a rest while a pass
+    /// is under way, leave the network up; the last request's own linger does
+    /// not.
+    #[test]
+    fn a_rest_is_the_last_request_s() {
+        let own = near(&Arc::default());
+        used(&own);
+        let first = own.net.turn(|net| (false, net.begun)).1;
+        used(&own);
+        lingered(&own.net, &own.said, first);
+        assert!(up(&own));
+        let pass = own.pass_begins();
+        own.rest();
+        assert!(up(&own));
+        drop(pass);
+        lingered(&own.net, &own.said, first + 1);
+        off(&own);
+        used(&own);
+        own.rest();
+        off(&own);
+    }
+
+    /// At rest there is no runtime, whether the rest was asked from a thread
+    /// or from the runtime itself; a request begun before it is over waits for
+    /// it and starts the network once more; one under way puts it off; and a
+    /// close during it waits for its end.
+    #[test]
+    fn a_rest_shuts_the_network_down() {
+        let around = Arc::new(Near::default());
+        let starts = || around.starts.load(std::sync::atomic::Ordering::SeqCst);
+        let own = near(&around);
+        for round in 0..50 {
+            let user = own.begin().unwrap();
+            let (runtime, client) = own.client(&Stop::never()).unwrap();
+            drop(client);
+            assert_eq!(starts(), 2 * round + 1);
+            own.rest();
+            assert!(up(&own));
+            drop(user);
+            if round % 2 == 0 {
+                own.rest();
+            } else {
+                let (net, said) = (Arc::clone(&own.net), Arc::clone(&own.said));
+                runtime.spawn(async move { rest(&net, &said, |_| true) });
+                off(&own);
+            }
+            used(&own);
+            assert_eq!(starts(), 2 * round + 2);
+            own.rest();
+            if round % 2 == 0 {
+                off(&own);
+            }
+        }
+        own.close();
+        assert!(
+            own.net
+                .turn(|net| (false, net.runtime.is_none() && net.ending.is_none()))
+                .1
+        );
     }
 
     /// A wait for an answer ends as it is told to stop, on a thread of no

@@ -116,7 +116,7 @@ pub use members::{Membership, Owed};
 pub use onions::ONIONS_EVERY_MS;
 #[cfg(feature = "tor")]
 #[doc(hidden)]
-pub use own::{Around, Starting};
+pub use own::{Around, LINGER, Starting};
 pub use pairing::PairCode;
 #[cfg(feature = "tor")]
 pub use running::{Closed, Parts, Running, TOR_DIRECTORY};

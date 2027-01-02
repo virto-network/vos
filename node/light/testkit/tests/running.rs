@@ -250,7 +250,8 @@ fn a_claim_starts_what_it_needs() {
 }
 
 /// A pass runs by itself a quarter of an hour after the last and not before,
-/// the thread asleep between and the network dormant after it; one the app makes puts the next off.
+/// the thread asleep between and nothing of the network running after it; one
+/// the app makes puts the next off, and the network lingers after it.
 #[test]
 fn a_pass_runs_when_it_is_due() {
     let device = Device::new();
@@ -269,15 +270,104 @@ fn a_pass_runs_when_it_is_due() {
     device.near.waits(about(1));
     assert_eq!(device.world.trace(TAG), []);
     assert_eq!(space.last_pass(), None);
-    assert!(!device.near.dormant());
+    assert_eq!(space.status().unwrap().network, Network::Started);
     assert!(device.asked(|| device.near.advance(MINUTE)) > 0);
-    assert!(device.near.dormant());
+    end("vos-net");
+    assert_eq!(space.status().unwrap().network, Network::Off);
+    assert_eq!(device.near.connects(), 1);
     assert_eq!(space.last_pass().unwrap().stopped, None);
 
     device.near.advance(MINUTE * 10);
     device.near.waits(about(5));
     assert!(device.asked(|| assert_eq!(space.pass().unwrap().stopped, None)) > 0);
-    assert!(!device.near.dormant());
+    assert_eq!(space.status().unwrap().network, Network::Started);
+    assert_eq!(device.near.connects(), 2);
+    device.close(space);
+}
+
+/// What the network holds open of the process's: sockets, and what its
+/// runtime waits on.
+fn held_open() -> usize {
+    let files = std::fs::read_dir("/proc/self/fd").unwrap();
+    files
+        .filter_map(|file| std::fs::read_link(file.ok()?.path()).ok())
+        .filter(|of| {
+            ["socket:", "anon_inode:"]
+                .iter()
+                .any(|a| of.to_string_lossy().starts_with(a))
+        })
+        .count()
+}
+
+/// The network started at each of many passes leaves no thread and no open
+/// file behind, and starts once a pass.
+#[test]
+fn a_network_started_at_each_pass_leaves_nothing() {
+    let device = Device::new();
+    let space = device.claimed();
+    device.near.waits(about(15));
+    let mut held = None;
+    for passes in 0..30 {
+        device.asked(|| device.near.advance(MINUTE * 15));
+        end("vos-net");
+        assert_eq!(device.near.connects(), 1 + passes);
+        assert_eq!(held_open(), *held.get_or_insert_with(held_open));
+    }
+    device.close(space);
+}
+
+/// A network that does not start after a rest fails the pass, says why and
+/// leaves nothing running; the next pass by itself, or one the app makes,
+/// starts it again.
+#[test]
+fn a_network_that_fails_after_a_rest_is_started_again() {
+    let device = Device::new();
+    let space = device.claimed();
+    device.near.waits(about(15));
+    let network = || space.status().unwrap().network;
+    for by_itself in [true, false] {
+        device.asked(|| device.near.advance(MINUTE * 15));
+        end("vos-net");
+        assert_eq!(network(), Network::Off);
+        device.near.start(Start::Fails(BootstrapError::Clock));
+        device.near.advance(MINUTE * 15);
+        device.near.waits(about(1));
+        end("vos-net");
+        assert_eq!(network(), Network::Failed(NetworkError::Clock));
+        assert!(space.last_pass().unwrap().stopped.is_some());
+        if by_itself {
+            device.asked(|| device.near.advance(MINUTE));
+            end("vos-net");
+            assert_eq!(network(), Network::Off);
+        } else {
+            assert_eq!(space.pass().unwrap().stopped, None);
+            assert_eq!(network(), Network::Started);
+        }
+        assert_eq!(space.last_pass().unwrap().stopped, None);
+    }
+    device.close(space);
+}
+
+/// Once it lingered after the last request the network is off, whoever
+/// watches the status told, and no pass was made for it.
+#[test]
+fn a_network_that_lingered_is_off() {
+    let mut device = Device::new();
+    device.near = Near::lingering(&device.world, TAG, Some(Duration::from_millis(300)));
+    let space = device.claimed();
+    for _ in 0..2 {
+        loop {
+            let status = space.status().unwrap();
+            if status.network == Network::Off {
+                break;
+            }
+            assert_eq!(space.wait_changed(status.version, BOUND), Waited::Changed);
+        }
+        end("vos-net");
+        let starts = device.near.connects();
+        assert_eq!(space.pass().unwrap().stopped, None);
+        assert!(device.near.connects() > starts);
+    }
     device.close(space);
 }
 

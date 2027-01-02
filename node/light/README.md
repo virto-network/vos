@@ -50,10 +50,19 @@ let claimed = space.claim(&prompts, request)?;
   Where the system has its own job, as Android does, turn `Settings::scheduled`
   off and call `pass` from it, and after a flow that leaves something to follow
   (`behind`).
-- **Between passes** the thread sleeps and Tor is dormant: the connections to the
-  home are closed, and arti's periodic tasks stopped. arti closes neither its
-  connection to its guard nor the circuits it has idle: they last until the relay
-  or the network ends them.
+- **Between passes** the thread sleeps and nothing of Tor runs: as a pass that ran
+  by itself ends, or after five minutes with no request, Tor is shut down with its
+  connections and its threads, but one still busy after five seconds, and
+  `Status::network` says *off*. The next flow or pass starts it again from its
+  directory on disk, and connects to the guard anew. The home's descriptor is
+  fetched for each connection to it, whether Tor rested or not.
+- **Known limit, while Tor is up:** arti 0.48.0 has a defect that wakes the
+  processor about a thousand times a second for a circuit whose end moved after it
+  was made ([#130](https://github.com/virto-network/vos/issues/130)). Directory
+  circuits are kept for ten seconds after their first use, which avoids it but
+  for one first used just before arti would have dropped it unused. A circuit
+  never used, as those arti times the network with, meets it in a client that
+  stays up for about an hour.
 - **The prover** is made for a claim's proof and dropped after it.
 - **Closing** (`Running::close`, or a drop) stops what runs, shuts Tor down and
   ends the library's threads, but one of Tor's still busy after five seconds and
