@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use arti_client::config::{BridgeConfigBuilder, TorClientConfigBuilder};
+use arti_client::config::{BridgeConfigBuilder, TorClientConfig, TorClientConfigBuilder};
 use arti_client::status::BlockageKind;
 use arti_client::{DormantMode, ErrorKind, HasKind, StreamPrefs, TorClient};
 use tor_rtcompat::PreferredRuntime;
@@ -208,6 +208,24 @@ fn named(signals: Signals) -> BootstrapError {
     }
 }
 
+/// arti's configuration for `config`.
+fn configured(config: &TorConfig) -> Result<TorClientConfig, BootstrapError> {
+    let mut builder = TorClientConfigBuilder::from_directories(
+        config.directory.join("state"),
+        config.directory.join("cache"),
+    );
+    builder.storage().permissions().ignore_environment();
+    // No circuit to an exit is built ahead: every stream goes to an onion.
+    builder.preemptive_circuits().disable_at_threshold(0);
+    for line in &config.bridges {
+        let bridge = bridge(line).map_err(BootstrapError::BridgeLine)?;
+        builder.bridges().bridges().push(bridge);
+    }
+    builder
+        .build()
+        .map_err(|error| BootstrapError::Tor(error.to_string()))
+}
+
 /// The process's arti client.
 #[derive(Clone)]
 pub struct Tor {
@@ -233,20 +251,8 @@ impl Tor {
                 .create(&config.directory)
                 .map_err(|error| BootstrapError::State(error.to_string()))?;
         }
-        let mut builder = TorClientConfigBuilder::from_directories(
-            config.directory.join("state"),
-            config.directory.join("cache"),
-        );
-        builder.storage().permissions().ignore_environment();
-        for line in &config.bridges {
-            let bridge = bridge(line).map_err(BootstrapError::BridgeLine)?;
-            builder.bridges().bridges().push(bridge);
-        }
-        let built = builder
-            .build()
-            .map_err(|error| BootstrapError::Tor(error.to_string()))?;
         let client = TorClient::builder()
-            .config(built)
+            .config(configured(config)?)
             .create_unbootstrapped()
             .map_err(|error| match error.kind() {
                 ErrorKind::FsPermissions => BootstrapError::State(error.to_string()),
@@ -397,6 +403,15 @@ mod tests {
         );
         assert!(matches!(bridge("not a bridge"), Err(BridgeError::Line(_))));
         assert!(matches!(bridge(""), Err(BridgeError::Line(_))));
+    }
+
+    /// arti builds no exit circuit ahead of a need: it does while it has fewer
+    /// circuits than the threshold.
+    #[test]
+    fn no_exit_circuit_is_built_ahead() {
+        let config = configured(&TorConfig::new("unused")).unwrap();
+        let printed = format!("{config:?}");
+        assert!(printed.contains("disable_at_threshold: 0,"), "{printed}");
     }
 
     /// The clock is named whenever arti blamed it; a bootstrap through
