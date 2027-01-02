@@ -419,9 +419,10 @@ fn an_agent_comes_back_from_its_file() {
     let shop = agent.install(&programs::package("shop")).unwrap();
     let nap = shop.start("nap", &1_500u64).unwrap().id();
     shop.upgrade(&programs::package("counter")).unwrap();
+    // Read first: the nap may end once the file is written, and moves it.
+    let version = agent.version().unwrap();
     let mut file = Vec::new();
     agent.export(&mut file).unwrap();
-    let version = agent.version().unwrap();
     assert_eq!(
         chip.call::<_, u64>("increment", &5u64),
         Ok(10),
