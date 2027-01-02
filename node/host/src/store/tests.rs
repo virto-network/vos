@@ -796,3 +796,40 @@ fn a_scan_ends_at_its_prefix() {
     let past = keys::outbox(AgentId(u32::MAX), 0);
     assert!(rows(&view, A, &keys::outbox_to(empty), Some(&past)).is_empty());
 }
+
+#[test]
+fn a_scan_does_not_step_over_every_earlier_write_of_its_rows() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Fjall::open(dir.path()).unwrap();
+    let write = |index: u64| {
+        let writes: Vec<_> = (0..20)
+            .map(|at| put(row(0, at), &index.to_be_bytes()))
+            .collect();
+        let mut batch = store.batch();
+        batch.apply(A, 0, index, &writes);
+        batch.commit(PersistMode::Buffer).unwrap();
+    };
+    // The fastest of several: what else the host runs only slows one.
+    let scan = || {
+        let view = store.snapshot();
+        (0..50)
+            .map(|_| {
+                let started = std::time::Instant::now();
+                assert_eq!(
+                    rows(&view, A, &keys::table_prefix(InstanceId(0), 7), None).len(),
+                    20
+                );
+                started.elapsed()
+            })
+            .min()
+            .unwrap()
+    };
+    write(1);
+    let once = scan();
+    (2..=5_000).for_each(write);
+    let rewritten = scan();
+    assert!(
+        rewritten < once * 50,
+        "{rewritten:?} a scan, before the rewrites {once:?}"
+    );
+}
