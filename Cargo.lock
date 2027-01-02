@@ -8950,6 +8950,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vos-model"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "tracing",
+ "vos-extension",
+]
+
+[[package]]
 name = "vos-node"
 version = "0.1.0"
 dependencies = [

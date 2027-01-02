@@ -1,0 +1,13 @@
+[package]
+name = "vos-model"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "An extension that answers VOS chips with text from a language model on the device."
+
+[dependencies]
+vos-extension = { workspace = true }
+# A schema, read and bounded before the model sees it.
+serde_json = "1"
+# What became of the model file, in the app's log: nothing of a prompt.
+tracing = "0.1"
