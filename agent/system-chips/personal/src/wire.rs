@@ -283,8 +283,8 @@ pub struct DeviceView {
     pub id: DeviceId,
     pub device: Device,
     pub standing: Standing,
-    /// Active for the policy's seasoning: one of two for the two-device
-    /// rules, when its admin is strong.
+    /// Active for the policy's seasoning: it may sign a replacement of
+    /// another device's admin key, and a regroup.
     pub seasoned: bool,
     pub removal: Option<Removal>,
     /// The batch time of the device's last call the agent took: 0 before
@@ -446,7 +446,7 @@ pub enum OpState {
     #[codec(index = 0)]
     Pending,
     /// Vetoed by a device with a voice, or one of two removals aimed at
-    /// each other: it does not mature until resolved.
+    /// each other: it does not mature until the kit resolves it.
     #[codec(index = 1)]
     Contested,
     #[codec(index = 2)]
@@ -721,16 +721,17 @@ pub enum Body {
         by: DeviceId,
         op: u64,
     },
-    /// An admin call adding the second signature that makes the operation
-    /// at `op` immediate.
+    /// An admin call adding the kit's second signature, which makes the
+    /// regroup at `op` immediate. A device's decides nothing.
     #[codec(index = 11)]
     Cosign {
         call: AdminCall,
         by: Signer,
         op: u64,
     },
-    /// An admin call resolving the contest of the operation at `op`:
-    /// `upheld`, it matures and its rival is dropped; else the reverse.
+    /// The kit's admin call resolving the contest of the operation at `op`:
+    /// `upheld`, it matures and its rival is dropped; else the reverse. A
+    /// device's decides nothing.
     #[codec(index = 12)]
     Resolve {
         call: AdminCall,
@@ -980,12 +981,11 @@ pub enum PersonalError {
     /// The kit vetoes nothing.
     #[codec(index = 36)]
     KitVeto,
-    /// Not a seasoned device whose admin is strong, as the two-device
-    /// rules and a replacement need.
+    /// Not a seasoned device, as a replacement and a regroup need.
     #[codec(index = 37)]
     Unseasoned,
-    /// A device the operation acts on signs no resolution or second
-    /// signature of it, nor the operation itself but its own removal.
+    /// A device the operation acts on does not sign it, but its own
+    /// removal.
     #[codec(index = 38)]
     Targeted,
     /// The signer holds as many open operations as it may.
@@ -994,7 +994,8 @@ pub enum PersonalError {
     /// The operation is not contested.
     #[codec(index = 40)]
     Uncontested,
-    /// The operation is not one this signer makes, or signs a second time.
+    /// The operation is not one this signer makes, cosigns or resolves: a
+    /// device cosigns and resolves none.
     #[codec(index = 41)]
     NotSigner,
     /// Operations fell due that `wake` settles first.

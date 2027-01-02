@@ -3,24 +3,27 @@
 //! may send, in any order and at any batch time, on a test home's policy
 //! (a day a minute):
 //! - one holding an active device and its biometric, who may also pair
-//!   devices: the owner, with one device and the kit or with two other
-//!   seasoned devices, always removes it, and every device it paired,
-//!   within the delay, and it never removes an owner device the owner
-//!   contests; a removal it signs may name its own device, a leave, which
-//!   matures at once and only lowers its power;
+//!   devices: the owner, with one or two devices and the kit, always
+//!   removes it, and every device it paired, within the delay, and it never
+//!   removes an owner device the owner contests; a removal it signs may
+//!   name its own device, a leave, which matures at once and only lowers
+//!   its power;
 //! - one who used a lone delayed admin's key once, to pair a device: the
 //!   owner removes it with the first device alone while it is on its
 //!   probation, and with the kit after;
 //! - one holding only a sync key: the kit alone removes its device after
 //!   the kit's delay unvetoed, and the kit's restore matures the kit's
 //!   delay later, the removed device's `alive` ignored;
-//! - a leaked kit alone completes nothing while a device vetoes.
+//! - a leaked kit alone completes nothing while a device vetoes;
+//! - the devices without the kit, of any class and signing anything: no
+//!   operation but a leave takes effect before its delay.
 
 use std::collections::BTreeSet;
 
 use proptest::prelude::*;
 use vos_personal::wire::{
-    DeviceView, NewAdmin, Op, OpState, Operation, RECOVERY, RecoveryView, Signer, Standing, Status,
+    Cancel, DeviceView, NewAdmin, Op, OpState, Operation, RECOVERY, RecoveryView, Signer, Standing,
+    Status, Woken,
 };
 
 use super::*;
@@ -61,9 +64,8 @@ fn confirm(home: &mut Home, epoch: u64, set: &[DeviceId]) {
 enum Owner {
     /// Device 0 and the kit; the thief holds device 1.
     DeviceAndKit,
-    /// Devices 0 and 1, both seasoned; the thief holds device 2. `hasty`,
-    /// the owner removes at once; else it lets its removal wait.
-    TwoSeasoned { hasty: bool },
+    /// Devices 0 and 1 and the kit, against device 2.
+    TwoDevicesAndKit,
     /// Device 0, a delayed admin and the set's one device when the thief,
     /// with one signature of its admin key, paired device 1. The owner
     /// moves on device 1's probation, with device 0 alone; or `late`, once
@@ -75,7 +77,7 @@ impl Owner {
     fn devices(self) -> &'static [DeviceId] {
         match self {
             Owner::DeviceAndKit | Owner::Lone { .. } => &[0],
-            Owner::TwoSeasoned { .. } => &[0, 1],
+            Owner::TwoDevicesAndKit => &[0, 1],
         }
     }
 }
@@ -371,7 +373,7 @@ impl Game {
                     assert!(owners_own, "the thief's device signs its leave alone");
                     assert_eq!(operation.state, OpState::Pending, "no veto of it");
                 }
-                Owner::DeviceAndKit | Owner::Lone { late: true } => {
+                Owner::DeviceAndKit | Owner::TwoDevicesAndKit | Owner::Lone { late: true } => {
                     if !owners_own && operation.state == OpState::Pending {
                         self.home
                             .operate(admin(acting as u8), "veto", index)
@@ -379,28 +381,6 @@ impl Game {
                     }
                     if !owners_own || operation.state == OpState::Contested {
                         self.home.operate(KIT, "resolve", (index, true)).unwrap();
-                    }
-                }
-                Owner::TwoSeasoned { hasty } => {
-                    if owners_own {
-                        let Signer::Device(by) = operation.by else {
-                            unreachable!()
-                        };
-                        let other = if by == 0 { 1 } else { 0 };
-                        if hasty || operation.state == OpState::Contested {
-                            self.home.operate(admin(other), "cosign", index).unwrap();
-                        }
-                    } else {
-                        if operation.state == OpState::Pending {
-                            self.home
-                                .operate(admin(acting as u8), "veto", index)
-                                .unwrap();
-                        }
-                        for owner in owners {
-                            let _ =
-                                self.home
-                                    .operate(admin(*owner as u8), "resolve", (index, true));
-                        }
                     }
                 }
             }
@@ -544,15 +524,13 @@ proptest! {
         play(Owner::DeviceAndKit, thefts, notice);
     }
 
-    /// A4, A14: the same thief against two other seasoned devices, which
-    /// remove at once or let the removal wait.
+    /// A4, A14: the same against two other devices and the kit.
     #[test]
-    fn two_other_seasoned_devices_remove_a_thief_with_the_biometric(
+    fn two_devices_and_the_kit_remove_another_that_objects(
         thefts in prop::collection::vec(theft(), 1..24),
         notice in 0usize..6,
-        hasty in any::<bool>(),
     ) {
-        play(Owner::TwoSeasoned { hasty }, thefts, notice);
+        play(Owner::TwoDevicesAndKit, thefts, notice);
     }
 
     /// A4, A19: a thief who used a lone delayed admin's key once to pair a
@@ -806,5 +784,230 @@ proptest! {
         prop_assert_eq!(recovery.entries, kit().entries);
         prop_assert_eq!(recovery.from, 0, "no rotation moved the recovery scope's start");
         prop_assert_eq!(devices(&home, sync(0)).len(), 2, "no restore added a device");
+    }
+}
+
+/// One device and the kit remove every other device of the set, however
+/// many there are and whatever class each is, each vetoing every removal and
+/// one removing the owner's device: each at the kit's resolution, all of
+/// them inside one delay.
+#[test]
+fn one_device_and_the_kit_remove_every_other_device() {
+    for others in 1..=7u8 {
+        let mut home = Home::with(minutes());
+        home.pair(0, 1);
+        home.pass(3 * MINUTE);
+        for n in 2..=others {
+            let keys = if n % 2 == 0 { delayed(n) } else { device(n) };
+            home.pair_keys(1, keys);
+        }
+        home.pass(10 * MINUTE);
+        for n in 0..=others {
+            home.call::<Recorded>(sync(n), "alive", ()).unwrap();
+        }
+        let started = home.now();
+        home.operate(admin(1), "remove", 0u32).unwrap();
+        for target in 1..=others {
+            let removal = home.operate(admin(0), "remove", u32::from(target)).unwrap();
+            for n in target..=others {
+                home.operate(admin(n), "veto", removal).unwrap();
+            }
+            home.operate(KIT, "resolve", (removal, true)).unwrap();
+            let state = home.operation(sync(0), removal).state;
+            assert!(matches!(state, OpState::Matured { .. }), "{others}");
+        }
+        home.wake(sync(0)).unwrap();
+        for view in devices(&home, sync(0)) {
+            let owners = view.id == 0;
+            assert_eq!(view.standing == Standing::Active, owners, "{}", view.id);
+            assert_eq!(view.standing == Standing::Removed, !owners, "{}", view.id);
+        }
+        assert!(home.now() - started < minutes().operation_delay_ms);
+    }
+}
+
+// ===== The devices without the kit =====
+
+/// A call of device `who`'s admin key; `pick` chooses among the devices or
+/// the operations made so far.
+#[derive(Clone, Debug)]
+enum Signed {
+    Remove(u8, u8),
+    Veto(u8, u8),
+    Cosign(u8, u8),
+    Resolve(u8, u8, bool),
+    Replace(u8, u8),
+    Rotate(u8),
+    Regroup(u8),
+    Add(u8),
+    /// Batch time passes, in seconds.
+    Pass(u16),
+}
+
+fn signed() -> impl Strategy<Value = Signed> {
+    let (who, pick) = (any::<u8>(), any::<u8>());
+    prop_oneof![
+        3 => (who, pick).prop_map(|(who, pick)| Signed::Remove(who, pick)),
+        2 => (who, pick).prop_map(|(who, pick)| Signed::Veto(who, pick)),
+        4 => (who, pick).prop_map(|(who, pick)| Signed::Cosign(who, pick)),
+        4 => (who, pick, any::<bool>())
+            .prop_map(|(who, pick, upheld)| Signed::Resolve(who, pick, upheld)),
+        2 => (who, pick).prop_map(|(who, pick)| Signed::Replace(who, pick)),
+        1 => who.prop_map(Signed::Rotate),
+        1 => who.prop_map(Signed::Regroup),
+        2 => who.prop_map(Signed::Add),
+        3 => (1u16..200).prop_map(Signed::Pass),
+    ]
+}
+
+/// The first device the agent answers once what is due is settled, each
+/// device waking it in turn while any is left: a set keeps one. A read
+/// before refuses each device of a removal due, one about to be cancelled
+/// too.
+fn live_reader(home: &mut Home) -> Principal {
+    let settled = (0..32).any(|turn| {
+        home.once::<Woken>(sync(turn % 4), "wake", &[])
+            .is_ok_and(|woken| woken.settled)
+    });
+    assert!(settled, "left due");
+    (0..4)
+        .map(sync)
+        .find(|reader| home.query::<Overview>(*reader, "overview", ()).is_ok())
+        .expect("a live device")
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(cases()))]
+
+    /// Four seasoned devices, each of any class, sign anything in any order
+    /// with every call's evidence posted: no device cosigns or resolves, and
+    /// no operation but a leave matures before its delay. An add no one
+    /// answers, opened last, matures at its time and not before.
+    #[test]
+    fn without_the_kit_nothing_takes_effect_before_its_delay(
+        classes in prop::array::uniform4(any::<bool>()),
+        calls in prop::collection::vec(signed(), 1..32),
+    ) {
+        let policy = Policy { probation_ms: 5 * MINUTE, ..minutes() };
+        let keys = |n: u8| if classes[n as usize] { device(n) } else { delayed(n) };
+        let mut home = Home::with(policy);
+        for n in 1..4 {
+            home.pair_keys(0, keys(n));
+        }
+        home.pass(15 * MINUTE);
+        for n in 0..4 {
+            home.call::<Recorded>(sync(n), "alive", ()).unwrap();
+        }
+        let mut made: Vec<u64> = Vec::new();
+        let mut brought = 0u8;
+        for call in calls {
+            let picked = |pick: u8| made.get(pick as usize % made.len().max(1)).copied();
+            let signer = |who: u8| admin(who % 4);
+            let result = match call {
+                Signed::Pass(seconds) => {
+                    home.pass(u64::from(seconds) * 1000);
+                    continue;
+                }
+                Signed::Veto(who, pick) => {
+                    if let Some(index) = picked(pick) {
+                        let _ = home.operate(signer(who), "veto", index);
+                    }
+                    continue;
+                }
+                Signed::Cosign(who, pick) => {
+                    if let Some(index) = picked(pick) {
+                        prop_assert!(home.operate(signer(who), "cosign", index).is_err());
+                    }
+                    continue;
+                }
+                Signed::Resolve(who, pick, upheld) => {
+                    if let Some(index) = picked(pick) {
+                        let resolved = home.operate(signer(who), "resolve", (index, upheld));
+                        prop_assert!(resolved.is_err());
+                    }
+                    continue;
+                }
+                Signed::Remove(who, pick) => {
+                    home.operate(signer(who), "remove", u32::from(pick % 4))
+                }
+                Signed::Replace(who, pick) => {
+                    let key = NewAdmin {
+                        key: [0x90 + brought; 32],
+                        class: AdminClass::Strong,
+                        attestation: device(0).attestation,
+                    };
+                    home.operate(signer(who), "replace", (u32::from(pick % 4), key))
+                }
+                Signed::Rotate(who) => {
+                    let (kit, r2) = new_kit(brought);
+                    let index = home.operate(signer(who), "rotate", kit);
+                    if let Ok(index) = index {
+                        let n = who % 4;
+                        home.post(sync(n), device(n).admin, "rotate", index, with_r2(r2))
+                            .unwrap();
+                    }
+                    index
+                }
+                Signed::Regroup(who) => {
+                    let me = u32::from(who % 4);
+                    let reader = live_reader(&mut home);
+                    let named: Vec<DeviceId> = devices(&home, reader)
+                        .iter()
+                        .filter(|view| view.id != me && view.device.status == Status::Live)
+                        .map(|view| view.id)
+                        .collect();
+                    home.operate(signer(who), "regroup", named)
+                }
+                Signed::Add(who) => home.operate(signer(who), "add", device(16 + brought)),
+            };
+            brought += 1;
+            made.extend(result);
+        }
+        let last = (0..4).find_map(|n| home.operate(admin(n), "add", device(60)).ok());
+        if let Some(index) = last {
+            let reader = live_reader(&mut home);
+            let matures = home.operation(reader, index).matures;
+            home.pass(matures - 1000 - home.now());
+            let reader = live_reader(&mut home);
+            let state = home.operation(reader, index).state;
+            prop_assert!(!matches!(state, OpState::Matured { .. }), "{state:?}");
+            home.pass(1000);
+            let reader = live_reader(&mut home);
+            // Its signer may be removed by then, which cancels it.
+            let state = home.operation(reader, index).state;
+            prop_assert!(
+                matches!(
+                    state,
+                    OpState::Matured { .. } | OpState::Cancelled { why: Cancel::Signer, .. }
+                ),
+                "{state:?}"
+            );
+            made.push(index);
+        }
+        home.pass(10 * MINUTE);
+        let reader = live_reader(&mut home);
+        for index in made {
+            let operation = home.operation(reader, index);
+            let leave = matches!(
+                (operation.by, &operation.op),
+                (Signer::Device(by), Op::Remove(target)) if by == *target
+            );
+            let delay = match operation.op {
+                Op::Replace { .. } => policy.probation_ms,
+                _ => policy.operation_delay_ms,
+            };
+            if let OpState::Matured { at } = operation.state {
+                prop_assert!(leave || at >= operation.at + delay, "{operation:?}");
+            }
+        }
+        for view in devices(&home, reader) {
+            let Some(removal) = view.removal else {
+                continue;
+            };
+            let removed_by = home.operation(reader, removal.index);
+            let left = removed_by.by == Signer::Device(view.id);
+            let waited = removal.at >= removed_by.at + policy.operation_delay_ms;
+            prop_assert!(left || waited, "{view:?}");
+        }
     }
 }

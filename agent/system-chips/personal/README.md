@@ -105,8 +105,9 @@ just build-programs build-test-chips
 cargo test -p vos-testkit --test system personal::
 ```
 
-One is beside the chip, in [`tests.rs`](src/tests.rs): it holds every table
-to its stored name. Run it in `agent/system-chips`:
+A few are beside the chip, in [`tests.rs`](src/tests.rs): they hold every
+table to its stored name, and the rules to what an older log may hold. Run
+them in `agent/system-chips`:
 
 ```sh
 cargo test -p vos-personal

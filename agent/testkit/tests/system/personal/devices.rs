@@ -1,7 +1,6 @@
 //! The device set (`light-node.md` §3.5) on a test home's policy, a day a
 //! minute: standing and seasoning, operations and their delays, vetoes,
-//! contests and resolutions, immediate removal, a probation frozen under
-//! a removal, the kit's operations, a restore and its `R2`, kit rotation,
+//! contests and the kit's resolutions, a probation frozen under a removal, the kit's operations, a restore and its `R2`, kit rotation,
 //! admin-key replacement, a delayed admin's add, alone in the set and
 //! not, a regroup and a leave.
 
@@ -93,12 +92,11 @@ fn a_device_is_in_probation_then_active_then_seasoned() {
 }
 
 /// Rules 3–5: a removal is pending for the delay and vetoed by any active
-/// device, its target included, once; contested it does not mature, and
-/// only two seasoned devices other than its target resolve it, the first
-/// alone deciding nothing. The kit vetoes nothing, and a sync key signs no
-/// veto.
+/// device, its target included, once; contested it does not mature, no
+/// device resolves it, either way, and the kit does at once. The kit vetoes
+/// nothing, and a sync key signs no veto.
 #[test]
-fn a_veto_contests_a_removal_and_two_seasoned_devices_resolve_it() {
+fn a_veto_contests_a_removal_and_the_kit_alone_resolves_it() {
     let mut home = seasoned(3);
     let removal = home.operate(admin(0), "remove", 2u32).unwrap();
     assert_eq!(
@@ -110,7 +108,7 @@ fn a_veto_contests_a_removal_and_two_seasoned_devices_resolve_it() {
         Err(PersonalError::SyncKey)
     );
     assert_eq!(
-        home.operate(admin(2), "resolve", (removal, true)),
+        home.operate(KIT, "resolve", (removal, true)),
         Err(PersonalError::Uncontested)
     );
     home.operate(admin(2), "veto", removal).unwrap();
@@ -122,13 +120,17 @@ fn a_veto_contests_a_removal_and_two_seasoned_devices_resolve_it() {
     home.pass(10 * MINUTE);
     home.call::<Recorded>(sync(1), "alive", ()).unwrap();
     assert_eq!(standing(&home, sync(0), 2), Standing::Active);
-    assert_eq!(
-        home.operate(admin(2), "resolve", (removal, false)),
-        Err(PersonalError::Targeted)
-    );
-    home.operate(admin(0), "resolve", (removal, true)).unwrap();
+    let head = home.head(sync(0));
+    for (n, upheld) in [(0, true), (1, true), (2, false), (0, false)] {
+        assert_eq!(
+            home.operate(admin(n), "resolve", (removal, upheld)),
+            Err(PersonalError::NotSigner),
+            "{n}"
+        );
+    }
+    assert_eq!(home.head(sync(0)), head, "nothing logged");
     assert_eq!(state(&home, sync(0), removal), OpState::Contested);
-    home.operate(admin(1), "resolve", (removal, true)).unwrap();
+    home.operate(KIT, "resolve", (removal, true)).unwrap();
     assert!(matured(state(&home, sync(0), removal)));
     assert_eq!(standing(&home, sync(0), 2), Standing::Removed);
 }
@@ -165,84 +167,101 @@ fn the_kit_resolves_a_contest_at_once() {
     assert!(matured(state(&home, sync(0), removal)));
 }
 
-/// Rule 6: two seasoned devices with strong admins other than the target
-/// remove it at once, contested or not; a target, the signer again, an
-/// unseasoned device and a delayed admin make it nothing.
+/// Rule 6: no device's signature makes another operation take effect
+/// early. A removal, a kit rotation, an admin key's replacement or a
+/// regroup, which any other device signs too, seasoned and strong, delayed,
+/// unseasoned, or a target, and its own signer again: each is refused and
+/// logs nothing, and the operation matures at its own time, not before.
 #[test]
-fn two_seasoned_devices_remove_at_once() {
-    let mut home = Home::with(minutes());
-    home.pair(0, 1);
-    home.pair(0, 2);
-    home.pair_keys(0, delayed(3));
-    home.pass(10 * MINUTE);
-    for n in 0..4 {
-        home.call::<Recorded>(sync(n), "alive", ()).unwrap();
-    }
-    home.pair(0, 4);
-    home.pass(3 * MINUTE);
-    let removal = home.operate(admin(0), "remove", 2u32).unwrap();
-    home.operate(admin(2), "veto", removal).unwrap();
-    for (caller, refusal) in [
-        (admin(2), PersonalError::Targeted),
-        (admin(0), PersonalError::NotSigner),
-        (admin(4), PersonalError::Unseasoned),
-        (admin(3), PersonalError::Unseasoned),
-    ] {
+fn no_devices_signature_makes_an_operation_early() {
+    for name in ["remove", "rotate", "replace", "regroup"] {
+        let mut home = Home::with(minutes());
+        home.pair(0, 1);
+        home.pair(0, 2);
+        home.pair_keys(0, delayed(3));
+        home.pass(10 * MINUTE);
+        for n in 0..4 {
+            home.call::<Recorded>(sync(n), "alive", ()).unwrap();
+        }
+        home.pair(0, 4);
+        home.pass(3 * MINUTE);
+        assert!(view(&home, sync(0), 1).seasoned, "seasoned, and strong");
+        assert!(view(&home, sync(0), 3).seasoned, "seasoned, but delayed");
+        let index = match name {
+            "remove" => home.operate(admin(0), name, 2u32),
+            "rotate" => {
+                let (kit, r2) = new_kit(1);
+                let index = home.operate(admin(0), name, kit).unwrap();
+                home.post(sync(0), device(0).admin, name, index, with_r2(r2))
+                    .unwrap();
+                Ok(index)
+            }
+            "replace" => home.operate(admin(0), name, (2u32, new_admin(2))),
+            _ => home.operate(admin(0), name, vec![1u32, 2, 3, 4]),
+        }
+        .unwrap();
+        let head = home.head(sync(0));
+        for n in 0..5 {
+            assert_eq!(
+                home.operate(admin(n), "cosign", index),
+                Err(PersonalError::NotSigner),
+                "{name}, {n}"
+            );
+        }
+        assert_eq!(home.head(sync(0)), head, "{name}: nothing logged");
+        let matures = home.operation(sync(0), index).matures;
+        home.pass(matures - 1 - home.now());
+        home.wake(sync(0)).unwrap();
+        assert_eq!(state(&home, sync(0), index), OpState::Pending, "{name}");
+        home.wake(sync(0)).unwrap();
         assert_eq!(
-            home.operate(caller, "cosign", removal),
-            Err(refusal),
-            "{caller:?}"
+            state(&home, sync(0), index),
+            OpState::Matured { at: matures },
+            "{name}"
         );
     }
-    assert!(view(&home, sync(0), 3).seasoned, "seasoned, but delayed");
-    home.operate(admin(1), "cosign", removal).unwrap();
-    assert!(matured(state(&home, sync(0), removal)));
-    assert_eq!(standing(&home, sync(0), 2), Standing::Removed);
 }
 
-/// A second signature or a resolution decides at its evidence, never at
-/// its call: one whose signer withholds the evidence decides nothing, the
-/// signer may sign it again, and another device's evidenced signature
-/// decides; the withheld one's evidence posted late changes nothing. A device's later resolution replaces its earlier one,
-/// evidenced or not.
+/// The kit's second signature of a regroup, and its resolution, decide at
+/// their evidence, never at the call: one whose evidence is withheld
+/// decides nothing, the kit may sign it again, and the evidenced one
+/// decides; the withheld one's evidence posted late changes nothing.
 #[test]
-fn a_second_signature_or_a_resolution_decides_at_its_evidence() {
-    let mut home = seasoned(4);
-    let removal = home.operate(admin(0), "remove", 3u32).unwrap();
-    let withheld = home.unevidenced(admin(1), "cosign", removal).unwrap();
-    assert_eq!(state(&home, sync(0), removal), OpState::Pending);
-    home.unevidenced(admin(1), "cosign", removal).unwrap();
-    assert_eq!(state(&home, sync(0), removal), OpState::Pending);
-    home.operate(admin(2), "cosign", removal).unwrap();
-    assert!(matured(state(&home, sync(0), removal)));
-    home.evidenced(1, "cosign", withheld).unwrap();
-    assert!(matured(state(&home, sync(0), removal)));
+fn the_kits_second_signature_and_resolution_decide_at_their_evidence() {
+    let none = Attached::default;
+    let mut home = seasoned(3);
+    let regroup = home.operate(admin(0), "regroup", vec![1u32, 2]).unwrap();
+    let withheld = home.unevidenced(KIT, "cosign", regroup).unwrap();
+    assert_eq!(state(&home, sync(0), regroup), OpState::Pending);
+    home.operate(KIT, "cosign", regroup).unwrap();
+    let settled = state(&home, sync(0), regroup);
+    assert!(matured(settled));
+    home.post(KIT, KIT_KEY, "cosign", withheld, none()).unwrap();
+    assert_eq!(state(&home, sync(0), regroup), settled);
 
-    let mut home = seasoned(4);
-    let removal = home.operate(admin(0), "remove", 3u32).unwrap();
-    home.operate(admin(3), "veto", removal).unwrap();
-    let first = home
-        .unevidenced(admin(1), "resolve", (removal, true))
-        .unwrap();
-    home.operate(admin(2), "resolve", (removal, true)).unwrap();
+    let mut home = seasoned(3);
+    let removal = home.operate(admin(0), "remove", 2u32).unwrap();
+    home.operate(admin(2), "veto", removal).unwrap();
+    let upheld = home.unevidenced(KIT, "resolve", (removal, true)).unwrap();
     assert_eq!(state(&home, sync(0), removal), OpState::Contested);
-    home.operate(admin(1), "resolve", (removal, false)).unwrap();
-    home.evidenced(1, "resolve", first).unwrap();
+    home.operate(KIT, "resolve", (removal, false)).unwrap();
     assert_eq!(
-        state(&home, sync(0), removal),
-        OpState::Contested,
-        "a resolution replaced counts no more"
+        cancelled(state(&home, sync(0), removal)),
+        Some(Cancel::Resolved)
     );
-    home.operate(admin(1), "resolve", (removal, true)).unwrap();
-    assert!(matured(state(&home, sync(0), removal)));
-    assert_eq!(standing(&home, sync(0), 3), Standing::Removed);
+    home.post(KIT, KIT_KEY, "resolve", upheld, none()).unwrap();
+    assert_eq!(
+        cancelled(state(&home, sync(0), removal)),
+        Some(Cancel::Resolved)
+    );
+    assert_eq!(standing(&home, sync(0), 2), Standing::Active);
 }
 
 /// An operation the devices hold no evidence of matures for none of them:
 /// a removal due without its call's evidence is cancelled `Unevidenced`,
-/// its target keeping its voice; a cosign before the evidence is refused,
-/// and makes the removal immediate once the evidence came. So is a leave
-/// whose evidence never comes, its signer keeping its voice.
+/// its target keeping its voice; one whose evidence comes before it is due
+/// matures at its own time. So is a leave whose evidence never comes
+/// cancelled, its signer keeping its voice.
 #[test]
 fn an_operation_due_without_its_evidence_is_cancelled() {
     let mut home = seasoned(3);
@@ -254,14 +273,12 @@ fn an_operation_due_without_its_evidence_is_cancelled() {
         Some(Cancel::Unevidenced)
     );
     assert_eq!(standing(&home, sync(0), 2), Standing::Active);
-    // A cosign before the evidence is refused, and taken once it came.
     let removal = home.unevidenced(admin(0), "remove", 2u32).unwrap();
-    assert_eq!(
-        home.operate(admin(1), "cosign", removal),
-        Err(PersonalError::Unevidenced)
-    );
+    home.pass(3 * MINUTE - 10);
     home.evidenced(0, "remove", removal).unwrap();
-    home.operate(admin(1), "cosign", removal).unwrap();
+    assert_eq!(state(&home, sync(0), removal), OpState::Pending);
+    home.pass(10);
+    home.wake(sync(0)).unwrap();
     assert!(matured(state(&home, sync(0), removal)));
     assert_eq!(standing(&home, sync(0), 2), Standing::Removed);
     // A leave.
@@ -277,11 +294,12 @@ fn an_operation_due_without_its_evidence_is_cancelled() {
     assert_eq!(standing(&home, sync(0), 1), Standing::Removed);
 }
 
-/// A resolution naming an operation that has no evidence yet is refused:
-/// it would be cancelled at once for want of it, and its rival, the one the
-/// resolution dropped, reopened.
+/// The kit's resolution naming an operation that has no evidence yet is
+/// refused: it would be cancelled at once for want of it, and its rival, the
+/// one the resolution dropped, reopened. So is its second signature of a
+/// regroup without evidence.
 #[test]
-fn a_resolution_onto_an_unevidenced_operation_is_refused() {
+fn the_kit_decides_nothing_of_an_unevidenced_operation() {
     let mut home = seasoned(2);
     let removal = home.unevidenced(admin(0), "remove", 1u32).unwrap();
     home.operate(admin(1), "veto", removal).unwrap();
@@ -292,11 +310,21 @@ fn a_resolution_onto_an_unevidenced_operation_is_refused() {
     home.evidenced(0, "remove", removal).unwrap();
     home.operate(KIT, "resolve", (removal, true)).unwrap();
     assert!(matured(state(&home, sync(0), removal)));
+
+    let mut home = seasoned(2);
+    let regroup = home.unevidenced(admin(0), "regroup", vec![1u32]).unwrap();
+    assert_eq!(
+        home.operate(KIT, "cosign", regroup),
+        Err(PersonalError::Unevidenced)
+    );
+    home.evidenced(0, "regroup", regroup).unwrap();
+    home.operate(KIT, "cosign", regroup).unwrap();
+    assert!(matured(state(&home, sync(0), regroup)));
 }
 
 /// Rule 5: two removals aimed at each other are one contest, which no
-/// device of the two resolves; the resolution names the one that matures,
-/// and the other is dropped.
+/// device resolves, one of the two or another; the kit's resolution names
+/// the one that matures, and the other is dropped.
 #[test]
 fn two_removals_aimed_at_each_other_are_one_contest() {
     let mut home = seasoned(3);
@@ -305,13 +333,12 @@ fn two_removals_aimed_at_each_other_are_one_contest() {
     for index in [owner, thief] {
         assert_eq!(state(&home, sync(2), index), OpState::Contested);
     }
-    for caller in [admin(0), admin(1)] {
+    for caller in [admin(0), admin(1), admin(2)] {
         assert_eq!(
             home.operate(caller, "resolve", (owner, true)),
-            Err(PersonalError::Targeted)
+            Err(PersonalError::NotSigner)
         );
     }
-    home.operate(admin(2), "resolve", (owner, true)).unwrap();
     home.pass(10 * MINUTE);
     home.call::<Recorded>(sync(2), "alive", ()).unwrap();
     assert_eq!(state(&home, sync(2), owner), OpState::Contested);
@@ -488,8 +515,8 @@ fn a_restore_is_cancelled_by_alive_and_releases_r2_once_matured() {
         .unwrap();
 }
 
-/// A kit rotation: by one device pending and contestable, by two seasoned
-/// devices at once, by the kit vetoable; once matured the previous kit is
+/// A kit rotation: by a device pending for its delay and contestable, by
+/// the kit vetoable; once matured the previous kit is
 /// admitted no more, `R2` is the new one, and the new kit reads the
 /// recovery scope from the rotation on, the envelopes re-sealed under its
 /// `R`.
@@ -526,12 +553,14 @@ fn a_kit_rotation_replaces_the_kit_and_its_recovery_scope_starts_over() {
         vec![resealed]
     );
 
-    // Two seasoned devices rotate at once, the R2 posted first.
+    // Uncontested, a device's rotation matures after its delay.
     let (second, r2) = new_kit(2);
     let rotation = home.operate(admin(1), "rotate", second).unwrap();
     home.post(sync(1), device(1).admin, "rotate", rotation, with_r2(r2))
         .unwrap();
-    home.operate(admin(0), "cosign", rotation).unwrap();
+    assert_eq!(state(&home, sync(0), rotation), OpState::Pending);
+    home.pass(3 * MINUTE);
+    home.wake(sync(0)).unwrap();
     assert!(matured(state(&home, sync(0), rotation)));
     home.query::<RecoveryView>(kit_key(2, 0), "recovery", ())
         .unwrap();
@@ -592,9 +621,9 @@ fn an_admin_key_replacement_keeps_the_seasoning() {
         !one.device.keys.attestation.verified_boot,
         "recorded, shown"
     );
-    home.operate(replaced, "cosign", removal)
-        .expect_err("its own removal");
-    home.operate(admin(0), "cosign", removal).unwrap();
+    home.pass(3 * MINUTE);
+    home.wake(sync(0)).unwrap();
+    assert!(matured(state(&home, sync(0), removal)));
     // The kit's replacement waits the kit's delay.
     let replacement = home.operate(KIT, "replace", (0u32, new_admin(2))).unwrap();
     let operation = home.operation(sync(0), replacement);
@@ -835,11 +864,13 @@ fn a_removed_devices_vetoes_and_operations_count_no_more() {
     home.operate(admin(1), "veto", thiefs).unwrap();
     home.pass(5 * MINUTE);
     let removal = home.operate(admin(0), "remove", 2u32).unwrap();
-    home.operate(admin(1), "cosign", removal).unwrap();
+    home.pass(3 * MINUTE);
     assert_eq!(standing(&home, sync(0), 2), Standing::Removed);
     assert_eq!(state(&home, sync(0), owners), OpState::Contested);
-    // The next call settles the silencing, a row a step, in time order.
-    home.call::<Recorded>(sync(0), "alive", ()).unwrap();
+    // The next calls settle the removal and its silencing, a row a step,
+    // in time order.
+    home.wake(sync(0)).unwrap();
+    assert!(matured(state(&home, sync(0), removal)));
     assert_eq!(
         cancelled(state(&home, sync(0), thiefs)),
         Some(Cancel::Signer)
@@ -1059,7 +1090,7 @@ const BOUND: u64 = 20_000_000;
 
 /// A full set, eight seasoned devices, each holding as many operations as
 /// it may (device 0 one fewer, for the regroup), each operation vetoed by
-/// every other device and resolved by one: its operations by signer.
+/// every other device: its operations by signer.
 fn full_set() -> (Home, Vec<(u64, u8)>) {
     let mut home = Home::with(minutes());
     for n in 1..8 {
@@ -1083,8 +1114,6 @@ fn full_set() -> (Home, Vec<(u64, u8)>) {
         for n in (0..8u8).filter(|n| *n != signer) {
             home.operate(admin(n), "veto", *index).unwrap();
         }
-        home.operate(admin((signer + 1) % 8), "resolve", (*index, false))
-            .unwrap();
     }
     (home, held)
 }
@@ -1393,7 +1422,7 @@ fn a_removed_device_reads_the_log_its_removal_rests_on() {
 
 /// A leave: a device's own removal, signed by its own admin key, on its
 /// probation too, matures when its evidence is posted, with no delay;
-/// no device vetoes or cosigns it, and from then the device has no voice.
+/// no one vetoes or cosigns it, and from then the device has no voice.
 /// The set's last live device may not leave: nothing would commit it.
 #[test]
 fn a_device_leaves_by_its_own_removal_on_its_probation_too() {
