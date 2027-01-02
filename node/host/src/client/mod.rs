@@ -25,7 +25,7 @@ use vos_wire::ingress::{AgentInfo, Contact, Credentialed, DeviceWindow, NodeId, 
 use crate::lock;
 use crate::tls::Trust;
 pub use operator::Operator;
-pub use read::schema;
+pub use read::{description, schema};
 pub use signed::{
     signed_call, signed_operated, signed_query, signed_workflow_read, workflow_read_not_after,
 };

@@ -11,19 +11,20 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use vos_agent_abi::describe::Description;
 use vos_agent_abi::ids::{AgentId, InstanceId, Principal, Session};
 use vos_agent_abi::message::Body;
 use vos_agent_abi::records::{Admitting, stored};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::schema::Admission;
 use vos_agent_abi::{Decode, Encode, keys, scale};
-use vos_node::client::{Client, Target};
+use vos_node::client::{self, Client, Target};
 use vos_node::store::Gone;
 use vos_node::{CallError, Config, Hooks, NoHooks, Node, Reply, UnitError, Unmoved};
 use vos_node_testkit::calls::{done, installed};
 use vos_node_testkit::rows::state_rows;
 use vos_node_testkit::spaces::wait_in_process as wait_until;
-use vos_testkit::programs::Programs;
+use vos_testkit::programs::{Programs, package};
 use vos_wire::batch::{Message, Request};
 use vos_wire::ingress::{AdmissionRefusal, Rejection, Response};
 use vos_wire::peer::CreationRecord;
@@ -129,6 +130,22 @@ fn value(node: &Node, programs: &Programs, agent: AgentId) -> u64 {
         Ok(Outcome::Done(bytes)) => u64::decode_exact(&bytes).unwrap(),
         other => panic!("{other:?}"),
     }
+}
+
+/// What the methods of `agent`'s `instance` take and answer, as the node
+/// answers it.
+fn described(node: &Node, agent: AgentId, instance: InstanceId) -> Option<Description> {
+    client::description(&Target::local(node), agent, instance).unwrap()
+}
+
+/// Every chip of `agent` with its description: none has none.
+fn all_described(node: &Node, agent: AgentId) -> Vec<(InstanceId, Description)> {
+    let instances = smol::block_on(node.instances(agent)).unwrap();
+    let of = |instance| described(node, agent, instance).expect("a description");
+    let described = instances
+        .into_iter()
+        .map(|instance| (instance, of(instance)));
+    described.collect()
 }
 
 /// An agent with the counter in it at `total`, Alice and Bob each with a
@@ -300,6 +317,7 @@ fn whole_or_gone(node: &Node, programs: &Programs, total: u64, deleted: bool) {
         wait_until("it leads", || node.leads(agent));
         assert_eq!(gone(node, agent), None);
         assert_eq!(value(node, programs, agent), total);
+        assert!(!all_described(node, agent).is_empty());
         assert_eq!(increment(node, programs, agent, 9, 1), total + 1);
     } else {
         wait_until("nothing of it stays", || {
@@ -368,6 +386,8 @@ fn an_agent_comes_back_as_it_was() {
     let file = exported(&node, agent);
     assert!(exported(&node, agent) == file, "byte for byte");
     let before = state_rows(&node.probes().store().snapshot(), agent);
+    let descriptions = all_described(&node, agent);
+    assert_eq!(descriptions.len(), 7);
     assert_eq!(unmoved(imported(&node, &file)), Unmoved::Taken(agent));
     let reached = node.replica(agent).unwrap().term;
     node.delete_agent(agent).unwrap();
@@ -376,6 +396,7 @@ fn an_agent_comes_back_as_it_was() {
     let after = state_rows(&node.probes().store().snapshot(), agent);
     assert!(after == before, "row for row");
     wait_until("it leads", || node.leads(agent));
+    assert!(all_described(&node, agent) == descriptions);
     assert!(node.replica(agent).unwrap().term > reached);
     assert_eq!(value(&node, &programs, agent), 5);
     assert_eq!(increment(&node, &programs, agent, 2, 2), 7);
@@ -393,6 +414,32 @@ fn an_agent_comes_back_as_it_was() {
     node.delete_agent(agent).unwrap();
     assert_eq!(unmoved(imported(&node, &another)), Unmoved::Taken(agent));
     assert_eq!(imported(&node, &file).unwrap(), agent);
+}
+
+/// A description whose chip's row fills what one write stages goes in the
+/// next, and the import stopped between them leaves nothing.
+#[test]
+fn a_description_staged_after_its_row_comes_whole_or_not_at_all() {
+    let programs = Programs::load();
+    let mut file = a_file(&programs);
+    let counter = keys::installed(COUNTER);
+    let of = |(key, value): (&Vec<u8>, &Vec<u8>)| key.len() + value.len();
+    // Every row before the chip's, one of them made for it, a byte short of
+    // the mebibyte a write stages.
+    let first = vec![0];
+    let before: usize = file.rows.range(..counter.clone()).map(of).sum();
+    let filling = (1 << 20) - 1 - before - first.len();
+    assert_eq!(file.rows.insert(first, vec![1; filling]), None);
+    let before: usize = file.rows.range(..counter).map(of).sum();
+    assert_eq!(before, (1 << 20) - 1);
+    let bytes = file.bytes();
+    // The import's row, the state, the description, and the agent.
+    stopped_at_each_write(
+        [4, 1],
+        |_| {},
+        |node| imported(node, &bytes).map(drop),
+        |node| whole_or_gone(node, &programs, 5, false),
+    );
 }
 
 /// A client given to an import is the one client with a role after it.
@@ -549,7 +596,13 @@ struct File {
     header: Header,
     programs: Vec<Vec<u8>>,
     rows: BTreeMap<Vec<u8>, Vec<u8>>,
+    /// The descriptions after each row, by its key, and before the first
+    /// under none.
+    descriptions: BTreeMap<Vec<u8>, Vec<Described>>,
 }
+
+/// An instance, its ELF's hash and a description.
+type Described = (u32, [u8; 32], Vec<u8>);
 
 impl File {
     fn read(bytes: &[u8]) -> Self {
@@ -563,6 +616,7 @@ impl File {
         let header = length(take(4));
         let header = Header::decode_exact(&take(header)).unwrap();
         let (mut programs, mut rows) = (Vec::new(), BTreeMap::new());
+        let (mut descriptions, mut last) = (BTreeMap::<_, Vec<_>>::new(), Vec::new());
         loop {
             match take(1)[0] {
                 0 => break,
@@ -570,16 +624,29 @@ impl File {
                     let program = length(take(4));
                     programs.push(take(program));
                 }
-                _ => {
+                2 => {
                     let (key, value) = (length(take(4)), length(take(4)));
-                    rows.insert(take(key), take(value));
+                    last = take(key);
+                    rows.insert(last.clone(), take(value));
                 }
+                3 => {
+                    let instance = u32::from_le_bytes(take(4).try_into().unwrap());
+                    let elf = take(32).try_into().unwrap();
+                    let encoded = length(take(4));
+                    let described = (instance, elf, take(encoded));
+                    descriptions
+                        .entry(last.clone())
+                        .or_default()
+                        .push(described);
+                }
+                other => panic!("a part of kind {other}"),
             }
         }
         Self {
             header,
             programs,
             rows,
+            descriptions,
         }
     }
 
@@ -593,12 +660,23 @@ impl File {
             file.extend(length(program));
             file.extend(program);
         }
+        let describe = |file: &mut Vec<u8>, key: &[u8]| {
+            for (instance, elf, encoded) in self.descriptions.get(key).into_iter().flatten() {
+                file.push(3);
+                file.extend(instance.to_le_bytes());
+                file.extend(elf);
+                file.extend(length(encoded));
+                file.extend(encoded);
+            }
+        };
+        describe(&mut file, &[]);
         for (key, value) in &self.rows {
             file.push(2);
             file.extend(length(key));
             file.extend(length(value));
             file.extend(key);
             file.extend(value);
+            describe(&mut file, key);
         }
         file.push(0);
         let checksum = vos_pvm::pool::CodeHash::of(&file).0;
@@ -612,7 +690,17 @@ fn a_file(programs: &Programs) -> File {
     let dir = tempfile::tempdir().unwrap();
     let node = open(dir.path(), programs);
     let agent = counting(&node, programs, 5);
-    File::read(&exported(&node, agent))
+    let bytes = exported(&node, agent);
+    let file = File::read(&bytes);
+    assert!(file.bytes() == bytes, "byte for byte");
+    file
+}
+
+/// The counter's description in `file`, whose only one it is.
+fn counters(file: &mut File) -> &mut Described {
+    let counter = keys::installed(COUNTER);
+    assert!(file.descriptions.keys().eq([&counter]));
+    &mut file.descriptions.get_mut(&counter).unwrap()[0]
 }
 
 /// The store's rows but `agent`'s, and when each blob was last put apart,
@@ -666,12 +754,24 @@ fn a_file_no_export_wrote_touches_its_own_agent_alone() {
         file.rows.insert(key, b"stray".to_vec());
     }
     file.rows.insert(vec![0xfe; 3], vec![1; 4 << 20]);
+    // Another instance of the counter, of the last number, described too.
+    let (_, elf, encoded) = counters(&mut file).clone();
+    let last = InstanceId(u32::MAX);
+    let counter = file.rows[&keys::installed(COUNTER)].clone();
+    file.rows.insert(keys::installed(last), counter);
+    let of_last = vec![(last.0, elf, encoded)];
+    file.descriptions.insert(keys::installed(last), of_last);
     let before = rows_beside(&node, agent);
     assert_eq!(imported(&node, &file.bytes()).unwrap(), agent);
     let stored = rows_of(&node, agent);
     for key in file.rows.keys() {
         let key = [&agent.0.to_be_bytes()[..], &[1], key].concat();
         assert!(stored.iter().any(|(_, stored)| *stored == key));
+    }
+    let store = node.probes().store();
+    for instance in [COUNTER, last] {
+        assert_eq!(store.described(agent, instance).unwrap(), [elf]);
+        assert!(described(&node, agent, instance).is_some());
     }
     assert!(rows_beside(&node, agent) == before);
     assert_eq!(increment(&node, &programs, kept, 2, 1), 6);
@@ -734,6 +834,110 @@ fn a_file_past_its_limits_is_refused() {
     }
     assert!(node.probes().store().dump().unwrap() == before);
     assert_eq!(imported(&node, &file.bytes()).unwrap(), AgentId(1));
+}
+
+/// What is wrong with a file, and what makes it so.
+type Change<'a> = (&'a str, &'a dyn Fn(&mut File));
+
+/// A description of an instance the state lacks, of another ELF than the one
+/// installed, of other methods than its schema's, past its largest, of no
+/// description's bytes, or anywhere but right after the row that installs its
+/// chip, and there once: the file is refused with nothing written. One with
+/// none is imported, and its chip is answered none.
+#[test]
+fn a_file_whose_description_is_not_its_chips_is_refused() {
+    let programs = Programs::load();
+    let file = a_file(&programs);
+    let dir = tempfile::tempdir().unwrap();
+    let node = open(dir.path(), &programs);
+    let before = node.probes().store().dump().unwrap();
+    let others = vos_pvm_compiler::description(&package("forms")).unwrap();
+    let others = others.expect("a description").encode();
+    let moved = |file: &mut File, to: Vec<u8>| {
+        let described = file.descriptions.remove(&keys::installed(COUNTER)).unwrap();
+        file.descriptions.insert(to, described);
+    };
+    let changes: [Change; 9] = [
+        ("an instance it lacks", &|file| counters(file).0 = 2),
+        ("another ELF", &|file| counters(file).1[0] ^= 1),
+        ("other methods", &|file| counters(file).2 = others.clone()),
+        ("too long", &|file| {
+            counters(file).2.resize((64 << 10) + 1, 0)
+        }),
+        ("cut short", &|file| {
+            counters(file).2.pop().expect("a byte");
+        }),
+        ("empty", &|file| counters(file).2.clear()),
+        ("before the rows", &|file| moved(file, Vec::new())),
+        ("after another row", &|file| moved(file, keys::space())),
+        ("twice", &|file| {
+            let twice = counters(file).clone();
+            let of = file.descriptions.get_mut(&keys::installed(COUNTER));
+            of.unwrap().push(twice);
+        }),
+    ];
+    for (what, change) in changes {
+        let mut file = file.clone();
+        change(&mut file);
+        let why = unmoved(imported(&node, &file.bytes()));
+        assert_eq!(why, Unmoved::Damaged, "{what}");
+    }
+    assert!(node.probes().store().dump().unwrap() == before);
+    let mut without = file;
+    without.descriptions.clear();
+    let agent = imported(&node, &without.bytes()).unwrap();
+    wait_until("it leads", || node.leads(agent));
+    assert_eq!(described(&node, agent, COUNTER), None);
+    assert_eq!(value(&node, &programs, agent), 5);
+}
+
+/// A file holds the descriptions of the chips as they were at its export,
+/// though it is written after an upgrade, and none the node does not answer.
+#[test]
+fn a_file_holds_the_descriptions_the_node_answered() {
+    let programs = Programs::load();
+    let dir = tempfile::tempdir().unwrap();
+    let node = open(dir.path(), &programs);
+    let agent = counting(&node, &programs, 5);
+    let kept = counters(&mut File::read(&exported(&node, agent))).clone();
+    let export = smol::block_on(node.export_agent(agent)).unwrap();
+    let forms = package("forms");
+    installed(smol::block_on(node.install(agent, COUNTER, &forms, vec![])));
+    let mut file = Vec::new();
+    export.write(&mut file).unwrap();
+    assert!(*counters(&mut File::read(&file)) == kept);
+
+    let upgraded = counters(&mut File::read(&exported(&node, agent))).clone();
+    assert_ne!(upgraded.1, kept.1);
+    // Of other methods, whatever wrote it.
+    let mut batch = node.probes().store().batch();
+    batch.describe(agent, COUNTER, &upgraded.1, &kept.2);
+    batch.commit(vos_node::store::PersistMode::SyncAll).unwrap();
+    assert_eq!(described(&node, agent, COUNTER), None);
+    let file = File::read(&exported(&node, agent));
+    assert!(file.descriptions.is_empty());
+}
+
+/// Installs under way as their agent is deleted leave nothing of it: of so
+/// many, more than the node derives at once, some are derived only after.
+#[test]
+fn an_install_across_a_deletion_leaves_nothing() {
+    let programs = Programs::load();
+    let dir = tempfile::tempdir().unwrap();
+    let node = open(dir.path(), &programs);
+    for wait in [0, 20, 80] {
+        let agent = counting(&node, &programs, 5);
+        std::thread::scope(|scope| {
+            for instance in 2..=25 {
+                let (node, elf) = (&node, &programs.counter_elf);
+                let install = move || node.install(agent, InstanceId(instance), elf, vec![]);
+                scope.spawn(move || smol::block_on(install()));
+            }
+            std::thread::sleep(Duration::from_millis(wait));
+            node.delete_agent(agent).unwrap();
+        });
+        assert_eq!(rows_of(&node, agent), [], "after {wait} ms");
+    }
 }
 
 /// The roles of other agents and the admission a file holds stay as they are,

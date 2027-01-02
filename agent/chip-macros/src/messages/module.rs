@@ -71,7 +71,7 @@ fn message(handler: &Handler, outside: &Outside) -> Tokens {
     quote! {
         #(#docs)*
         #[derive(::vos_chip::Encode, ::vos_chip::Decode)]
-        #[codec(crate = ::vos_chip::scale)]
+        #[codec(crate = ::vos_chip::scale, undescribed)]
         #plain
         pub struct #message {
             #venue

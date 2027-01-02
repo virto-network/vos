@@ -1,7 +1,7 @@
 use super::*;
 
 /// What a route's body is pinned to: empty, the node's key, its time, an
-/// agent's record, the counter's schema, or a node API answer (its applied
+/// agent's record, the counter's schema, its description, or a node API answer (its applied
 /// index, a created id, the stats and a replica's status masked).
 enum Pin {
     Empty,
@@ -9,6 +9,7 @@ enum Pin {
     Time,
     Info,
     Schema,
+    Description,
     Done,
     Stats,
     Status,
@@ -198,6 +199,32 @@ fn every_route_through_the_gateway_answers_as_pinned() {
             }),
             200,
             Pin::Schema,
+        ),
+        (
+            "a description",
+            Box::new(|| {
+                request(
+                    "GET",
+                    &format!("/agents/{agent}/instances/1/description"),
+                    &[],
+                    b"",
+                )
+            }),
+            200,
+            Pin::Description,
+        ),
+        (
+            "no description",
+            Box::new(|| {
+                request(
+                    "GET",
+                    &format!("/agents/{agent}/instances/9/description"),
+                    &[],
+                    b"",
+                )
+            }),
+            404,
+            Pin::Empty,
         ),
         (
             "no schema",
@@ -644,6 +671,12 @@ fn every_route_through_the_gateway_answers_as_pinned() {
             Pin::Schema => {
                 let schema = vos_agent_abi::schema::Schema::decode_exact(&body).expect(name);
                 assert_eq!(schema.method_id("increment"), Some(served.increment));
+            }
+            Pin::Description => {
+                let described = vos_agent_abi::describe::Description::read(&body)
+                    .expect(name)
+                    .expect(name);
+                assert!(described.method("increment").is_some());
             }
             Pin::Done => assert!(
                 matches!(

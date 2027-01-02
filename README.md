@@ -51,7 +51,7 @@ proposals live in the project's issues.
   - `runtime` (interpreter and recompiler), `compiler` (RISC-V ELF to
     PVM), `program` (the standard-program format), `codec`, `abi` (what a
     program and the tools that derive and prove it agree on: its ids, its
-    schema, its derivation's and its kernels' records, the credential tree
+    schema, what its methods take, its derivation's and its kernels' records, the credential tree
     and the JAM invocation's arguments) and `tree` (the committed maps'
     Merkle tree).
   - `precompiles` (the guests' precompile shims), `poseidon2` (the
@@ -138,14 +138,14 @@ CI: the hooks (`just install-hooks`) run `fmt-check` before a commit and
 | tier | runs | when |
 |---|---|---|
 | `just check [base]` | formatting; the lints and tests (nextest's `default` profile, the heavy binaries left out) of the packages that differ from `base` (default `origin/master`) and of every package depending on them, a change of a guest the testkit loads counting as the testkit's; it builds only the guests its tests run (the agent's programs, the test chips, the venues' refine programs) | after every edit, before a push; minutes, warm |
-| `just gate` | every check but the prover suites, on the whole tree: the tooling Rust or nu alone, every feature set's lints, the docs, deny, the side workspaces' locks, the layers, the device verifier alone, `vos-embed` as an app links it by default, `programs.toml` against the agent's guest workspace, the builds without std with every guest and its blob against `blobs.lock`, the production builds' leaks and faults, the verifier kit, the fuzz corpora replayed and their reach, the bench's cross-host checks, every test binary (nextest's `gate` profile; the node's crash harnesses with `cargo test`), the doc tests, a chip crate's own tests, the suites outside the workspace (the gateway's onion and SSH ports, the light node's Tor client), the reads at a cut and the slow fault runs | before a merge |
+| `just gate` | every check but the prover suites, on the whole tree: the tooling Rust or nu alone, every feature set's lints, the docs, deny, the side workspaces' locks, the layers, the device verifier alone, `vos-embed` as an app links it by default, `programs.toml` against the agent's guest workspace, the builds without std with every guest and its blob against `blobs.lock`, every program derived from them against `programs.lock`, the production builds' leaks and faults, the verifier kit, the fuzz corpora replayed and their reach, the bench's cross-host checks, every test binary (nextest's `gate` profile; the node's crash harnesses with `cargo test`), the doc tests, a chip crate's own tests, the suites outside the workspace (the gateway's onion and SSH ports, the light node's Tor client), the reads at a cut and the slow fault runs | before a merge |
 | `just slow [full]` | the prover suites (`just test-proof`: the forgery and soundness gates, the agent's kernels proved, the leakage tests, the carrier audit), the bench's proving tests, the release binary's scan, the fuzz targets; at a medium N and a minute a target, or with `full` at the leakage tests' full N and five minutes a target | after `gate`, before merging a change to the prover, a circuit or a pinned guest; `full` before a release; under a 12 GiB memory cap |
 
-The tests that pin a store (`blobs.lock`, the wrap's preprocessed root,
-the formats' bit counts, the wrap verifier's layout constants, the
-conformance vectors, the leaf tables, `H_FOLD`, the kit's lock) run in
-`gate`, the layout constants in `check` too when their package changes;
-the golden fixtures, the known programs' ids and the proving gates'
+The tests that pin a store (`blobs.lock`, `programs.lock`, the wrap's
+preprocessed root, the formats' bit counts, the wrap verifier's layout
+constants, the conformance vectors, the leaf tables, `H_FOLD`, the kit's
+lock) run in `gate`, the layout constants in `check` too when their
+package changes; the golden fixtures, the known programs' ids and the proving gates'
 counts in `slow`, which holds the proving suites alone.
 
 Beside the tiers:
@@ -155,8 +155,11 @@ Beside the tiers:
 - `just check-blobs`: the pinned blobs (the JAM statements service's
   program, the harnesses' and the agent's guest programs) rebuild to the
   hashes pinned in `blobs.lock`.
+- `just check-programs-lock`: the programs derived from the agent's guest
+  programs and the test chips are `programs.lock`'s: a line that moves is a
+  program id that moves (`just programs-lock` writes it).
 - `just repin`: every pin store written anew after a change that moves a
-  guest or a circuit (`blobs.lock`, the device programs' and the known
+  guest or a circuit (`blobs.lock`, `programs.lock`, the device programs' and the known
   programs' ids, the fixtures, the conformance vectors, the kit's lock
   file); at a merge, run it instead of resolving pins by hand. The pin
   writers are in no tier.

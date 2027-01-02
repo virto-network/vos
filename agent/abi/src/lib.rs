@@ -30,6 +30,8 @@ pub mod served;
 
 pub use scale;
 pub use scale::{Decode, DecodeError, Encode};
+#[cfg(not(all(target_arch = "riscv64", target_os = "none")))]
+pub use vos_abi::describe;
 pub use vos_abi::{credentials, jam, schema};
 pub use vos_anchor::{self, SpaceGenesis, SpaceId, WindowClock};
 

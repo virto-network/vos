@@ -12,6 +12,7 @@ use std::io::Write;
 use std::os::unix::net::UnixStream;
 
 use vos_agent_abi::abi::Failure;
+use vos_agent_abi::describe::Description;
 use vos_agent_abi::ids::derive_id;
 use vos_agent_abi::schema::Schema;
 use vos_api::{Framing, Kind, Mark, marked};
@@ -350,15 +351,11 @@ fn an_onion_only_agent_refuses_clearnet_and_unmarked_requests() {
                 "{kind:?} {mark:?}"
             );
         }
-        send(
-            &mut stream,
-            Kind::Schema,
-            mark,
-            1,
-            &(gates.gated, GATED).encode(),
-        );
-        let (_, _, body) = receive(&mut stream).unwrap();
-        assert_eq!(body, [0], "no schema off the onion, {mark:?}");
+        for kind in [Kind::Schema, Kind::Description] {
+            send(&mut stream, kind, mark, 1, &(gates.gated, GATED).encode());
+            let (_, _, body) = receive(&mut stream).unwrap();
+            assert_eq!(body, [0], "no {kind:?} off the onion, {mark:?}");
+        }
     }
     assert_eq!(verifications(&gates.served.node), verified, "none verified");
     // Through the onion: the call runs once its admission applied, the
@@ -380,6 +377,14 @@ fn an_onion_only_agent_refuses_clearnet_and_unmarked_requests() {
         .unwrap()
         .expect("a schema");
     assert!(schema.admission.known_keys && schema.admission.onion_only);
+    send(
+        &mut stream,
+        Kind::Description,
+        Mark::Onion,
+        1,
+        &(gates.gated, GATED).encode(),
+    );
+    assert_eq!(receive(&mut stream).unwrap().2[0], 1, "a description");
     // The door's agent asks nothing: unmarked, its schema reads.
     send(
         &mut stream,
@@ -528,4 +533,47 @@ fn the_declaring_chip_is_one_and_stays() {
         &package("gated"),
         Vec::new(),
     )));
+}
+
+/// An install the agent refused leaves nothing of what its package says its
+/// methods take, whatever the instance, however often: the chip still
+/// installed keeps its own.
+#[test]
+fn a_refused_installs_description_is_never_answered() {
+    let gates = Gates::start();
+    let node = &gates.served.node;
+    let mut stream = connect(&gates.served.socket);
+    let mut described = |instance: InstanceId| {
+        let body = (gates.gated, instance).encode();
+        send(&mut stream, Kind::Description, Mark::Onion, 1, &body);
+        let (_, _, answer) = receive(&mut stream).unwrap();
+        match answer.split_first() {
+            Some((0, [])) => None,
+            Some((1, section)) => Description::read(section).unwrap(),
+            _ => panic!("no answer: {answer:?}"),
+        }
+    };
+    let kept = |instance| {
+        let store = node.probes().store();
+        store.described(gates.gated, instance).unwrap().len()
+    };
+    let install = |instance, name| {
+        smol::block_on(node.install(gates.gated, instance, &package(name), Vec::new()))
+    };
+    let of = |name| vos_pvm_compiler::description(&package(name)).unwrap();
+    assert_eq!(kept(GATED), 1);
+    let refused = |answer| matches!(answer, Ok(Reply::Ran(Outcome::Failed { .. })));
+    for _ in 0..2 {
+        assert!(refused(install(GATED, "door")));
+        assert_eq!(kept(GATED), 1);
+    }
+    for instance in (2..6).chain(2..4).map(InstanceId) {
+        assert!(refused(install(instance, "gated")));
+        assert_eq!(kept(instance), 0);
+        assert_eq!(described(instance), None);
+    }
+    assert_eq!(described(GATED), of("gated"));
+    installed(install(GATED, "gated"));
+    assert_eq!(kept(GATED), 1);
+    assert_eq!(described(GATED), of("gated"));
 }

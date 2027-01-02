@@ -5,18 +5,22 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use vos_agent_abi::abi::cap::Target;
+use vos_agent_abi::describe::Description;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, ProgramHash};
+use vos_agent_abi::records::{Installed, unstored};
+use vos_agent_abi::result::Outcome;
+use vos_agent_abi::{Decode, keys};
 use vos_wire::batch::Admin;
 use vos_wire::ingress::Unplaced;
 use vos_wire::peer::{CreationRecord, NodeNumber, Placement};
 use vraft::Role;
 
-use super::{Answered, CallError, Inner, Pending, ReplaceError};
+use super::{Answered, CallError, Inner, Pending, ReplaceError, Reply};
 use crate::blobs::Keep;
 use crate::device;
 use crate::group::Local;
 use crate::storage::Change;
-use crate::store::BlobRef;
+use crate::store::{BlobRef, Row};
 use crate::{lock, timeout};
 
 /// How long the node a replacement adds has to say it could run the
@@ -28,6 +32,25 @@ const REPLACED: Duration = Duration::from_secs(30);
 /// final configuration to be announced: by this node as it steps down, or
 /// by the node that took over.
 const REPLACED_ELSEWHERE: Duration = Duration::from_secs(2);
+
+/// What the installed row `(key, value)` installs, and as which instance;
+/// none of any other row.
+pub(crate) fn installs((key, value): &Row) -> Option<(InstanceId, Installed)> {
+    let instance = key.strip_prefix(&keys::installed_prefix()[..])?;
+    let instance = InstanceId(u32::from_be_bytes(instance.try_into().ok()?));
+    let (installed, _) = Installed::decode(unstored(value)?).ok()?;
+    Some((instance, installed))
+}
+
+/// Whether `encoded` is a description of `installed`: whether its methods
+/// are the installed schema's. The node answers no other, writes none to an
+/// agent's file and takes none from one.
+pub(crate) fn describes(encoded: &[u8], installed: &Installed) -> bool {
+    matches!(
+        Description::read(encoded),
+        Ok(Some(description)) if description.is_of(&installed.schema)
+    )
+}
 
 impl Inner {
     /// Replace the agent's replica `remove` by node `add`, at the agent's
@@ -260,6 +283,17 @@ impl Inner {
     /// kernel per attestable method, stored and pooled, then the install
     /// queued at the leader, its entry naming their blobs. A derivation
     /// that fails, or panics, fails the install, never the node.
+    ///
+    /// What the package says its methods take and answer is no part of the
+    /// install, so no other replica has it: this node keeps it by the ELF's
+    /// hash, written before the install is queued, whose log entry's sync
+    /// takes it to the disk, so an install costs no sync of its own for it.
+    /// Installed, it takes the place of the instance's others; refused, it
+    /// goes. Left by an install whose answer never came, it describes an ELF
+    /// that is not installed, is not read, and goes with the instance's
+    /// next. Of two packages installed at one instance at once, the one that
+    /// stays may have none. One that is malformed, or of other methods than
+    /// the schema's, is as none.
     pub(crate) async fn install(
         &self,
         agent: AgentId,
@@ -277,6 +311,10 @@ impl Inner {
         let pooled = self
             .executors
             .run(move || {
+                let description = vos_pvm_compiler::description(&elf).unwrap_or_else(|error| {
+                    tracing::warn!("a package installed with no description: {error}");
+                    None
+                });
                 let derived = vos_pvm_compiler::derive(&elf)
                     .map_err(|error| CallError::Failed(format!("the package: {error}")))?;
                 let mut stored = Vec::new();
@@ -313,13 +351,13 @@ impl Inner {
                 for program in derived.programs() {
                     pooled(program)?;
                 }
-                Ok((derivation, stored, devices))
+                Ok((derivation, stored, devices, description))
             })
             .await
             .map_err(|panicked| {
                 CallError::Failed(format!("deriving and storing the package: {}", panicked.0))
             })?;
-        let (derivation, stored, devices) = pooled?;
+        let (derivation, stored, devices, description) = pooled?;
         self.calls.devices.pin(devices);
         // Stored, a blob is kept by its age until the entry names it; the
         // apply then pins it.
@@ -331,31 +369,112 @@ impl Inner {
                 .map_err(CallError::Failed)?;
             references.push(reference);
         }
-        let (space, mut clock) = self.space_and_clock();
-        // The representative's cut of a window closes it.
-        if self.representative() == Some(agent) {
-            clock = clock.representative().ok_or_else(|| {
-                CallError::Failed("the space's clock has no representative's".into())
-            })?;
+        let elf = derivation.elf;
+        if let Some(description) = description {
+            let described = Change::Describe {
+                agent,
+                instance,
+                elf,
+                description: description.encode(),
+            };
+            let describing = async {
+                // Held, so none is written of an agent deleted meanwhile.
+                let _placing = self.placing.lock().await;
+                self.directory.get(agent).ok_or(CallError::NoAgent)?;
+                let written = self.storage.commit(vec![described]).await;
+                written.map_err(CallError::Failed)
+            };
+            timeout(self.settings.answered, describing)
+                .await
+                .ok_or(CallError::TimedOut)??;
         }
-        let admin = Admin::Install {
-            instance,
-            derivation,
-            roles,
-            target: Target::Vos,
-            space,
-            clock,
+        // Read once nothing is left to wait for: the entry carries the clock.
+        let queue = || -> Result<_, CallError> {
+            let (space, mut clock) = self.space_and_clock();
+            // The representative's cut of a window closes it.
+            if self.representative() == Some(agent) {
+                clock = clock.representative().ok_or_else(|| {
+                    CallError::Failed("the space's clock has no representative's".into())
+                })?;
+            }
+            let admin = Admin::Install {
+                instance,
+                derivation,
+                roles,
+                target: Target::Vos,
+                space,
+                clock,
+            };
+            let (answer, reply) = smol::channel::bounded(1);
+            self.push(
+                agent,
+                Pending::Admin {
+                    admin,
+                    answer,
+                    blobs: references,
+                },
+            )?;
+            Ok(reply)
         };
-        let (answer, reply) = smol::channel::bounded(1);
-        self.push(
-            agent,
-            Pending::Admin {
-                admin,
-                answer,
-                blobs: references,
-            },
-        )?;
-        self.admin_answer(reply).await
+        let reply = match queue() {
+            Ok(reply) => reply,
+            Err(error) => {
+                self.undescribe(agent, instance, |of| of == elf).await;
+                return Err(error);
+            }
+        };
+        // Queued and answered with an error, it may have run, or may yet:
+        // its description stays.
+        let answered = self.admin_answer(reply).await?;
+        let ran = matches!(answered.reply, Reply::Ran(Outcome::Done(_)));
+        self.undescribe(agent, instance, |of| (of == elf) != ran)
+            .await;
+        Ok(answered)
+    }
+
+    /// Drop `instance`'s descriptions of the ELFs `gone` names, but the one
+    /// installed, within the node's deadline. One left is not read, and the
+    /// instance's next install drops it.
+    async fn undescribe(
+        &self,
+        agent: AgentId,
+        instance: InstanceId,
+        gone: impl Fn([u8; 32]) -> bool,
+    ) {
+        let dropping = async {
+            // Of an agent that is gone, the deletion took them, and an import
+            // under way may be writing its own.
+            let _placing = self.placing.lock().await;
+            if self.directory.get(agent).is_none() {
+                return Ok(());
+            }
+            let elves = self.store.described(agent, instance);
+            let mut elves = elves.map_err(|error| error.to_string())?;
+            let installed = self.installed(agent, instance);
+            let installed = installed.map(|installed| installed.derivation.elf);
+            elves.retain(|elf| gone(*elf) && Some(*elf) != installed);
+            if elves.is_empty() {
+                return Ok(());
+            }
+            let undescribe = Change::Undescribe {
+                agent,
+                instance,
+                elves,
+            };
+            self.storage.commit(vec![undescribe]).await
+        };
+        // Queued by then, it is written whenever the disk takes it.
+        let dropped = timeout(self.settings.answered, dropping).await;
+        if let Err(error) = dropped.unwrap_or(Ok(())) {
+            tracing::warn!("a chip's old description was not dropped: {error}");
+        }
+    }
+
+    /// What is installed as `instance`, as this node has applied it.
+    pub(crate) fn installed(&self, agent: AgentId, instance: InstanceId) -> Option<Installed> {
+        let row = self.store.snapshot().get(agent, &keys::installed(instance));
+        let (installed, _) = Installed::decode(unstored(&row.ok()??)?).ok()?;
+        Some(installed)
     }
 
     /// A queued admin command's answer, within the node's deadline. Sent

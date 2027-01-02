@@ -13,12 +13,13 @@ use blake2::digest::consts::U32;
 use blake2::{Blake2b, Digest};
 use proptest::prelude::*;
 use vos_agent_abi::Encode;
+use vos_agent_abi::describe::{self, DescribeError, Description, Method, Type};
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::schema::Schema;
-use vos_pvm_compiler::{DeriveError, INVOCATION_HEAP, derive, link_elf_spi};
+use vos_pvm_compiler::{DeriveError, INVOCATION_HEAP, derive, description, link_elf_spi};
 use vos_testkit::model::{Model, decode};
-use vos_testkit::programs::{derived, method, package};
+use vos_testkit::programs::{derived, method, package, program_package};
 
 /// Every test chip's package, by name: those an install takes.
 const PACKAGES: [&str; 16] = [
@@ -315,6 +316,26 @@ fn section_named(elf: &[u8], name: &[u8]) -> Option<usize> {
     })
 }
 
+/// Where the symbols of the section at `header` lie.
+fn symbols_of(elf: &[u8], header: usize) -> Vec<usize> {
+    let all = sections(elf);
+    let index = all.iter().position(|&(at, ..)| at == header).unwrap();
+    let tables = all.iter().filter(|&&(_, kind, ..)| kind == 2);
+    tables
+        .flat_map(|&(_, _, at, len)| (at..at + len).step_by(24))
+        .filter(|entry| field(elf, entry + 6, 2) == index)
+        .collect()
+}
+
+/// `elf` with `section` as its description's, after the file's other bytes.
+fn described_as(elf: &[u8], section: &[u8]) -> Vec<u8> {
+    let header = section_named(elf, b".vos_describe").expect("a description");
+    let mut described = [elf, section].concat();
+    let place = [elf.len() as u64, section.len() as u64].map(u64::to_le_bytes);
+    described[header + 24..header + 40].copy_from_slice(&place.concat());
+    described
+}
+
 /// A little-endian field of `len` bytes at `at`.
 fn field(elf: &[u8], at: usize, len: usize) -> usize {
     let mut bytes = [0u8; 8];
@@ -510,7 +531,247 @@ proptest! {
             mutate(&mut elf, mutation);
         }
         let _ = derive(&elf);
+        let _ = description(&elf);
     }
+}
+
+/// What a package says its methods take, a line each: every shape of
+/// argument, a type of the crate by its definition, one told from another
+/// of its name and found through an alias, as one of the codec's is, and by
+/// its name alone a type the crate does not define or whose arguments no
+/// definition holds.
+#[test]
+fn a_package_describes_its_methods() {
+    let described = description(&package("forms")).unwrap().unwrap();
+    let methods: Vec<String> = described.methods.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        methods,
+        [
+            "unit() -> ()",
+            "one(type: u8) -> u64",
+            "several(flag: bool, text: String, bytes: Vec<u8>) -> Unit",
+            "structure(label: Label, size: Size) -> Size",
+            "choice(paint: Paint) -> Option<Paint>",
+            "nested(pairs: Vec<(u8, Option<Size>)>, key: [u8; 2], \
+             sorted: BTreeMap<u32, BTreeSet<u16>>) -> Result<Vec<Label>, FormError>",
+            "aliased(weight: Size, code: [u8; 4]) -> u32",
+            "opaque(page: Page<u8>) -> Principal",
+        ]
+    );
+    let mut types: Vec<String> = described.types.iter().map(ToString::to_string).collect();
+    types.sort();
+    assert_eq!(
+        types,
+        [
+            "enum FormError { 0 Refused { 0: String } }",
+            "enum Paint { 3 Plain, 1 Mixed { parts: Vec<(Paint, u8)> } }",
+            "struct Label { text: String, size: Size, type: Paint }",
+            "struct Size { 0: u16, 1: u16 }",
+            "struct Size { grams: u32 }",
+            "struct Unit",
+        ]
+    );
+
+    let method = |name: &str| described.method(name).unwrap();
+    let shape = |ty: &Type| match ty {
+        Type::Named { id, .. } => described.definition(*id).map(ToString::to_string),
+        _ => None,
+    };
+    let structure = method("structure");
+    assert_eq!(
+        shape(&structure.arguments[1].ty).unwrap(),
+        "struct Size { grams: u32 }"
+    );
+    assert_eq!(
+        shape(&structure.reply).unwrap(),
+        "struct Size { 0: u16, 1: u16 }"
+    );
+    let aliased = method("aliased");
+    assert_eq!(
+        shape(&aliased.arguments[0].ty).unwrap(),
+        "struct Size { grams: u32 }"
+    );
+    let opaque = |ty: &Type| matches!(ty, Type::Opaque { .. });
+    assert!(opaque(&method("opaque").arguments[0].ty));
+    assert!(opaque(&method("opaque").reply));
+}
+
+/// Every package of the repository describes itself: its methods are its
+/// schema's, by id and name in order, and its encoding reads back as it. A
+/// program with no schema is no chip, and describes nothing.
+#[test]
+fn every_package_describes_its_schemas_methods() {
+    let crates = concat!(env!("CARGO_MANIFEST_DIR"), "/../test-chips");
+    let of_crates = std::fs::read_dir(crates).unwrap().filter_map(|entry| {
+        let path = entry.unwrap().path();
+        let name = path.file_name()?.to_str()?.to_string();
+        path.join("Cargo.toml").exists().then_some(name)
+    });
+    let mut packages: Vec<_> = of_crates.map(|name| (package(&name), name)).collect();
+    let of_programs = include_str!("../../../programs.toml")
+        .lines()
+        .filter_map(|line| line.strip_prefix("name = \"")?.strip_suffix('"'));
+    packages.extend(of_programs.map(|name| (program_package(name), name.to_string())));
+    let mut described = 0;
+    for (elf, name) in &packages {
+        let description = description(elf).expect(name);
+        let schema = match vos_pvm_compiler::schema(elf) {
+            Ok(schema) => Schema::read(&schema).unwrap(),
+            Err(DeriveError::NoSchema) => {
+                assert_eq!(description, None, "{name}");
+                continue;
+            }
+            Err(error) => panic!("{name}: {error}"),
+        };
+        let description = description.expect(name);
+        assert!(description.is_of(&schema), "{name}");
+        let read = Description::read(&description.encode()).unwrap();
+        assert_eq!(read, Some(description), "{name}");
+        described += 1;
+    }
+    // Every one but the agent kernel and `tracker`, a program of its own.
+    assert_eq!(described, packages.len() - 2);
+}
+
+/// A package's description is in no program derived from it: another
+/// moves none of them.
+#[test]
+fn a_description_is_in_no_program() {
+    let elf = package("kernels");
+    let header = section_named(&elf, b".vos_describe").expect("a description");
+    let (at, len) = (field(&elf, header + 24, 8), field(&elf, header + 32, 8));
+    let mut other = elf.clone();
+    other[at..at + len].fill(0);
+    assert_eq!(description(&other).unwrap(), None);
+    let (derived, without) = (derive(&elf).unwrap(), derive(&other).unwrap());
+    assert_eq!(derived.chip, without.chip);
+    assert_eq!(derived.kernels, without.kernels);
+    assert_eq!(derived.schema, without.schema);
+
+    let mut malformed = elf.clone();
+    malformed[at..at + len].fill(1);
+    assert!(matches!(
+        description(&malformed),
+        Err(DeriveError::Description(DescribeError::Malformed))
+    ));
+    assert_eq!(derive(&malformed).unwrap().chip, derived.chip);
+}
+
+/// The values of a description's symbols, offsets in its section, are no
+/// addresses of the program: at any, as in a section longer than the
+/// program's addresses are far, they move no program.
+#[test]
+fn a_descriptions_symbols_are_in_no_program() {
+    let elf = package("kernels");
+    let derived = derive(&elf).unwrap();
+    let header = section_named(&elf, b".vos_describe").expect("a description");
+    let symbols = symbols_of(&elf, header);
+    assert!(!symbols.is_empty(), "its statics are symbols");
+    let text = section_named(&elf, b".text").unwrap();
+    let rodata = section_named(&elf, b".rodata").unwrap();
+    // Instructions' and data's addresses, spread over both.
+    let places: Vec<u64> = [text, rodata]
+        .iter()
+        .flat_map(|header| {
+            let (at, len) = (field(&elf, header + 16, 8), field(&elf, header + 32, 8));
+            (1..64).map(move |part| ((at + len / 64 * part) & !1) as u64)
+        })
+        .collect();
+    let at_places = |index: Option<u16>| {
+        let mut moved = elf.clone();
+        let mut derives = Vec::new();
+        for places in places.chunks(symbols.len()) {
+            for (symbol, place) in symbols.iter().zip(places) {
+                moved[symbol + 8..symbol + 16].copy_from_slice(&place.to_le_bytes());
+                if let Some(index) = index {
+                    moved[symbol + 6..symbol + 8].copy_from_slice(&index.to_le_bytes());
+                }
+            }
+            derives.push(derive(&moved).map(|derived| derived.programs()).ok());
+        }
+        derives
+    };
+    let programs = Some(derived.programs());
+    assert!(at_places(None).iter().all(|moved| *moved == programs));
+    // Were they the program's (the index of an absolute symbol), some would.
+    assert!(
+        at_places(Some(0xfff1))
+            .iter()
+            .any(|moved| *moved != programs)
+    );
+}
+
+/// A chip of a description past what a reader takes, were one linked,
+/// derives the programs it derives with none.
+#[test]
+fn a_description_too_long_is_in_no_program() {
+    let elf = package("kernels");
+    let long = described_as(&elf, &vec![0; describe::MAX_LEN + 1]);
+    assert!(matches!(
+        description(&long),
+        Err(DeriveError::Description(DescribeError::TooLong))
+    ));
+    assert_eq!(
+        derive(&long).unwrap().programs(),
+        derive(&elf).unwrap().programs()
+    );
+}
+
+/// A description is given only when its methods are the schema's of the same
+/// package, by id and name in order.
+#[test]
+fn a_description_of_other_methods_is_refused() {
+    let elf = package("ledger");
+    let told = description(&elf).unwrap().unwrap();
+    let as_told = described_as(&elf, &told.encode());
+    assert_eq!(description(&as_told).unwrap().as_ref(), Some(&told));
+    assert!(told.methods.len() > 1);
+    let refused = |what: &str, change: &dyn Fn(&mut Vec<Method>)| {
+        let mut other = told.clone();
+        change(&mut other.methods);
+        let read = description(&described_as(&elf, &other.encode()));
+        assert!(
+            matches!(
+                read,
+                Err(DeriveError::DescribedMethods
+                    | DeriveError::Description(DescribeError::Malformed))
+            ),
+            "{what}: {read:?}"
+        );
+    };
+    refused("a method the schema lacks", &|methods| {
+        let mut more = methods[0].clone();
+        (more.id, more.name) = (MethodId(0xdead_beef), "more".into());
+        methods.push(more);
+    });
+    refused("one missing", &|methods| {
+        methods.pop();
+    });
+    refused("none", &|methods| methods.clear());
+    refused("a name twice", &|methods| {
+        methods[1].name = methods[0].name.clone();
+    });
+    refused("another id", &|methods| {
+        methods[0].id = MethodId(0xdead_beef)
+    });
+    refused("two names exchanged", &|methods| {
+        let first = std::mem::take(&mut methods[0].name);
+        methods[0].name = std::mem::replace(&mut methods[1].name, first);
+    });
+    refused("another order", &|methods| methods.swap(0, 1));
+}
+
+/// The agent kernel is no chip, and a package may be built without the
+/// section.
+#[test]
+fn a_program_without_a_description_has_none() {
+    let agent = std::fs::read(vos_testkit::programs::program_elf("vos-agent")).unwrap();
+    assert_eq!(description(&agent).unwrap(), None);
+    let mut elf = package("ledger");
+    let header = section_named(&elf, b".vos_describe").expect("a description");
+    // A name of the section names' table that no reader looks for.
+    elf[header..header + 4].copy_from_slice(&0u32.to_le_bytes());
+    assert_eq!(description(&elf).unwrap(), None);
 }
 
 /// A device kernel (`#[attestable(device)]`) derives marked: its schema

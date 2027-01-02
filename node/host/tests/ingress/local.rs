@@ -3,6 +3,8 @@
 //! holding the node makes, and what a client meets once its node stopped.
 
 use super::*;
+use vos_node::store::PersistMode;
+use vos_testkit::programs::package;
 
 /// A node that serves nothing, and an agent an in-process operator made on
 /// it, the counter installed.
@@ -59,7 +61,53 @@ fn an_operator_and_a_client_reach_a_node_that_serves_no_socket() {
     assert_eq!(version(), after, "a query changes nothing");
     let other = client::schema(&target, agent, InstanceId(2)).unwrap();
     assert!(other.is_none(), "nothing is installed there");
+    let described = |instance| client::description(&target, agent, instance).unwrap();
+    let counter = described(COUNTER).expect("the counter's description");
+    assert!(counter.method("increment").is_some());
+    assert_eq!(described(InstanceId(2)), None);
     assert!(!dir.path().join("api.sock").exists());
+}
+
+/// An upgrade to another package keeps that one's description, in the place
+/// of the one it replaces.
+#[test]
+fn an_upgrades_description_is_the_only_one_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let (node, target, agent) = unserved(dir.path(), Arc::new(vos_node::NoHooks));
+    let kept = || node.probes().store().described(agent, COUNTER).unwrap();
+    let first = kept();
+    assert_eq!(first.len(), 1);
+    let forms = package("forms");
+    let told = vos_pvm_compiler::description(&forms).unwrap();
+    let upgrade = node.install(agent, COUNTER, &forms, Vec::new());
+    installed(smol::block_on(upgrade));
+    let second = kept();
+    assert_eq!(second.len(), 1);
+    assert_ne!(first, second);
+    assert_eq!(client::description(&target, agent, COUNTER).unwrap(), told);
+}
+
+/// A description kept under the installed ELF's hash, whatever wrote it, is
+/// answered only when its methods are the installed schema's.
+#[test]
+fn a_kept_description_of_other_methods_is_not_answered() {
+    let dir = tempfile::tempdir().unwrap();
+    let (node, target, agent) = unserved(dir.path(), Arc::new(vos_node::NoHooks));
+    let store = node.probes().store();
+    let elf = store.described(agent, COUNTER).unwrap()[0];
+    let own = store.description(agent, COUNTER, &elf).unwrap().unwrap();
+    let others = vos_pvm_compiler::description(&package("forms")).unwrap();
+    for (row, answered) in [
+        (others.unwrap().encode(), false),
+        (vec![1], false),
+        (own, true),
+    ] {
+        let mut batch = store.batch();
+        batch.describe(agent, COUNTER, &elf, &row);
+        batch.commit(PersistMode::Buffer).unwrap();
+        let read = client::description(&target, agent, COUNTER).unwrap();
+        assert_eq!(read.is_some(), answered);
+    }
 }
 
 /// Nothing in process is trusted more than off the socket: a signature and

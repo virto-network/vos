@@ -2,7 +2,7 @@
 //! agent and for the node.
 
 use fjall::Slice;
-use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::ids::{AgentId, InstanceId};
 
 use super::{BlobRef, Gone, HardState, LogEntry, Membership, NodeNumber};
 
@@ -46,6 +46,10 @@ pub(super) enum NodeRow {
     /// An agent that is not here, by its id, whose rows may still be: one
     /// deleted, or one whose import has not ended ([`super::Gone`]).
     Gone = 0x10,
+    /// What the package of an install this node took, or of an agent it
+    /// imported, says its methods take and answer, by its instance and its
+    /// ELF's hash.
+    Description = 0x11,
 }
 
 /// The keyspace layout this build reads and writes, as the store's layout
@@ -61,6 +65,17 @@ pub(crate) const AGENT_KEY_PREFIX: usize = 5;
 
 pub(super) fn node_row(agent: AgentId, row: NodeRow) -> Vec<u8> {
     [&agent.0.to_be_bytes()[..], &[NODE, row as u8]].concat()
+}
+
+/// The rows of `instance`'s descriptions.
+pub(super) fn descriptions(agent: AgentId, instance: InstanceId) -> Vec<u8> {
+    let mut key = node_row(agent, NodeRow::Description);
+    key.extend(instance.0.to_be_bytes());
+    key
+}
+
+pub(super) fn description(agent: AgentId, instance: InstanceId, elf: &[u8; 32]) -> Vec<u8> {
+    [&descriptions(agent, instance)[..], elf].concat()
 }
 
 pub(super) fn registry_prefix() -> Vec<u8> {

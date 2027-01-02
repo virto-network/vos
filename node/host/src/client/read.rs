@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
+use vos_agent_abi::describe::Description;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, WorkflowId};
 use vos_agent_abi::schema::Schema;
 use vos_agent_abi::{Decode, Encode};
@@ -178,6 +179,16 @@ impl Client {
         crate::raise(&mut self.state().floors, agent, at);
     }
 
+    /// What the methods of `agent`'s `instance` take and answer
+    /// ([`description`]).
+    pub fn description(
+        &self,
+        agent: AgentId,
+        instance: InstanceId,
+    ) -> Result<Option<Description>, ClientError> {
+        self.transport.description(agent, instance)
+    }
+
     /// The schema installed as `agent`'s `instance`.
     pub fn schema(
         &self,
@@ -186,6 +197,17 @@ impl Client {
     ) -> Result<Option<Schema>, ClientError> {
         self.transport.schema(agent, instance)
     }
+}
+
+/// What the methods of `agent`'s `instance` take and answer: `None` when its
+/// package does not say, or the node asked neither took its install nor
+/// imported it with its description.
+pub fn description(
+    target: &Target,
+    agent: AgentId,
+    instance: InstanceId,
+) -> Result<Option<Description>, ClientError> {
+    Transport::new(target).description(agent, instance)
 }
 
 /// The schema installed as `agent`'s `instance`, if any.
@@ -198,6 +220,19 @@ pub fn schema(
 }
 
 impl Transport {
+    fn description(
+        &self,
+        agent: AgentId,
+        instance: InstanceId,
+    ) -> Result<Option<Description>, ClientError> {
+        let asked = (agent.0, instance.0).encode();
+        let (status, body) = self.repeatable(Kind::Description, &asked)?;
+        if status == 404 {
+            return Ok(None);
+        }
+        Description::read(&body).map_err(|_| ClientError::Undecodable(status))
+    }
+
     fn schema(&self, agent: AgentId, instance: InstanceId) -> Result<Option<Schema>, ClientError> {
         let asked = (agent.0, instance.0).encode();
         let (status, body) = self.repeatable(Kind::Schema, &asked)?;

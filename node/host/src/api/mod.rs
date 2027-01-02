@@ -11,16 +11,15 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use vos_agent_abi::ids::{AgentId, InstanceId, Principal};
-use vos_agent_abi::records::{Installed, unstored};
 use vos_agent_abi::schema::Schema;
-use vos_agent_abi::{Decode, Encode, keys};
+use vos_agent_abi::{Decode, Encode};
 use vos_api::{Kind, Mark};
 use vos_wire::ingress::{
     AdmissionRefusal, AgentInfo, QueryCall, Rejection, Response, WorkflowRead,
     workflow_read_horizon,
 };
 
-use crate::node::Inner;
+use crate::node::{Inner, describes};
 use crate::queries::Asked;
 use crate::signature::verify;
 
@@ -197,7 +196,7 @@ impl Api {
         // The space's own, from the header: no body decoded.
         if !self.inner.settings.onion.admits(kind, mark) {
             return match kind {
-                Kind::Schema | Kind::Devices => Option::<Schema>::None.encode(),
+                Kind::Schema | Kind::Devices | Kind::Description => Option::<Schema>::None.encode(),
                 _ => Response::Rejected(Rejection::Admission(AdmissionRefusal::OnionOnly)).encode(),
             };
         }
@@ -212,6 +211,13 @@ impl Api {
                 .filter(|(agent, _)| self.inner.admits(*agent, mark, None).is_ok())
                 .and_then(|(agent, instance)| self.schema(agent, instance))
                 .encode(),
+            Kind::Description => match <(AgentId, InstanceId)>::decode_exact(&body)
+                .filter(|(agent, _)| self.inner.admits(*agent, mark, None).is_ok())
+                .and_then(|(agent, instance)| self.description(agent, instance))
+            {
+                Some(description) => [&[1], &description[..]].concat(),
+                None => vec![0],
+            },
             // A device window computes the programs it names the first time:
             // on an executor, once a release.
             Kind::Devices => match <(AgentId, InstanceId)>::decode_exact(&body)
@@ -385,13 +391,27 @@ impl Api {
 
     /// An installed instance's schema, so clients call methods by name.
     fn schema(&self, agent: AgentId, instance: InstanceId) -> Option<Schema> {
-        let snapshot = self.inner.store.snapshot();
-        let installed = snapshot
-            .get(agent, &keys::installed(instance))
-            .ok()
-            .flatten()
-            .and_then(|bytes| Installed::decode(unstored(&bytes)?).ok());
-        installed.map(|(installed, _)| installed.schema)
+        self.inner
+            .installed(agent, instance)
+            .map(|installed| installed.schema)
+    }
+
+    /// What this node kept of an installed instance's package, of the ELF
+    /// installed and no other, and only while its methods are the installed
+    /// schema's, whatever wrote it.
+    fn description(&self, agent: AgentId, instance: InstanceId) -> Option<Vec<u8>> {
+        let installed = self.inner.installed(agent, instance)?;
+        let elf = installed.derivation.elf;
+        let kept = self.inner.store.description(agent, instance, &elf);
+        let kept = kept.unwrap_or_else(|error| {
+            tracing::warn!("a chip's description was not read: {error:?}");
+            None
+        })?;
+        let agrees = describes(&kept, &installed);
+        if !agrees {
+            tracing::warn!("a chip's description is not of its schema's methods: not answered");
+        }
+        agrees.then_some(kept)
     }
 }
 

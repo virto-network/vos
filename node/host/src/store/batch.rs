@@ -4,14 +4,14 @@ use std::collections::HashMap;
 
 use fjall::PersistMode;
 use vos_agent_abi::Encode;
-use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::ids::{AgentId, InstanceId};
 use vos_agent_abi::result::Write;
 use vos_wire::peer::{CreationRecord, Placement};
 
 use super::keys::{
-    NODE, NodeRow, agent_key, encode_entry, encode_gone, encode_hard, encode_last_result,
-    encode_membership, encode_position, log_key, node_record, node_row, prover_job,
-    registry_prefix,
+    NODE, NodeRow, agent_key, description, encode_entry, encode_gone, encode_hard,
+    encode_last_result, encode_membership, encode_position, log_key, node_record, node_row,
+    prover_job, registry_prefix,
 };
 use super::{Error, Fjall, Gone, HardState, LogEntry, Membership, Result, Row, Switch};
 
@@ -21,6 +21,7 @@ impl Fjall {
             batch: self.database().batch(),
             store: self.clone(),
             appended: HashMap::new(),
+            described: Vec::new(),
             error: None,
         }
     }
@@ -33,6 +34,9 @@ pub struct Batch {
     /// The highest index this batch appended, per agent: a truncation
     /// later in the batch removes those too.
     appended: HashMap<AgentId, u64>,
+    /// The descriptions' keys this batch wrote, each with its agent: a
+    /// retirement or a deletion later in the batch removes those too.
+    described: Vec<(AgentId, Vec<u8>)>,
     /// A read the batch needed failed: it then commits nothing.
     error: Option<Error>,
 }
@@ -211,10 +215,11 @@ impl Batch {
     }
 
     /// Retire the agent from this node: its log, applied index, log start,
-    /// membership and last result go, its state moves to the stale epoch
-    /// before `epoch`, and of its hard state only the term and vote stay
-    /// (`hard`), so it never votes twice in a term if added again. `floor`,
-    /// the last log position it held, bounds the votes it gives then.
+    /// membership, last result and chips' descriptions go, its state moves
+    /// to the stale epoch before `epoch`, and of its hard state only the term
+    /// and vote stay (`hard`), so it never votes twice in a term if added
+    /// again. `floor`, the last log position it held, bounds the votes it
+    /// gives then.
     pub fn retire(&mut self, agent: AgentId, epoch: u8, hard: &HardState, floor: (u64, u64)) {
         self.set(agent, NodeRow::VoteFloor, encode_position(floor.0, floor.1));
         let Some(rows) = self.checked(self.store.agent_rows(agent)) else {
@@ -229,6 +234,10 @@ impl Batch {
         ] {
             self.batch.remove(self.store.system(), node_row(agent, row));
         }
+        let store = self.store.clone();
+        let described = store.system().prefix(node_row(agent, NodeRow::Description));
+        self.remove_all(store.system(), described);
+        self.undescribe_written(agent);
         self.hard_state(agent, hard);
         self.epoch(agent, epoch);
     }
@@ -245,8 +254,9 @@ impl Batch {
     }
 
     /// Delete the agent, `gone` staying of it: its record, its placement,
-    /// its log, the node's rows for it and its prover's jobs go. Its state's rows, which
-    /// nothing reads any more, are [`Batch::sweep`]'s.
+    /// its log, the node's rows for it, its chips' descriptions among them,
+    /// and its prover's jobs go. Its state's rows, which nothing reads any
+    /// more, are [`Batch::sweep`]'s.
     pub fn delete(&mut self, agent: AgentId, gone: &Gone) {
         self.gone(agent, Some(gone));
         let id = agent.0.to_be_bytes();
@@ -257,6 +267,7 @@ impl Batch {
         let store = self.store.clone();
         let node_rows = store.system().prefix([&id[..], &[NODE]].concat());
         self.remove_all(store.system(), node_rows);
+        self.undescribe_written(agent);
         let jobs = store.system().prefix(node_record(NodeRow::ProverJob, &id));
         self.remove_all(store.system(), jobs);
         self.remove_all(store.log(), store.log().prefix(id));
@@ -287,6 +298,38 @@ impl Batch {
             removed += 1;
         }
         removed
+    }
+
+    /// Keep what the package of ELF hash `elf` says its methods take and
+    /// answer, as `instance`'s once that ELF is the one installed.
+    pub fn describe(
+        &mut self,
+        agent: AgentId,
+        instance: InstanceId,
+        elf: &[u8; 32],
+        encoded: &[u8],
+    ) {
+        let key = description(agent, instance, elf);
+        self.batch.insert(self.store.system(), &key[..], encoded);
+        self.described.push((agent, key));
+    }
+
+    /// Remove `instance`'s descriptions of `elves`.
+    pub fn undescribe(&mut self, agent: AgentId, instance: InstanceId, elves: &[[u8; 32]]) {
+        for elf in elves {
+            let key = description(agent, instance, elf);
+            self.batch.remove(self.store.system(), key);
+        }
+    }
+
+    /// Remove the descriptions of `agent`'s this batch wrote, which no read
+    /// of the store finds.
+    fn undescribe_written(&mut self, agent: AgentId) {
+        for (of, key) in &self.described {
+            if *of == agent {
+                self.batch.remove(self.store.system(), &key[..]);
+            }
+        }
     }
 
     /// The time and seed of the last work result applied to `agent`.

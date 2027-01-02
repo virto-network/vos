@@ -54,7 +54,7 @@ JAM.
 | Agent | The unit of deployment, state, ordering, replication and placement: a program, its state and its chip instances. |
 | Agent kernel | The one agent program, which every agent runs (`agent/kernel`): refine and accumulate, the inner machines chips run in. Agents differ by the chips installed in them and their configuration. |
 | Chip | A `#[chip]` struct of handles on private state with its `#[messages]` impl block (`vos-chip`, `agent/chip`); VOS's own are the system chips (`agent/system-chips`). |
-| Package | A chip's ELF, content-addressed: its entry, attestable kernels and schema. |
+| Package | A chip's ELF, content-addressed: its entry, attestable kernels, schema and description. |
 | Workflow | A durable orchestration without shared state; the only code that suspends across refines. |
 | Step | A handler with its synchronous call tree, or a workflow's part between two suspension points. Atomic. |
 | Work result | Refine's output for a batch; what the agent's log orders. |
@@ -159,6 +159,27 @@ concurrently without changing chip code.
 - A package is the ELF its chip's crate builds: an entry routing by method,
   an entry per attestable method, and its schema (methods, fields, lanes)
   in its own section.
+- **A package's description** says what each method takes and answers, by
+  name and type (`vos_abi::describe`), for an app or a tool that does not
+  know the chip: `vos chip describe <elf>` prints it.
+  - It is the ELF's section `.vos_describe`, which is not loaded: no
+    derived program holds it, so it moves no program id and no proof
+    (`programs.lock` holds every program the repository derives). One past
+    64 KiB fails the chip's build.
+  - It is a hint for showing a form, written by whoever built the package:
+    nothing the node enforces is bound to it. Method ids, kinds and roles
+    come from the schema, whose methods it must name by id and in order, or
+    it is refused whole. A named type is looked up in its definitions, and
+    one they lack is opaque. The ELF's hash alone covers it.
+  - `#[messages]` writes the methods, and the codec's derive the types of
+    the chip's own crate. A type is described by what it is, under an
+    alias too: one of another crate, other than the codec's own, and one
+    with arguments of its own are given by name alone.
+  - It takes no part in an install's record. The node that takes the
+    install keeps it beside the agent's rows, for the node API
+    (`node-api.md` §3), written unsynced: the install's log entry syncs it.
+    No other replica has it. The agent's file carries it, so an import keeps
+    it too (§10.1), and it goes with the agent.
 - **Installing derives the programs:** the chip's program and one kernel
   per attestable method (§11.1). The install record holds their hashes,
   the schema, the transpiler's version and the ELF's hash. An installed
@@ -591,12 +612,12 @@ runs in alone. One with more replicas, or whose replicas are changing, and
 the space's representative are refused.
 
 - **A deletion** stops the group, then one synced batch removes the
-  agent's record, placement, log, pins and prover's jobs and writes its
-  `Gone` row: the last term it reached, its identity, and whether it
-  exchanged messages, taken as so under another agent program than the
-  node's. Its state's rows, which nothing reads from then on, go after it,
-  4,096 a write, and a start finishes what a crash cut short. A program goes
-  with the last agent that pins it.
+  agent's record, placement, log, pins, prover's jobs and chips'
+  descriptions and writes its `Gone` row: the last term it reached, its
+  identity, and whether it exchanged messages, taken as so under another
+  agent program than the node's. Its state's rows, which nothing reads from
+  then on, go after it, 4,096 a write, and a start finishes what a crash cut
+  short. A program goes with the last agent that pins it.
   Other nodes are not told: they keep its record and its placement here, and
   the clients they send get `NoAgent`.
 - **A number names one agent, for good.** Creation gives the lowest number
@@ -607,14 +628,14 @@ the space's representative are refused.
   deleted agent's number again, and the new agent then reads the rows a crash
   left of the deleted one, if they lay under its first epoch.
 - **An export** is one store snapshot past a read index, so it holds every
-  call answered before it, and the agent goes on. The same state gives the
-  same bytes.
+  call answered before it, and the agent goes on. The same state,
+  with the same descriptions, gives the same bytes.
 - **An import** checks the whole file before it writes, stages the state
-  under a `Gone` row that says so once no drop of an old epoch runs, then in
-  one synced batch makes it an agent and removes the row. A start that finds
-  the row removes what was staged. The creation record must be one the node
-  could make: its own number and space, replicas it knows, no more gas than
-  it gives; or the one deleted there.
+  and the descriptions under a `Gone` row that says so once no drop of an old
+  epoch runs, then in one synced batch makes it an agent and removes the row.
+  A start that finds the row removes what was staged. The creation record
+  must be one the node could make: its own number and space, replicas it
+  knows, no more gas than it gives; or the one deleted there.
 - **An earlier file takes an agent back to it:** what was called since is
   not in it, and a call kept from after it runs again if it is sent again.
 - **The agent keeps its number.** Its state depends on it: chips read their
@@ -628,6 +649,8 @@ the space's representative are refused.
 - **What a file carries:**
   - the state of every chip, and the programs of its chips and of the
     workflows that started under an earlier one;
+  - what each chip's methods take and answer (§6.4), if this node keeps it of
+    the ELF installed;
   - workflows asleep and timers: they resume by the importing node's clock,
     those past due at once;
   - sessions and kept replies: a call answered before the export and sent
@@ -650,6 +673,7 @@ the space's representative are refused.
 | header | its length, `u32`, then in SCALE: the creation record, which names the agent program by hash; the applied index and its term, `u64` each; the last work result's time and seed, `Option<(u64, [u8; 32])>` |
 | programs | each `1`, its length `u32`, its bytes; in ascending order of BLAKE2b-256 |
 | rows | each `2`, the key's length `u32`, the value's length `u32`, the key, the value; in ascending order of key |
+| descriptions | each `3`, the instance `u32`, its ELF's hash, 32 bytes, the description's length `u32`, the description (`vos_abi::describe`); right after the row that installs the instance |
 | end | `0` |
 | checksum | BLAKE2b-256 of every byte before it |
 
@@ -665,6 +689,12 @@ anything of that size is allocated:
 | a program | 64 MiB | an install's, `cap::VOS.program` |
 | a key | 8,192 bytes | the tree's, `vos_tree::MAX_KEY` |
 | a value | 4 MiB | a work result's, `cap::WORK_RESULT` |
+| a description | 64 KiB | a package's, `describe::MAX_LEN` |
+| the descriptions | one a chip installed | their place |
+
+A description is of the chip the row before it installs: of that instance, of
+the ELF installed, its methods the installed schema's. A file with any other
+is refused.
 
 An import copies the file into the data directory first, so the disk needs
 room for both; a copy that fails ends the import with nothing of it stored.

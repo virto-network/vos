@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use vos_agent_abi::ids::AgentId;
+use vos_agent_abi::ids::{AgentId, InstanceId};
 use vos_agent_abi::result::Write;
 use vos_wire::peer::{CreationRecord, Placement};
 
@@ -153,6 +153,23 @@ pub enum Change {
         epoch: u8,
         writes: Vec<Write>,
     },
+    /// What a package about to be installed as `instance`, or installed so in
+    /// an agent being imported, says its methods take and answer, by its
+    /// ELF's hash. A later commit, of the install's log entry or of the
+    /// import's end, is synced and takes it to the disk with it.
+    Describe {
+        agent: AgentId,
+        instance: InstanceId,
+        elf: [u8; 32],
+        description: Vec<u8>,
+    },
+    /// `instance`'s descriptions of `elves`, installed no more or never,
+    /// removed.
+    Undescribe {
+        agent: AgentId,
+        instance: InstanceId,
+        elves: Vec<[u8; 32]>,
+    },
 }
 
 impl Change {
@@ -167,7 +184,9 @@ impl Change {
             | Self::Compact { .. }
             | Self::Stage { .. }
             | Self::DropEpoch { .. }
-            | Self::Sweep { .. } => false,
+            | Self::Sweep { .. }
+            | Self::Describe { .. }
+            | Self::Undescribe { .. } => false,
             Self::Hard { sync, .. } => *sync,
             Self::Append { .. }
             | Self::Truncate { .. }
@@ -204,7 +223,9 @@ impl Change {
             | Self::Gone { agent, .. }
             | Self::Sweep { agent, .. }
             | Self::LastResult { agent, .. }
-            | Self::Tree { agent, .. } => Some(*agent),
+            | Self::Tree { agent, .. }
+            | Self::Describe { agent, .. }
+            | Self::Undescribe { agent, .. } => Some(*agent),
             Self::Agent(record) => Some(record.agent),
             Self::Barrier => None,
         }
@@ -221,6 +242,7 @@ impl Change {
                 .iter()
                 .map(|(key, value)| key.len() + value.len())
                 .sum(),
+            Self::Describe { description, .. } => description.len() + 64,
             _ => 64,
         }
     }

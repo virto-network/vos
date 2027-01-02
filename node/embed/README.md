@@ -122,6 +122,32 @@ opt-level = 3
 - One argument is passed as it is (`&5u64`), several as a tuple
   (`&(1u64, 2u64)`), none as `&()`. The types must be the method's own: a
   `u8` is not a `u64`. `chip.schema()` lists the methods.
+- `chip.describe()` says what each method takes and answers, by name and
+  type, for an app that shows a chip it does not know:
+
+  ```rust
+  use vos_embed::{Chip, Error};
+
+  fn show(chip: &Chip) -> Result<(), Error> {
+      if let Some(described) = chip.describe()? {
+          for method in &described.methods {
+              println!("{method}"); // balance(id: u64) -> u64
+          }
+      }
+      Ok(())
+  }
+  ```
+
+  `vos_embed::describe` has the types. It is `None` for a chip whose
+  package does not say.
+
+  It is a hint for showing a form, written by whoever built the package and
+  bound to nothing the node enforces: method ids, kinds and roles come from
+  `chip.schema()`, and a chip may still refuse what fits its description.
+  Look a named type up with `described.definition(id)`; one it does not
+  define is opaque, known by its name alone. A type may hold itself, and a
+  few may expand to a great many, so expand one when the user opens it.
+  Names are ASCII, at most 256 bytes: escape them for where they are shown.
 - The reply is what the method returns. If it returns a `Result`, the reply
   is the `Ok` value, and an `Err` arrives as `Error::Refused`:
   `error.refusal::<TheChipsError>()` decodes it.
@@ -176,9 +202,9 @@ is set back, they wait until it catches up.
 ## An agent is a unit
 
 `agent.delete()` removes an agent for good, with its chips and their state.
-`agent.export(&mut file)` writes one to a file, whole, and
-`device.import(&mut file)` makes it an agent again, on this device or
-another:
+`agent.export(&mut file)` writes one to a file, whole, with what
+`chip.describe()` gives of each chip, and `device.import(&mut file)` makes it
+an agent again, on this device or another:
 
 ```rust
 use std::fs::File;

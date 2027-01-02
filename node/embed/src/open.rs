@@ -27,6 +27,7 @@ use std::time::{Duration, Instant};
 use ed25519_dalek::SigningKey;
 use smol::channel::{Receiver, Sender};
 use vos_agent_abi::abi::{Failure, Kind, Refusal, cap};
+use vos_agent_abi::describe::Description;
 use vos_agent_abi::ids::{AgentId, InstanceId, MethodId, Principal, WorkflowId};
 use vos_agent_abi::result::Outcome;
 use vos_agent_abi::schema::{MethodSchema, Schema};
@@ -458,6 +459,26 @@ impl Open {
             Ok(None) => Some(Err(no_chip(agent, instance))),
             Err(error) => refused("a schema", Err(error)),
         })
+    }
+
+    /// What the methods of `instance` take and answer, if its package says.
+    pub(crate) fn description(
+        &self,
+        agent: AgentId,
+        instance: InstanceId,
+    ) -> Result<Option<Description>, Error> {
+        self.version(agent)?;
+        let described = self.ask(agent, |queries| {
+            match queries.description(agent, instance) {
+                Ok(described) => Some(Ok(described)),
+                Err(error) => refused("a description", Err(error)),
+            }
+        })?;
+        if described.is_none() {
+            // Of no chip, or of one that does not say.
+            self.schema(agent, instance)?;
+        }
+        Ok(described)
     }
 
     /// The method `name` of `instance`, if `entry` runs it. Its schema is

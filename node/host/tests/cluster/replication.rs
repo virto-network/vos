@@ -9,6 +9,7 @@ use std::time::Duration;
 use vos_agent_abi::abi::Refusal;
 use vos_agent_abi::ids::{AgentId, InstanceId};
 use vos_agent_abi::{Encode, SpaceId, WindowClock, keys};
+use vos_node::client;
 use vos_node::peer::Refusal as PeerRefusal;
 use vos_node::store::EntryKind;
 use vos_node::{CallError, Hooks, Node, Reply, Space};
@@ -47,6 +48,25 @@ fn an_agent_belongs_to_its_nodes_space() {
             Some(cluster.space.clock())
         );
     }
+}
+
+/// What a chip's package says its methods take is the replica's alone that
+/// took its install: another has none, on the same installed state.
+#[test]
+fn a_description_stays_where_its_install_was_taken() {
+    let cluster = Cluster::new(3);
+    let agent = cluster.counter_agent(&[1, 2, 3]);
+    let described = |number| {
+        let target = client::Target::local(cluster.node(number));
+        wait_until("the install applied", || {
+            matches!(client::schema(&target, agent, COUNTER), Ok(Some(_)))
+        });
+        client::description(&target, agent, COUNTER).unwrap()
+    };
+    let having: Vec<_> = (1..=3).filter_map(described).collect();
+    // An install sent again after a leader change was taken twice.
+    assert!((1..3).contains(&having.len()));
+    assert!(having[0].method("increment").is_some());
 }
 
 /// A node of another space, though the space file lists it, holds no

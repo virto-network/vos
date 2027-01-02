@@ -3,7 +3,7 @@
 This directory owns the virtual machine VOS runs agents on (the Gray
 Paper's PVM), its compiler, the standard-program format, the snapshot
 codec, what a program's derivation and proofs read (`abi`: its ids, its
-schema, its records, the credential tree, the JAM invocation's arguments)
+schema, what its methods take, its records, the credential tree, the JAM invocation's arguments)
 and the committed maps' Merkle tree (`tree`), both VOS's own. No package
 here depends on a path outside this directory, on any edge, dev edges
 included (`just check-layers`).

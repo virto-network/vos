@@ -481,6 +481,17 @@ impl Staged {
                 epoch,
                 writes,
             } => batch.rows(*agent, *epoch, writes),
+            Change::Describe {
+                agent,
+                instance,
+                elf,
+                description,
+            } => batch.describe(*agent, *instance, elf, description),
+            Change::Undescribe {
+                agent,
+                instance,
+                elves,
+            } => batch.undescribe(*agent, *instance, elves),
         }
     }
 }

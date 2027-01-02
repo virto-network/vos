@@ -267,6 +267,77 @@ fn indices(store: &Fjall, agent: AgentId) -> Vec<(u64, u64)> {
         .collect()
 }
 
+/// An instance's descriptions are read by the ELF installed; its others go
+/// without another instance's or another agent's, and all of an agent's
+/// when it retires.
+#[test]
+fn a_chips_description_is_its_elfs() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Fjall::open(dir.path()).unwrap();
+    let (one, two) = (InstanceId(1), InstanceId(2));
+    let (old, new) = ([1; 32], [2; 32]);
+    let (agent, other) = (AgentId(7), AgentId(8));
+    let mut batch = store.batch();
+    for (agent, instance, elf) in [
+        (agent, one, &old),
+        (agent, one, &new),
+        (agent, two, &old),
+        (other, one, &old),
+    ] {
+        batch.describe(agent, instance, elf, &elf[..1]);
+    }
+    batch.commit(PersistMode::Buffer).unwrap();
+    let read = |agent, instance, elf| store.description(agent, instance, elf).unwrap();
+    assert_eq!(read(agent, one, &new), Some(vec![2]));
+    assert_eq!(read(agent, one, &[3; 32]), None);
+    assert_eq!(store.described(agent, one).unwrap(), [old, new]);
+    assert_eq!(store.described(agent, two).unwrap(), [old]);
+
+    let mut batch = store.batch();
+    batch.undescribe(agent, one, &[old]);
+    batch.commit(PersistMode::Buffer).unwrap();
+    assert_eq!(read(agent, one, &old), None);
+    assert_eq!(read(agent, one, &new), Some(vec![2]));
+    assert_eq!(read(agent, two, &old), Some(vec![1]));
+
+    let mut batch = store.batch();
+    // One written by the batch that retires the agent goes too.
+    batch.describe(agent, two, &new, &[2]);
+    batch.retire(agent, 1, &HardState::default(), (0, 0));
+    batch.commit(PersistMode::Buffer).unwrap();
+    assert_eq!(read(agent, one, &new), None);
+    assert_eq!(read(agent, two, &old), None);
+    assert_eq!(read(agent, two, &new), None);
+    assert_eq!(read(other, one, &old), Some(vec![1]));
+}
+
+/// A deletion takes every description of the agent's, one its own batch
+/// wrote among them, and no other agent's.
+#[test]
+fn a_deletion_takes_the_agents_descriptions() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Fjall::open(dir.path()).unwrap();
+    let (agent, other) = (AgentId(7), AgentId(8));
+    let mut batch = store.batch();
+    for (agent, instance) in [(agent, 1), (agent, u32::MAX), (other, 1)] {
+        batch.describe(agent, InstanceId(instance), &[1; 32], b"kept");
+    }
+    batch.commit(PersistMode::Buffer).unwrap();
+    assert!(store.holds_rows(agent).unwrap());
+    let mut batch = store.batch();
+    batch.describe(agent, InstanceId(2), &[2; 32], b"written with it");
+    let gone = Gone::Deleted {
+        term: 1,
+        identity: [3; 32],
+        messaged: false,
+    };
+    batch.delete(agent, &gone);
+    batch.commit(PersistMode::Buffer).unwrap();
+    assert!(!store.holds_rows(agent).unwrap(), "nothing under its id");
+    let kept = store.description(other, InstanceId(1), &[1; 32]).unwrap();
+    assert_eq!(kept, Some(b"kept".to_vec()));
+}
+
 #[test]
 fn raft_rows_round_trip() {
     let dir = tempfile::tempdir().unwrap();

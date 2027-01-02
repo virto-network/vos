@@ -79,10 +79,14 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
+use vos_abi::describe::{self, DescribeError, Description};
+use vos_abi::schema::Schema;
+
 use crate::TranspileError;
 use crate::linker::{
     Link, LinkedElf, STT_FUNC, Z_Z, direct_targets, in_ranges, merge_ranges, name_at, name_is,
-    parse_linked_elf, range_at, spi_blob, transpile_with, without_temporary_names, zone_round,
+    parse_linked_elf, range_at, spi_blob, transpile_with, unlinked, without_temporary_names,
+    zone_round,
 };
 use crate::riscv::rv::{add, addi, auipc, b_type, jal, jalr, ld, lui, sub};
 use crate::riscv::{self, decode_b_imm, decode_j_imm, op};
@@ -238,6 +242,10 @@ pub enum DeriveError {
     KernelData(u64),
     #[error("the ELF has no `.vos_schema` section")]
     NoSchema,
+    #[error("the ELF's `.vos_describe` section: {0}")]
+    Description(#[from] DescribeError),
+    #[error("the ELF's `.vos_describe` section describes other methods than its schema's")]
+    DescribedMethods,
     #[error("the attestable methods' table: {0}")]
     Table(String),
     #[error(
@@ -295,6 +303,32 @@ pub fn schema(elf: &[u8]) -> Result<Vec<u8>, DeriveError> {
         return Err(DeriveError::TooLarge(elf.len()));
     }
     parse_linked_elf(elf)?.schema.ok_or(DeriveError::NoSchema)
+}
+
+/// What the methods of a chip's ELF take and answer, read with nothing
+/// derived: `None` for an ELF that does not say. Its methods are the
+/// schema's, by id and name in order, or it is refused; their arguments and
+/// types are its builder's word. It is in no program derived from the ELF,
+/// so nothing but the ELF's own hash holds it to them.
+pub fn description(elf: &[u8]) -> Result<Option<Description>, DeriveError> {
+    if elf.len() > MAX_ELF {
+        return Err(DeriveError::TooLarge(elf.len()));
+    }
+    let section = unlinked(elf, describe::SECTION, describe::MAX_LEN, || {
+        DeriveError::from(DescribeError::TooLong)
+    })?;
+    let Some(description) = section
+        .as_deref()
+        .map(Description::read)
+        .transpose()?
+        .flatten()
+    else {
+        return Ok(None);
+    };
+    match Schema::read(&schema(elf)?) {
+        Ok(schema) if description.is_of(&schema) => Ok(Some(description)),
+        _ => Err(DeriveError::DescribedMethods),
+    }
 }
 
 /// Derive a chip's program and its kernels from its ELF.
@@ -488,7 +522,7 @@ fn invocation_heap(elf: &mut LinkedElf) -> Result<u32, DeriveError> {
 fn kinds_as_declared(schema: &[u8], entries: &[AttestEntry]) -> Result<(), DeriveError> {
     use vos_abi::abi::Kind;
     let table = |why: String| DeriveError::Table(why);
-    let schema = match vos_abi::schema::Schema::read(schema) {
+    let schema = match Schema::read(schema) {
         Ok(schema) => schema,
         // An ELF of no attestable method needs no schema that reads.
         Err(_) if entries.is_empty() => return Ok(()),
@@ -784,7 +818,7 @@ mod tests {
     fn a_device_kernels_mark_is_its_schemas() {
         use vos_abi::abi::Kind;
         use vos_abi::ids::MethodId;
-        use vos_abi::schema::{CredentialGuard, MethodSchema, Schema};
+        use vos_abi::schema::{CredentialGuard, MethodSchema};
         let method = |id: u32, name: &str, kind: Kind| MethodSchema {
             id: MethodId(id),
             name: name.as_bytes().to_vec(),

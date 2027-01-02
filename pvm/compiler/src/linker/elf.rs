@@ -25,9 +25,11 @@ const SECTION_HEADER: usize = 64;
 /// The ELF classes: 32- and 64-bit.
 const ELFCLASS32: u8 = 1;
 const ELFCLASS64: u8 = 2;
-/// Section types: an unused header, a symbol table, a string table,
-/// relocations with addends, and a section the file holds no bytes of.
+/// Section types: an unused header, a program's bytes, a symbol table, a
+/// string table, relocations with addends, and a section the file holds no
+/// bytes of.
 const SHT_NULL: u32 = 0;
+const SHT_PROGBITS: u32 = 1;
 const SHT_SYMTAB: u32 = 2;
 const SHT_STRTAB: u32 = 3;
 const SHT_RELA: u32 = 4;
@@ -38,6 +40,8 @@ pub(super) const SHF_ALLOC: u64 = 2;
 const SHF_EXECINSTR: u64 = 4;
 /// An `Elf64_Sym`'s and an `Elf64_Rela`'s length.
 const SYMBOL_ENTRY: usize = 24;
+/// The index of no section, an undefined symbol's.
+const SHN_UNDEF: usize = 0;
 pub(super) const RELA_ENTRY: usize = 24;
 
 /// `N` bytes of `data` at `at`, or an error naming `what`.
@@ -186,7 +190,8 @@ pub(super) struct Sections {
     pub(super) schema: Option<Vec<u8>>,
     /// The `.vos_heap` section, the heap's arena: its address and size.
     pub(super) heap: Option<(u64, u64)>,
-    /// Each symbol's value, by its index.
+    /// Each symbol's value, by its index: 0 for one of a section that is
+    /// not loaded.
     pub(super) values: Vec<u64>,
     /// The defined symbols, in the table's order, and their names' table.
     pub(super) symbols: Vec<Symbol>,
@@ -364,7 +369,18 @@ pub(super) fn sections(data: &[u8]) -> Result<Sections, TranspileError> {
         for entry in table.chunks_exact(SYMBOL_ENTRY) {
             let st_name = u32::from_le_bytes(entry[0..4].try_into().expect("four bytes")) as usize;
             let st_info = entry[4];
-            let st_value = u64::from_le_bytes(entry[8..16].try_into().expect("eight bytes"));
+            let st_shndx = u16::from_le_bytes(entry[6..8].try_into().expect("two bytes")) as usize;
+            // A section that is not loaded lies at no address: its symbols'
+            // values are offsets in it, which would read as the program's.
+            // An index of no section (an absolute symbol's) says nothing.
+            let unloaded = st_shndx != SHN_UNDEF
+                && sections
+                    .get(st_shndx)
+                    .is_some_and(|section| section.flags & SHF_ALLOC == 0);
+            let st_value = match unloaded {
+                true => 0,
+                false => u64::from_le_bytes(entry[8..16].try_into().expect("eight bytes")),
+            };
             let st_size = u64::from_le_bytes(entry[16..24].try_into().expect("eight bytes"));
             if st_value != 0 {
                 symbols.push(Symbol {
@@ -402,6 +418,40 @@ pub(super) fn sections(data: &[u8]) -> Result<Sections, TranspileError> {
         symtab: symtab_idx,
         section_names: e_shstrndx,
     })
+}
+
+/// The bytes of the sections named `name`, one after the other, which the
+/// linker need not load. Only a section of a program's bytes is taken: an
+/// ELF's hash leaves out names of its symbols' string table
+/// ([`without_temporary_names`]), which another section may not be. `None`
+/// when no section is, or when they hold more than `most` bytes the error
+/// `past` gives.
+pub(crate) fn unlinked<E: From<TranspileError>>(
+    data: &[u8],
+    name: &str,
+    most: usize,
+    past: impl Fn() -> E,
+) -> Result<Option<Vec<u8>>, E> {
+    let parsed = sections(data)?;
+    let names = parsed
+        .headers
+        .get(parsed.section_names)
+        .and_then(|names| span(data, names.file_off, names.size))
+        .unwrap_or(&[]);
+    let mut found = None;
+    for section in &parsed.headers {
+        if section.sh_type != SHT_PROGBITS || !name_is(names, section.name_off, name.as_bytes()) {
+            continue;
+        }
+        let bytes = span(data, section.file_off, section.size)
+            .ok_or_else(|| TranspileError::ElfParse(format!("{name} lies past the file's end")))?;
+        let found: &mut Vec<u8> = found.get_or_insert_default();
+        if found.len() + bytes.len() > most {
+            return Err(past());
+        }
+        found.extend_from_slice(bytes);
+    }
+    Ok(found)
 }
 
 #[cfg(test)]
@@ -443,18 +493,52 @@ mod tests {
         assert!(without_temporary_names(&around).is_err());
     }
 
+    /// `elf` with `bytes` at `at` of the header of its section `index`.
+    fn with_header(elf: &[u8], index: usize, at: usize, bytes: &[u8]) -> Vec<u8> {
+        let table = u64::from_le_bytes(elf[40..48].try_into().unwrap()) as usize;
+        let at = table + index * SECTION_HEADER + at;
+        let mut with = elf.to_vec();
+        with[at..at + bytes.len()].copy_from_slice(bytes);
+        with
+    }
+
+    /// A string table is no section of a name looked for, whatever its own:
+    /// the ELF's hash leaves out some of its bytes.
+    #[test]
+    fn a_string_table_is_found_by_no_name() {
+        let parsed = sections(ROOMY).unwrap();
+        let symbols = &parsed.headers[parsed.symtab.unwrap()];
+        let schema = parsed
+            .headers
+            .iter()
+            .position(|header| {
+                let names = &parsed.headers[parsed.section_names];
+                let names = span(ROOMY, names.file_off, names.size).unwrap();
+                name_is(names, header.name_off, b".vos_schema")
+            })
+            .unwrap();
+        let find = |elf: &[u8]| {
+            unlinked(elf, ".vos_schema", usize::MAX, || {
+                TranspileError::ElfParse("too long".into())
+            })
+            .unwrap()
+        };
+        let found = find(ROOMY).expect("the schema");
+        let name = parsed.headers[schema].name_off as u32;
+        let named = with_header(ROOMY, symbols.link, 0, &name.to_le_bytes());
+        assert_eq!(find(&named), Some(found));
+        let alone = with_header(&named, schema, 0, &0u32.to_le_bytes());
+        assert_eq!(find(&alone), None);
+    }
+
     /// Symbol names in the sections' names' table are refused.
     #[test]
     fn names_in_the_section_names_table_are_refused() {
         let parsed = sections(ROOMY).unwrap();
         let symtab = parsed.symtab.unwrap();
         // A section header's `sh_link`, 40 bytes in.
-        let link = 40;
-        let header = u64::from_le_bytes(ROOMY[40..48].try_into().unwrap()) as usize
-            + symtab * SECTION_HEADER;
-        let mut linked = ROOMY.to_vec();
-        linked[header + link..header + link + 4]
-            .copy_from_slice(&(parsed.section_names as u32).to_le_bytes());
+        let names = (parsed.section_names as u32).to_le_bytes();
+        let linked = with_header(ROOMY, symtab, 40, &names);
         assert!(without_temporary_names(&linked).is_err());
     }
 }

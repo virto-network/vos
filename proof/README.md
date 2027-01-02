@@ -100,6 +100,7 @@ last:
 | Pin | Holds | Written by | Checked by | Tier |
 |---|---|---|---|---|
 | `blobs.lock` | every guest blob's SHA-256, stripped: the JAM statements service's program (`statement-service.elf`, deployed), the harnesses' programs (`model-judge.elf` and the wrap verifier's Wasm blob, deployed nowhere) and, on the node side, the agent's guest programs and the test chips | `just blobs-lock` | `just check-blobs` | `gate` |
+| `programs.lock` | every program derived from the agent's guest programs and the test chips, on the node side: a chip's own, its kernels' and their references' | `just programs-lock` | `just check-programs-lock` | `gate` |
 | `proof/recursion/src/constants.rs` | the fold circuit's hash, `H_FOLD` | `VOS_PINS=write` on `vos-pvm-recursion`'s `recursion` test's `constants::` | the same test, and `vos-kernel-tests`' `constants::` under both of the prover's feature sets | `gate`; `slow` (`test-proof`) |
 | `node/kernel-tests/src/constants.rs` | the known programs' ids, of the test chips' kernels | `VOS_PINS=write` on `vos-kernel-tests`' `constants::`, from the test chips | the same test | `slow` (`test-proof`), on the node side |
 | `proof/fixtures` | the golden fixtures: segment proofs and their patches, the wrap's proofs, the statements' cases | `just fixtures` | `the_fixtures_are_the_generators`: every file the generator's bytes, and no file it does not make | `slow` (`test-proof`) |
@@ -131,7 +132,7 @@ leaf tables (`pvm/compiler/src/leaf.rs`), held to the built leaves by
 
 **Re-pinning.** After a change that moves a guest, a circuit or the lock
 file, `just repin` writes every generated store anew in dependency order
-(the side workspaces' lock files first, then the guests and `blobs.lock`,
+(the side workspaces' lock files first, then the guests, `blobs.lock` and `programs.lock`,
 the circuits' constants, the fixtures, the kit's lock file, and the node
 side's stores), runs each pinning test again without its write mode, and
 lists the stores that moved; on a tree whose pins are current it changes

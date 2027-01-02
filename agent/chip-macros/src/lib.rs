@@ -6,7 +6,8 @@
 //!   the chip.
 //! - `#[messages]` on the impl block: a message type per handler, the
 //!   dispatcher, which routes to handlers and workflows alike, and the
-//!   program's schema; and for each `#[attestable]` method, the entry its
+//!   program's schema, with beside it what each method takes and answers
+//!   (`vos_agent_abi::describe`); and for each `#[attestable]` method, the entry its
 //!   kernel is derived from.
 //! - `#[derive(InPlace)]` on a `#[repr(C)]` struct of in-place fields: read
 //!   in place, its encoding its bytes (`vos_chip::p2`).
