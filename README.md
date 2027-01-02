@@ -169,7 +169,7 @@ Beside the tiers:
 |---|---|
 | every recipe | `just`; `nu` (the recipes' shell); `git`; the workspace's nightly with `rust-src` and `wasm32-unknown-unknown` (`rust-toolchain.toml`, which rustup installs; the guest workspaces name the same nightly) |
 | `check`, `gate` | `cargo-nextest` |
-| `gate` | `cargo-deny` and its advisory database (fetched); `cargo-fuzz`; `flock`; `rustup` and a network for the stable 1.94.1 toolchain and its `wasm32v1-none` target, which `check-kit` installs when absent; an unset `CARGO_TARGET_DIR` |
+| `gate` | `cargo-deny` and its advisory database (fetched); `cargo-fuzz`; `flock`; `rustup` and a network for the stable 1.94.1 toolchain and its `wasm32v1-none` target, which `check-kit` installs when absent, and for the stable 1.90.0, which `check-embed-stable` does; an unset `CARGO_TARGET_DIR` |
 | `slow` | `cargo-fuzz`; a 12 GiB memory cap (e.g. `systemd-run --user --scope -p MemoryMax=12G -p MemorySwapMax=0 just slow`); an x86-64 host with AVX2 for the docs' times (`.cargo/config.toml` builds with `target-cpu=native`) |
 
 `gate` writes outside the checkout: `/tmp/vos-checkout` (a symbolic link

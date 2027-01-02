@@ -16,8 +16,7 @@ default:
 # `repin-proof`, `fixtures`, `conformance`, `blobs-lock`, `locks`,
 # `kit-lock`), the benches, what needs a PolkaJam testnet (`jam-testnet`,
 # `jam-statements-testnet`, `e2e-chain`), an aarch64 toolchain
-# (`repro-aarch64`), a stable one (`check-embed-stable`) or a release
-# (`release`, `vendor-verifier`).
+# (`repro-aarch64`) or a release (`release`, `vendor-verifier`).
 
 # A guest build for the PVM: the statement's target, its standard library
 # built from source. Every guest and blob build sets `CARGO_INCREMENTAL` to
@@ -1054,11 +1053,13 @@ check-embed: build-test-chips build-programs
 
 # `vos-embed` as an app links it by default, on a stable Rust: 1.90, the
 # oldest its dependencies take (fjall's `rust-version`), or another
-# `toolchain`, which rustup has installed. In no tier: no other recipe needs
-# a second toolchain. `RUSTC_BOOTSTRAP=-1`, which has the workspace's nightly
-# refuse unstable features, does not stand in for it: `proc-macro2`'s build
-# script then still finds a nightly, and turns them on.
+# `toolchain`, which rustup installs when absent. `RUSTC_BOOTSTRAP=-1`, which
+# has the workspace's nightly refuse unstable features, does not stand in for
+# it: `proc-macro2`'s build script then still finds a nightly, and turns them
+# on.
 check-embed-stable toolchain="1.90.0":
+    if not (rustup toolchain list | lines | any {|line| $line | str starts-with "{{toolchain}}-" }) { \
+        rustup toolchain install {{toolchain}} --profile minimal --no-self-update }
     with-env { CARGO_TARGET_DIR: "target/stable" } { cargo +{{toolchain}} check --locked -p vos-embed }
 
 # The layers: a package under `pvm/` has no path dependency outside
@@ -1151,7 +1152,7 @@ check base="origin/master": fmt-check
 # the doc tests; a chip crate's own tests; then the suites outside the
 # workspace's default build (the gateway's onion and SSH ports, the light
 # node's Tor client), the reads at a cut and the slow fault runs.
-gate: fmt-check check-scripts clippy doc-check deny check-locks check-layers check-device-verifier check-embed check-programs check-no-std check-no-leaks check-no-faults check-kit fuzz-replay fuzz-reach test-bench build-test-chips build-programs
+gate: fmt-check check-scripts clippy doc-check deny check-locks check-layers check-device-verifier check-embed check-embed-stable check-programs check-no-std check-no-leaks check-no-faults check-kit fuzz-replay fuzz-reach test-bench build-test-chips build-programs
     cargo nextest run --profile gate --workspace --exclude vos-light-testkit --exclude vos-pvm-prover --exclude vos-pvm-bench --exclude vos-kernel-tests --features vos-anchor/vectors,vos-statement/fixtures
     cargo test -p vos-node --test crash --test raft_crash --test blob_crash --test snapshot_crash --test tree_crash --test cut_crash
     cargo test -p vos-light --test crash
