@@ -86,9 +86,10 @@ struct Ahead {
     clock: Option<Reading>,
 }
 
-/// What the kit shown after a claim stopped while its kit was shown says.
-const STOPPED: &str = "This phone stopped while the backup was shown, before it was kept: \
-    the words shown then are void; write these new ones.";
+/// What a kit says while no claim holds the words shown before it: declined,
+/// refused by the home, or on the screen as the app stopped.
+const SHOWN: &str = "The words shown before, for a backup that was not kept, are void: write \
+    these new ones.";
 
 /// What the kit shown before a new one says: the home refused the backup
 /// for `why`, so its words are void.
@@ -521,9 +522,8 @@ impl<H: Host> Personal<H> {
         };
         let member = crate::member(&secret).to_bytes();
         let mut derived = Some(secret);
-        // Why the kit shown last is void: the home refused the backup after
-        // it was shown.
-        let mut void: Option<String> = held.state.kit_shown.then(|| STOPPED.to_owned());
+        // Why the kit shown last is void, if no claim holds it.
+        let mut void: Option<String> = held.state.kit_shown.then(|| SHOWN.to_owned());
         let mut kits = 0;
         prompts.stage(super::Stage::Reaching);
         let (agent, claim) = loop {
@@ -555,6 +555,10 @@ impl<H: Host> Personal<H> {
                         // Once: a refusal of the member's own claim that
                         // stands is no kit's to cure.
                         Err(Error::OpenClaimRefused(why)) if kits == 1 => {
+                            let refused = Error::OpenClaimRefused(why.clone());
+                            if !prompts.another_kit(&refused) {
+                                return Err(refused);
+                            }
                             void = Some(voided(&why));
                             derived = Some(secret);
                             continue;
@@ -578,6 +582,7 @@ impl<H: Host> Personal<H> {
                 Err(error) => {
                     let mut next = held.state.clone();
                     (next.home, next.agent) = (None, None);
+                    next.kit_shown = true;
                     claim
                         .abandon(held.light.store(), next.rows())
                         .map_err(store_failed)?;
@@ -585,8 +590,9 @@ impl<H: Host> Personal<H> {
                     // Only an agent taken meanwhile, or a kit key another
                     // agent holds, is cured by a new agent and a new kit.
                     let cured = matches!(error, HomesError::Taken | HomesError::KitTaken);
-                    if kits == 0 || kits >= KITS || !cured {
-                        return Err(Error::HomeRefused(error));
+                    let refused = Error::HomeRefused(error);
+                    if kits == 0 || kits >= KITS || !cured || !prompts.another_kit(&refused) {
+                        return Err(refused);
                     }
                     // Shown this time: the home refused it, so new words.
                     self.pin(&kept);
@@ -646,8 +652,9 @@ impl<H: Host> Personal<H> {
         self.unspent(stop, home, &nullifier)?;
         let label = held.sealed_label(&request.label)?;
         let device = self.device(held, prompts, home, secret, label)?;
-        // Kept before the words are shown, so a claim after a kill while
-        // they were says they are void.
+        // Kept before the words are shown, and until a claim holds the kit:
+        // ended otherwise, by a kill too, the next kit says they are void.
+        let marked = held.state.kit_shown;
         held.state.kit_shown = true;
         self.keep(&held.light, &held.state)?;
         let (written, declined) = (Stops::new(), Stops::new());
@@ -655,7 +662,9 @@ impl<H: Host> Personal<H> {
         let behind = stop.or(&declined.begin());
         let (kit, claim, ahead) = std::thread::scope(|scope| {
             let behind = scope.spawn(|| self.behind_the_kit(&behind, home, member, &terms, &shown));
+            prompts.stage(super::Stage::Words);
             let kit = new_kit(prompts, request.kit, kept, void);
+            prompts.stage(super::Stage::Reaching);
             // The claim held the moment the words are written down, before
             // the work and the reads behind them end: a kill after leaves
             // the claim with the kit the user holds.
@@ -675,7 +684,7 @@ impl<H: Host> Personal<H> {
                     agent.1,
                     next.rows(),
                 )
-                .map_err(failed)?;
+                .map_err(store_failed)?;
                 self.adopt(held, next);
                 Ok(claim)
             });
@@ -686,6 +695,10 @@ impl<H: Host> Personal<H> {
             written.stop();
             (kit, claim, behind.join())
         });
+        let unshown = match &kit {
+            Err(Error::KitNotWritten) => !prompts.kit_seen(),
+            kit => kit.is_err(),
+        };
         let error = match (kit, claim) {
             (Ok(_), Some(Ok(claim))) => {
                 let ahead = ahead.map_err(|_| failed("the claim's reads stopped"))?;
@@ -695,10 +708,12 @@ impl<H: Host> Personal<H> {
             (Ok(_), Some(Err(error))) => error,
             (Ok(_), None) => unreachable!("a kit written down is held"),
         };
-        // No claim holds the kit: the mark cleared, the flow's own error
-        // answered even when clearing it fails.
-        held.state.kit_shown = false;
-        let _ = self.keep(&held.light, &held.state);
+        // The user saw nothing: the mark as it was, the flow's own error
+        // answered even when writing it fails.
+        if unshown {
+            held.state.kit_shown = marked;
+            let _ = self.keep(&held.light, &held.state);
+        }
         Err(error)
     }
 
@@ -718,6 +733,7 @@ impl<H: Host> Personal<H> {
             Err(Error::OpenClaimRefused(why)) => {
                 let mut next = held.state.clone();
                 (next.home, next.agent) = (None, None);
+                next.kit_shown = true;
                 claim
                     .abandon(held.light.store(), next.rows())
                     .map_err(store_failed)?;

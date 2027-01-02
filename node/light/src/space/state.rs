@@ -45,8 +45,8 @@ pub(super) struct State {
     pub(super) kit_calls: Vec<KitCall>,
     /// The home's onion set's last read from its registrar.
     pub(super) onions: Option<Refreshed>,
-    /// A claim's new kit is being shown, and no claim holds it yet: a
-    /// claim started while it is so says the words shown are void.
+    /// A kit was shown last that no claim holds: the next one says that the
+    /// words shown before it are void.
     pub(super) kit_shown: bool,
 }
 
@@ -230,7 +230,7 @@ const ACKED: &[u8] = b"p/acked";
 const KIT_CALLS: &[u8] = b"p/kit-calls";
 /// The home's onion set's last read from its registrar.
 const ONIONS: &[u8] = b"p/onions";
-/// Present while a claim's new kit is shown and no claim holds it.
+/// Present while no claim holds the kit shown last.
 const KIT_SHOWN: &[u8] = b"p/kit-shown";
 /// Written in a store's first batch: the store is the device's from then
 /// on ([`super::Personal::open`] refuses one that does not hold it).

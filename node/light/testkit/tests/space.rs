@@ -327,6 +327,82 @@ fn a_home_with_no_claim_left_shows_no_kit() {
     claim(&enrolled, &enrolled.phone).unwrap();
 }
 
+/// Words that no claim holds are said to be void by the next kit, in another
+/// process too: declined, or refused by the home and no other kit taken. Words
+/// a claim holds are not.
+#[test]
+fn a_kit_says_that_the_words_before_it_are_void() {
+    let world = world();
+    let home = world.home(HOME, 2, 2);
+    let first = device(&world, 0x18);
+    let claim = |of: &Device, refused_at| {
+        let prompts = Asked {
+            phone: &of.phone,
+            at: |prompt| match prompt == refused_at {
+                true => Err(Error::Declined),
+                false => Ok(()),
+            },
+        };
+        of.space
+            .claim(&prompts, request(&world, home, KitKind::Phrase))
+    };
+    let voids = |of: &Device| of.phone.voids.lock().unwrap().len();
+    assert_eq!(claim(&first, Prompt::MakeSource), Err(Error::Declined));
+    assert_eq!(claim(&first, Prompt::MakeAdmin), Err(Error::Declined));
+    assert_eq!(claim(&first, Prompt::Phrase), Err(Error::KitNotWritten));
+    let first = first.restarted(&world);
+
+    let open_claim = Step::call(vos_credentials::msg::ClaimOpen::ID);
+    let refuse = || world.refuse(0x18, open_claim, PersonalError::NotAdmitted, 1);
+    refuse();
+    let refused = claim(&first, Prompt::AnotherKit);
+    assert!(matches!(refused, Err(Error::OpenClaimRefused(_))));
+    assert_eq!(voids(&first), 1, "declined before");
+    assert_eq!(first.space.status().unwrap().phase, Phase::None);
+    let first = first.restarted(&world);
+
+    // Written down, so held: refused when claimed again, they are void.
+    world.kill(0x18, open_claim, 1, Death::Before);
+    claim(&first, Prompt::AnotherKit).unwrap_err();
+    assert_eq!(voids(&first), 2, "refused before");
+    world.revive(0x18);
+    let taker = device(&world, 0x19);
+    taker.claim(&world, home);
+    let taken = claim(&first, Prompt::AnotherKit);
+    assert_eq!(
+        taken,
+        Err(Error::HomeRefused(vos_homes::wire::HomesError::Taken))
+    );
+    let first = first.restarted(&world);
+    let another = world.home([0x62; 32], 3, 1);
+    let claimed = request(&world, another, KitKind::Phrase);
+    first.space.claim(&first.phone, claimed).unwrap();
+    assert_eq!(voids(&first), 3, "refused once held");
+}
+
+/// A kit the user was not shown, as the flow was told to stop just before, is
+/// none of those the next one says are void.
+#[test]
+fn a_kit_kept_from_the_user_voids_nothing() {
+    let world = world();
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x1a);
+    let stops = Asked {
+        phone: &first.phone,
+        at: |prompt| {
+            if prompt == Prompt::Stage(Stage::Words) {
+                first.space.stop();
+            }
+            Ok(())
+        },
+    };
+    let request = || request(&world, home, KitKind::Phrase);
+    assert_eq!(first.space.claim(&stops, request()), Err(Error::Stopped));
+    assert_eq!(first.phone.phrases.lock().unwrap().len(), 0);
+    first.space.claim(&first.phone, request()).unwrap();
+    assert_eq!(first.phone.voids.lock().unwrap().len(), 0);
+}
+
 /// A home that holds this device's nullifier spent (its device left or
 /// was removed there within the removal delay) is asked before a move
 /// leaves the space: the move is refused `Spent` with the space kept and
@@ -2357,7 +2433,7 @@ fn the_status_answers_while_a_flow_asks() {
         status
     };
     let writing = said(Prompt::Phrase);
-    assert_eq!(writing.under_way, Some(Stage::Reaching));
+    assert_eq!(writing.under_way, Some(Stage::Words));
     assert_eq!(
         (writing.phase, &writing.devices[..]),
         (Phase::None, &[][..])

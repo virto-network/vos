@@ -12,6 +12,7 @@
 //! What is said is plain: names, numbers, times and the home's public
 //! onions. No key's secret, no kit's word, no pairing code is in it.
 
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -389,6 +390,7 @@ impl<H: Host> Personal<H> {
             prompts,
             stop,
             flow: self.flows.fetch_add(1, Ordering::Relaxed),
+            withheld: Cell::new(false),
         };
         let done = ended(stop, f(&told));
         let gone = std::mem::take(&mut *self.gone());
@@ -486,6 +488,16 @@ pub(super) struct Told<'a, H: Host> {
     stop: &'a Stop,
     /// The flow's number: a stage another flow said since is not its own.
     flow: u64,
+    /// The last kit was kept from the user, as the flow was told to stop.
+    withheld: Cell<bool>,
+}
+
+impl<H: Host> Told<'_, H> {
+    /// Whether the user may be shown a kit.
+    fn shows(&self) -> bool {
+        self.withheld.set(self.stop.is_stopped());
+        !self.withheld.get()
+    }
 }
 
 impl<H: Host> Drop for Told<'_, H> {
@@ -507,11 +519,19 @@ impl<H: Host> Prompts for Told<'_, H> {
     }
 
     fn show_phrase(&self, words: &str, card: &Card, void: Option<&str>) -> bool {
-        !self.stop.is_stopped() && self.prompts.show_phrase(words, card, void)
+        self.shows() && self.prompts.show_phrase(words, card, void)
+    }
+
+    fn kit_seen(&self) -> bool {
+        !self.withheld.get() && self.prompts.kit_seen()
+    }
+
+    fn another_kit(&self, refused: &Error) -> bool {
+        !self.stop.is_stopped() && self.prompts.another_kit(refused)
     }
 
     fn show_card(&self, card: &Card, void: Option<&str>) -> bool {
-        !self.stop.is_stopped() && self.prompts.show_card(card, void)
+        self.shows() && self.prompts.show_card(card, void)
     }
 
     fn enter_phrase(&self) -> Option<Zeroizing<String>> {
