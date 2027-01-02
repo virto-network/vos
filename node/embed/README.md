@@ -385,11 +385,13 @@ hold, and these:
   or by the first request.
 - **One process answers every agent:** what takes it over by one agent's
   request sees those of the others.
-- **It ends with the device:** its stdin ends, `serve` returns once what is
-  under way is answered, or after 5 seconds, and `main` with it. Not gone in 5
-  seconds, it is killed. The closing waits for none of this, so an app that
-  exits right after closing may leave behind a program that ignores its
-  stdin's end.
+- **It ends with the device, and with the app:** its stdin ends, and `serve`
+  drops the extension, as the app drops its own. Nobody waits for an answer any
+  more, so end there what runs on threads of its own. `serve` returns once the
+  extension is dropped and what is under way is answered, or after 5 seconds,
+  and `main` with it. Not gone in 5 seconds, it is killed. The closing waits
+  for none of this, so an app that exits right after closing may leave behind a
+  program that ignores its stdin's end.
 - **Killed, a launcher may leave its container running:** have what runs in
   it exit when its stdin ends. Likewise start the program itself, not a
   script that starts it.
@@ -465,7 +467,8 @@ bytes and what is answered:
   A frame to the program, of any kind, has a body of at most 65,573 bytes.
 - Answer each request once, in any order, and flush. A longer frame, one that
   is none of these, or an answer to a number not under way ends the program.
-- When stdin ends, answer what is under way and exit, within 5 seconds.
+- When stdin ends, nobody waits for an answer any more: end what is under way,
+  and exit within 5 seconds.
 - The method is the first four bytes of the BLAKE2b-256 hash of `vos/method/`
   and the method's name, as a big-endian number: `shout` is 3454177949, which
   a request carries as `9d 92 e2 cd`.

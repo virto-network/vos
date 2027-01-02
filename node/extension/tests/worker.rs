@@ -368,16 +368,18 @@ fn a_program_that_breaks_is_ended() {
 }
 
 /// Dropped, the worker leaves no process, whether it ends with its stdin or
-/// not, though it holds requests.
+/// not, though it holds requests. One that does ends at once.
 #[cfg(unix)]
 #[test]
 fn a_worker_dropped_leaves_no_process() {
     let worker = program(&["serve"]);
+    let held = ask(&worker, "hold", Vec::new());
     let id = process(&worker);
     let dropped = Instant::now();
     drop(worker);
     assert!(!there(id));
     assert!(dropped.elapsed() < Duration::from_secs(5), "it was killed");
+    assert_eq!(failed(&held), Failure::Trapped);
 
     let worker = program(&["stays"]);
     let id = process(&worker);
