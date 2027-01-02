@@ -77,6 +77,10 @@ it may say is bounded, but should the compiler fail on one all the same, it may
 take that process's memory, or end it. So turn it on for chips you trust, or run
 the model as a program.
 
+The first schema also puts the compiler's panic hook around the one the process
+has, once for as long as it runs. It hands on every panic but those the compiler
+catches itself. A hook the app sets later takes its place, and stays.
+
 ### Threads
 
 **On a phone, set `CANDLE_NUM_THREADS` to the number of big cores** before the
@@ -248,7 +252,8 @@ With TinyLlama 1.1B chat, Q4_K_M, a file of 638 MiB:
   Loading ends first: up to a few seconds. A request is told in time all the
   same, and the next one waits.
 - **A file is refused** if its header is over 64 MiB, or if the context would
-  take more than 256 MiB and 4 times the file's size. Lower `context` then.
+  take more than 256 MiB or 4 times the file's size, whichever is larger. Lower
+  `context` then.
 
 ## What it does not do
 
