@@ -2,7 +2,8 @@
 // Each of the tests uses a part of it.
 #![allow(dead_code)]
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Duration;
 
@@ -51,16 +52,35 @@ pub fn ask_as(
     arguments: &impl Encode,
     within: Duration,
 ) -> Coming {
-    static REQUEST: AtomicU64 = AtomicU64::new(0);
-    let request = REQUEST.fetch_add(1, Ordering::Relaxed);
+    let (coming, responder) = coming();
+    model.ask(asked_by(agent, name, arguments, within), responder);
+    coming
+}
+
+/// What one asks for the text after `prompt`, who waits for it while `waits`
+/// holds.
+pub fn ask_while(model: &impl Extension, asked: &Complete, waits: &Arc<AtomicBool>) -> Coming {
+    let (coming, responder) = coming();
+    let waits = Arc::clone(waits);
+    let responder = responder.awaited_while(move || waits.load(Ordering::SeqCst));
+    let ask = asked_by(AgentId(1), "complete", asked, Duration::MAX);
+    model.ask(ask, responder);
+    coming
+}
+
+fn coming() -> (Coming, Responder) {
     let (sender, receiver) = channel();
-    let from = (agent, InstanceId(2));
-    let ask = Ask::new(from, request, method(name), arguments.encode(), within);
     let answered = move |answer| {
         let _ = sender.send(answer);
     };
-    model.ask(ask, Responder::new(answered));
-    Coming(receiver)
+    (Coming(receiver), Responder::new(answered))
+}
+
+fn asked_by(agent: AgentId, name: &str, arguments: &impl Encode, within: Duration) -> Ask {
+    static REQUEST: AtomicU64 = AtomicU64::new(0);
+    let request = REQUEST.fetch_add(1, Ordering::Relaxed);
+    let from = (agent, InstanceId(2));
+    Ask::new(from, request, method(name), arguments.encode(), within)
 }
 
 /// A request for what follows `prompt`.

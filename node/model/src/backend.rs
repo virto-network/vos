@@ -1,11 +1,12 @@
 //! What runs a model, behind what chips see of it.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Weak};
 use std::time::Instant;
 
 use serde_json::Value;
 
+use crate::model::Shared;
 use crate::{About, Completion, ModelError, Sampling};
 
 /// A way to run a model. It is used by one thread, which loads the model
@@ -62,24 +63,33 @@ impl From<ModelError> for Unmet {
     }
 }
 
-/// When work is for nobody any more: the request's time is over, or the
-/// extension is being dropped.
+/// When work is for nobody any more: the request's time is over, nobody waits
+/// for its answer, or the extension is being dropped.
 #[derive(Clone, Debug, Default)]
 pub struct Stop {
     dropped: Arc<AtomicBool>,
     until: Option<Instant>,
+    /// Who holds the request.
+    shared: Weak<Shared>,
 }
 
 impl Stop {
-    pub(crate) fn new(dropped: &Arc<AtomicBool>, until: Option<Instant>) -> Self {
+    pub(crate) fn new(
+        dropped: &Arc<AtomicBool>,
+        until: Option<Instant>,
+        shared: &Arc<Shared>,
+    ) -> Self {
         Self {
             dropped: Arc::clone(dropped),
             until,
+            shared: Arc::downgrade(shared),
         }
     }
 
     pub fn is_due(&self) -> bool {
-        self.dropped.load(Ordering::Relaxed) || self.until.is_some_and(|end| Instant::now() >= end)
+        self.dropped.load(Ordering::Relaxed)
+            || self.until.is_some_and(|end| Instant::now() >= end)
+            || self.shared.upgrade().is_some_and(|held| !held.is_awaited())
     }
 }
 

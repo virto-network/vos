@@ -247,10 +247,11 @@ With TinyLlama 1.1B chat, Q4_K_M, a file of 638 MiB:
   or for the time `idle` sets.
 - **A request's own memory** is 45 KiB for each token of its prompt and of
   `tokens`, in this model: 90 MiB for all of its context, 2048.
-- **A device or chip that is done with it waits for nothing:** a generation
-  ends within one step of the model when its time is over or the device closes.
-  Loading ends first: up to a few seconds. A request is told in time all the
-  same, and the next one waits.
+- **What nobody waits for ends within one step of the model:** when its time is
+  over, its agent is deleted or the device closes. Loading ends first: up to a
+  few seconds. A request is told in time all the same, and the next one waits.
+  A program ends as soon when the device closes or the app is gone, but is not
+  told that an agent is deleted: it goes on until the request's time is over.
 - **A file is refused** if its header is over 64 MiB, or if the context would
   take more than 256 MiB or 4 times the file's size, whichever is larger. Lower
   `context` then.

@@ -56,7 +56,9 @@ let shouter = Worker::new(Command::new("shouter"));
 - Once the app is done with the program, or gone, `serve` drops the extension,
   which is to end what it does on threads of its own, and returns. The program
   then exits; one that takes over 5 seconds is killed.
-- A request has a time, `ask.within`: bound the work by it. A program that
+- A request has a time, `ask.within`: bound the work by it. In the app,
+  `responder.is_awaited()` also says when nobody waits for the answer any more;
+  a program learns that only once the app is done with it. A program that
   leaves one unanswered for 10 minutes, or the time `Worker::within` sets, is
   killed, and every other request it held fails with it.
 - What an extension must bear, how the program is started and stopped, and the

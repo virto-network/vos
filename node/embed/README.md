@@ -279,8 +279,13 @@ from a language model on the device.
   it was asked, and the agent's other requests time out.
 - **Bound the work by `ask.within`:** what is left of that time as the request
   is asked, less for one that waited its turn, or of the time its workflow
-  gave it, if that is shorter. There is no cancellation: an extension is not
-  told that nobody waits any more.
+  gave it, if that is shorter.
+- **Between the steps of long work, look at `responder.is_awaited()`:** nothing
+  interrupts an extension. It is false once the device finds that nobody waits
+  for the answer: the request's time or its workflow's deadline passed, the
+  agent is deleted, or the device closed. It looks at the times only while it
+  leads the agent, so the bound above is needed too. After an upgrade, or with
+  the grant taken back, the answer is still awaited.
 - **A chip asks only what it was granted.** `chip.grant` is for the person to
   decide: the chip may tell the extension all it knows, and the extension may
   reach the network. A request of a chip without it fails with
@@ -392,6 +397,9 @@ hold, and these:
   and `main` with it. Not gone in 5 seconds, it is killed. The closing waits
   for none of this, so an app that exits right after closing may leave behind a
   program that ignores its stdin's end.
+- **It is not told that one request is given up:** there
+  `responder.is_awaited()` is false only once the device closed or the app is
+  gone. Bound the work by `ask.within`.
 - **Killed, a launcher may leave its container running:** have what runs in
   it exit when its stdin ends. Likewise start the program itself, not a
   script that starts it.

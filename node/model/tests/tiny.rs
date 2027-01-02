@@ -6,12 +6,15 @@ mod asking;
 mod tiny_model;
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use asking::{ask, complete, prompt};
+use asking::{ask, ask_while, complete, prompt};
 use candle_core::quantized::GgmlDType;
 use candle_core::quantized::gguf_file::Value;
 use tiny_model::{CONTEXT, NAME, Tiny};
+use vos_extension::Failure;
 use vos_model::{About, Candle, Complete, Completion, Model, ModelError, Sampling};
 
 fn model(dir: &Path, kind: GgmlDType) -> Model {
@@ -195,7 +198,7 @@ fn a_prompt_and_its_answer_fit_the_context() {
 }
 
 #[test]
-fn a_generation_ends_with_its_time_and_its_extension() {
+fn a_generation_ends_with_its_time_its_asker_and_its_extension() {
     let dir = tempfile::tempdir().unwrap();
     let model = model(dir.path(), GgmlDType::Q4K);
     complete(&model, &prompt("a", 1)).unwrap();
@@ -207,12 +210,20 @@ fn a_generation_ends_with_its_time_and_its_extension() {
     assert!(asked.elapsed() >= within * 9 / 10);
     let late = asked.elapsed().saturating_sub(within);
 
+    // Cut short, it is no text, nor told that its time is over.
+    let waits = Arc::new(AtomicBool::new(true));
+    let coming = ask_while(&model, &long, &waits);
+    std::thread::sleep(within);
+    waits.store(false, Ordering::SeqCst);
+    let trapped = Err(Failure::Trapped as u8);
+    assert_eq!(coming.came::<Completion>(), trapped);
+
     let coming = ask(&model, "complete", &long, Duration::MAX);
     std::thread::sleep(within);
     let dropped = Instant::now();
     drop(model);
     let took = dropped.elapsed();
-    assert!(coming.came::<Completion>().is_err());
+    assert_eq!(coming.came::<Completion>(), trapped);
     for took in [late, took] {
         assert!(took < Duration::from_secs(5), "{took:?}");
     }

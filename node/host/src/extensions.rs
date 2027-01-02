@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 use vos_agent_abi::abi::Failure;
@@ -181,10 +181,18 @@ impl Drop for Place {
             std::mem::take(&mut places.waiting)
         };
         for agent in waiting.iter().filter_map(Weak::upgrade) {
-            lock(&agent.requests).look = true;
+            if let Some(mut requests) = requests(&agent) {
+                requests.look = true;
+            }
             agent.wake();
         }
     }
+}
+
+/// The requests of `agent`, for an extension's thread, which may be at another
+/// agent's: none once its leader panicked at them, as of one that is gone.
+fn requests(agent: &Agent) -> Option<MutexGuard<'_, Requests>> {
+    agent.requests.lock().ok()
 }
 
 /// A request for an extension, its place taken.
@@ -192,11 +200,6 @@ pub(crate) struct Call {
     pub(crate) extension: Arc<dyn Extension>,
     pub(crate) ask: Ask,
     pub(crate) responder: Responder,
-    /// Whose request it is: gone with it, so nothing of a deleted agent
-    /// stays.
-    pub(crate) agent: Weak<Agent>,
-    /// Its place in the agent's outbox.
-    pub(crate) sequence: u64,
     /// When nobody waits for it any more: never, past what the clock tells.
     pub(crate) until: Option<Instant>,
 }
@@ -209,14 +212,11 @@ impl Call {
                 extension,
                 mut ask,
                 responder,
-                agent,
-                sequence,
                 until,
             } = self;
             // It may have waited for a thread past its agent's end, or its
             // time.
-            let awaited = agent.upgrade();
-            if !awaited.is_some_and(|agent| lock(&agent.requests).asks(sequence)) {
+            if !responder.is_awaited() {
                 return;
             }
             if let Some(until) = until {
@@ -241,7 +241,8 @@ impl Host {
     }
 
     /// Take a place for request `sequence` of `agent`: none, and the agent
-    /// woken once one is free, when every one is held.
+    /// woken once one is free, when every one is held. Its answer is awaited
+    /// while the agent is here and asks it ([`Requests::ask`]).
     pub(crate) fn responder(&self, agent: &Arc<Agent>, sequence: u64) -> Option<Responder> {
         let mut places = lock(&self.places);
         if places.held == PER_NODE {
@@ -254,14 +255,24 @@ impl Host {
         places.held += 1;
         drop(places);
         let place = Place(Arc::clone(&self.places));
+        // Gone with it, so nothing of a deleted agent stays.
         let agent = Arc::downgrade(agent);
-        Some(Responder::new(move |answer| {
+        let asking = Weak::clone(&agent);
+        let responder = Responder::new(move |answer| {
             if let Some(agent) = agent.upgrade() {
-                lock(&agent.requests).answer(sequence, answer);
+                if let Some(mut requests) = requests(&agent) {
+                    requests.answer(sequence, answer);
+                }
                 agent.wake();
             }
             // Given back after the agent has the answer.
             drop(place);
+        });
+        Some(responder.awaited_while(move || {
+            let agent = asking.upgrade();
+            agent.is_some_and(|agent| {
+                requests(&agent).is_some_and(|requests| requests.asks(sequence))
+            })
         }))
     }
 }
@@ -581,15 +592,17 @@ mod tests {
     }
 
     /// A request whose workflow gave up keeps its place until its extension
-    /// lets go of it, and holds back nothing else.
+    /// lets go of it, which finds that out, and holds back nothing else.
     #[test]
     fn an_abandoned_request_keeps_its_place() {
         let (host, agent) = (Host::default(), agent());
         let responders: Vec<Responder> = (1..=PER_AGENT as u64)
             .map(|sequence| asked(&host, &agent, sequence))
             .collect();
+        assert!(responders.iter().all(Responder::is_awaited));
         let nobody = |_| Ok::<_, ()>(false);
         lock(&agent.requests).settle(nobody).unwrap();
+        assert!(!responders.iter().any(Responder::is_awaited));
         assert!(lock(&agent.requests).is_empty());
         assert_eq!(lock(&agent.requests).settled(99), 99);
         assert!(lock(&agent.requests).full());
@@ -623,6 +636,7 @@ mod tests {
         assert_eq!(requests.settled(last), 1, "the second waits");
         assert!(requests.next().is_some());
         drop(requests);
+        assert!(!held.is_awaited());
         held.reply(&1u8);
         assert_eq!(answers(&agent), []);
         let mut requests = lock(&agent.requests);
@@ -647,8 +661,35 @@ mod tests {
         drop(asked(&host, &other, 1));
         // Of an agent that is gone, an answer goes nowhere, and its place is
         // free all the same.
+        assert!(held.iter().all(Responder::is_awaited));
         drop(one);
+        assert!(!held.iter().any(Responder::is_awaited));
         drop(held);
         assert_eq!(lock(&host.places).held, 0);
+    }
+
+    /// An agent whose leader panicked at its requests is as one that is gone:
+    /// to the extensions that hold some, and to the others that wait.
+    #[test]
+    fn a_panic_at_an_agents_requests_is_its_own() {
+        let (host, broken, other) = (Host::default(), agent(), agent());
+        let held = [1, 2].map(|sequence| asked(&host, &broken, sequence));
+        let others: Vec<Responder> = (3..=PER_NODE as u64)
+            .map(|sequence| asked(&host, &other, sequence))
+            .collect();
+        let waits = agent();
+        for agent in [&broken, &waits] {
+            assert!(host.responder(agent, 99).is_none());
+        }
+        let broke = catch_unwind(AssertUnwindSafe(|| {
+            let _requests = lock(&broken.requests);
+            panic!("its leader's own");
+        }));
+        assert!(broke.is_err());
+        assert!(!held.iter().any(Responder::is_awaited));
+        drop(held);
+        assert!(lock(&waits.requests).look);
+        assert_eq!(lock(&host.places).held, others.len());
+        assert!(others.iter().all(Responder::is_awaited));
     }
 }

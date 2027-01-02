@@ -319,6 +319,7 @@ fn a_request_past_its_time_fails() {
         }
     }
     until("all held", || agent.status().held_by_extensions == HELD);
+    assert!(!held.lock().unwrap().iter().any(Responder::is_awaited));
     assert_eq!(ended::<String>(&consult(&chip, "why")), timed_out);
     assert_eq!(agent.status().held_by_extensions, HELD);
     held.lock()
@@ -330,6 +331,43 @@ fn a_request_past_its_time_fails() {
         ended(&consult(&chip, "why")) == Ok("because".to_string())
     });
     assert!(answers(&chip).iter().all(|(_, answer)| answer == "because"));
+}
+
+/// An extension that looks finds out that nobody waits for its answer: the
+/// workflow gave up, the agent is deleted or the device closes. An upgrade, or
+/// a grant taken back, leaves its answer awaited.
+#[test]
+fn an_extension_finds_out_that_nobody_waits() {
+    let dir = tempfile::tempdir().unwrap();
+    let (device, asked) = open(dir.path());
+    let (agent, chip) = asking(&device, true);
+    let gone = |what: &str, responder: Responder| until(what, || !responder.is_awaited());
+    let stays = consult(&chip, "why");
+    let (_, awaited) = next(&asked);
+    let soon = ("soon".to_string(), 3_000u64);
+    let hasty: Workflow = chip.start("consult", &soon).wait().unwrap();
+    let (_, late) = next(&asked);
+    assert_eq!(ended::<String>(&hasty), Err(Unanswered::TimedOut));
+    gone("the workflow gave up", late);
+
+    chip.revoke(NAME).wait().unwrap();
+    chip.upgrade(&programs::package("asker")).wait().unwrap();
+    assert!(awaited.is_awaited());
+    says(awaited, "because");
+    assert_eq!(ended(&stays), Ok("because".to_string()));
+
+    let (_other, chips) = asking(&device, true);
+    chip.grant(NAME).wait().unwrap();
+    let [of_deleted, of_closed] = [&chip, &chips].map(|chip| {
+        consult(chip, "why");
+        next(&asked).1
+    });
+    assert!(of_deleted.is_awaited());
+    agent.delete().wait().unwrap();
+    gone("the agent is deleted", of_deleted);
+    assert!(of_closed.is_awaited());
+    device.close().wait().unwrap();
+    gone("the device is closed", of_closed);
 }
 
 /// A device closed with a request under way asks it again at its next

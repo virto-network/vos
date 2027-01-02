@@ -1,6 +1,7 @@
 //! The program's side: an extension that answers over stdin and stdout.
 
 use std::io::{self, Read, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Condvar, Mutex};
 use std::{mem, thread};
@@ -15,11 +16,12 @@ use crate::{Extension, GRACE, Responder, lock, wire};
 ///
 /// Stdin ends when the app closes the device, or is gone: nobody waits for an
 /// answer any more. `extension` is then dropped, as the app drops one of its
-/// own, and is to end what it does on threads of its own; an `ask` under way
-/// keeps it until that returns. This returns once it is dropped and every
-/// request is answered, or 5 seconds after stdin ended. It ends in the same
-/// way, and returns an error, when the app speaks another version, or what came
-/// is no request. The program is then to exit: it is killed if it takes long.
+/// own, and is to end what it does on threads of its own. An `ask` under way
+/// keeps it until that returns, and finds [`Responder::is_awaited`] false. This
+/// returns once it is dropped and every request is answered, or 5 seconds after
+/// stdin ended. It ends in the same way, and returns an error, when the app
+/// speaks another version, or what came is no request. The program is then to
+/// exit: it is killed if it takes long.
 ///
 /// What takes long to set up is best set up on a thread, or by the first
 /// request: the app waits a minute for this to be called.
@@ -40,6 +42,7 @@ fn over(
     // Dropped in this order, by whoever holds it last.
     let extension = Arc::new((extension, answers.more()));
     let over = take(input, &answers, &extension);
+    answers.ended.store(true, Ordering::Relaxed);
     // Its drop may wait, and is not waited for without end: with no thread for
     // it, it is not dropped.
     let (gives, last) = channel();
@@ -70,6 +73,8 @@ fn take<W: Write + Send + 'static>(
         };
         let (extension, awaited) = (Arc::clone(extension), answers.more());
         let responder = Responder::new(move |answer| awaited.give(&wire::answer(number, &answer)));
+        let taken = Arc::clone(answers);
+        let responder = responder.awaited_while(move || !taken.ended.load(Ordering::Relaxed));
         // With no thread for it, what is dropped fails the request.
         let _ = thread::Builder::new().spawn(move || extension.0.ask(ask, responder));
     }
@@ -79,6 +84,8 @@ fn take<W: Write + Send + 'static>(
 /// Where the answers go, whole, whichever thread gives them.
 struct Answers<W> {
     output: Mutex<W>,
+    /// Stdin ended: nobody takes them any more.
+    ended: AtomicBool,
     /// How many [`Awaited`] there are.
     awaited: Mutex<usize>,
     none: Condvar,
@@ -106,6 +113,7 @@ impl<W> Answers<W> {
     fn new(output: W) -> Self {
         Self {
             output: Mutex::new(output),
+            ended: AtomicBool::new(false),
             awaited: Mutex::new(0),
             none: Condvar::new(),
         }
@@ -129,7 +137,7 @@ impl<W> Answers<W> {
 mod tests {
     use super::*;
     use crate::{AgentId, Answer, Ask, Failure, InstanceId, method};
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc::{Receiver, channel};
     use std::time::{Duration, Instant};
 
     /// What was written, read once the serving returned.
@@ -260,6 +268,47 @@ mod tests {
             assert_eq!(over.is_err(), fails);
             assert!(ended.elapsed() < GRACE, "{:?}", ended.elapsed());
             assert!(dropped.load(Ordering::SeqCst));
+        }
+    }
+
+    /// Stdin ended, in a frame or not, an `ask` under way is told that nobody
+    /// waits for it.
+    #[test]
+    fn it_tells_what_is_under_way_that_stdin_ended() {
+        for (input, fails) in asked().into_iter().zip([false, true]) {
+            let (asked, hears) = channel();
+            let told = Arc::<AtomicBool>::default();
+            let tells = Arc::clone(&told);
+            let long = move |_: Ask, responder: Responder| {
+                asked.send(responder.is_awaited()).unwrap();
+                while responder.is_awaited() {
+                    thread::yield_now();
+                }
+                tells.store(true, Ordering::SeqCst);
+            };
+            // It ends once the request is asked.
+            let mut input = Until(Some(hears), input);
+            let asked = Instant::now();
+            let over = over(&mut input, Written::default(), long);
+            assert_eq!(over.is_err(), fails);
+            assert!(asked.elapsed() < GRACE, "{:?}", asked.elapsed());
+            assert!(told.load(Ordering::SeqCst));
+        }
+    }
+
+    /// Its bytes, which end once it hears that a request was waited for.
+    struct Until(Option<Receiver<bool>>, Vec<u8>);
+
+    impl Read for Until {
+        fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+            if self.1.is_empty()
+                && let Some(hears) = self.0.take()
+            {
+                assert!(hears.recv().unwrap());
+            }
+            let read = (&self.1[..]).read(into)?;
+            self.1.drain(..read);
+            Ok(read)
         }
     }
 
