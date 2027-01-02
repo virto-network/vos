@@ -38,6 +38,9 @@ const SHT_NOBITS: u32 = 8;
 const SHF_WRITE: u64 = 1;
 pub(super) const SHF_ALLOC: u64 = 2;
 const SHF_EXECINSTR: u64 = 4;
+/// What a chip's ELF says of it beside its program: `pvm.ld` loads neither,
+/// and a linker script that does not know one does.
+const UNLOADED: [&str; 2] = [vos_abi::describe::SECTION, vos_abi::release::SECTION];
 /// An `Elf64_Sym`'s and an `Elf64_Rela`'s length.
 const SYMBOL_ENTRY: usize = 24;
 /// The index of no section, an undefined symbol's.
@@ -304,6 +307,12 @@ pub(super) fn sections(data: &[u8]) -> Result<Sections, TranspileError> {
         }
         if !is_alloc || s.sh_type == SHT_NULL {
             continue;
+        }
+        // Loaded, it may move the program's data, and nothing else tells.
+        if UNLOADED.contains(&name) {
+            return Err(TranspileError::InvalidSection(format!(
+                "`{name}` is loaded: link with the `pvm.ld` of this vos-chip"
+            )));
         }
         if s.addr
             .checked_add(s.size)

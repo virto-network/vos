@@ -28,8 +28,11 @@ defines each as its plain counterpart, a PVM invocation being
 single-threaded. The agent's guest programs need no atomics, and this
 target keeps atomics out of them. A guest outside the repository copies
 the first three files and builds with `cargo build --release --target
-riscv64em-vos.json`. The ELF becomes a standard
-program through `vos_pvm_compiler::link_elf_spi`.
+riscv64em-vos.json`. It copies them again with each `vos-chip` it takes: a
+`pvm.ld` older than the `vos-chip` loads the sections it does not know, which
+may move the program, and the compiler refuses a chip's ELF whose description
+or release is loaded. The ELF becomes a standard program through
+`vos_pvm_compiler::link_elf_spi`.
 
 A guest whose bytes are pinned (`blobs.lock`, a program id) builds the
 same in every checkout: the agent's guest programs trim their source paths

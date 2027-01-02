@@ -867,6 +867,29 @@ fn a_release_is_in_no_program() {
     same(&moved);
 }
 
+/// A package linked with a script that does not know its description or its
+/// release loads it: refused wherever it is read, with the cure.
+#[test]
+fn a_loaded_description_or_release_is_refused() {
+    let elf = package("kernels");
+    for name in [".vos_describe", ".vos_release"] {
+        let header = section_named(&elf, name.as_bytes()).expect("the section");
+        let mut loaded = elf.clone();
+        let flags = field(&elf, header + 8, 8) as u64;
+        assert_eq!(flags & 2, 0, "{name} is not loaded as built");
+        loaded[header + 8..header + 16].copy_from_slice(&(flags | 2).to_le_bytes());
+        for refused in [
+            derive(&loaded).map(drop),
+            description(&loaded).map(drop),
+            release(&loaded).map(drop),
+        ] {
+            let refused = refused.unwrap_err().to_string();
+            let told = format!("`{name}` is loaded: link with the `pvm.ld` of this vos-chip");
+            assert!(refused.contains(&told), "{refused}");
+        }
+    }
+}
+
 /// Two sections of a release, as an ELF of two chips would hold, are none.
 #[test]
 fn a_package_states_one_release() {
