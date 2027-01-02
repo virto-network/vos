@@ -4,14 +4,14 @@
 # whole is `linked`, with no schema, or `refused` and why, a chip no install
 # takes. A line that moves is a program id that moves:
 # `just programs-lock` writes it, `just check-programs-lock` checks it.
-f81b1a495a0d0b069971be08aa868f19f6dd692083d155847a2daeca3a17c873  vos-agent.elf linked
+9fd2cf7962e8c7dd4c1f9fa8268d0213aa64afb5d6e724f7ce9aacc963f6db68  vos-agent.elf linked
 bbf0476cdffed95d1e808763d2cb50d35c6c55f0a900787b0fd349bb127a74e6  vos-representative.elf 0
 f51a2a35abdae9216d53069c9a93e9861fde070e0385ad4804a42ceb6c7a2c72  vos-credentials.elf 0
 dfb31f5b90e522d12e129bd109922c5fc6bc9ac698d4855a5c8eb52a68b225c8  vos-credentials.elf 1
 de9a3ee2b8aa167cd19741bdefd143caebac5066acbc553291f8e3607f580f13  vos-credentials.elf 2
 c174bc21f169c3c705c3ac9d5752d35a4a291da1cf26e497ad00b1a979afa6e0  vos-credentials.elf 3
 129ebc9e86cdec8c5bd8d19876d7cd086cc51c0118c2f65986dfde1ad395fef7  vos-credentials.elf 4
-486222887fc32a63e3cb2d7982bc32dec9cb999d83abc0fd4702ddd3a833c6bb  vos-personal.elf 0
+6a0bb8b5af1931b5e027a1b9281edaf7daf64c7ffa3c547b9ed88fa20c28e65f  vos-personal.elf 0
 1d27cfe9bbf29466d7d1f911d9a599cf3aaa16775a37d84cf2cda8ede4631059  vos-payments.elf 0
 fd131af6e6e15e3ec40fdb516352d5e672e4715cb00fbb92709a068fa40905d5  vos-homes.elf 0
 2cc06c8911246bf63bb85c75f6c5151e6bd27260cef043a38cb7511dafa76719  vos-credential-book.elf 0
@@ -65,7 +65,7 @@ da567a4105ec52a71ed4c98f5f1f2e8caa615f00fccc4583028736790cacb7d5  kernels.elf 3
 3746650d3cda1780b4742a210571e4d4afec44a0e5aa69e87fcc15eb81e3211a  ledger.elf 0
 f05dc7836680e8c21e21e619f91dd949a2dfceab9696b37e43d4f47365f37ef3  ledger.elf 1
 ee4fbc8c50ec6e9612df5e4780087258c5fb22b0c0ab9327cb232d13af2eda2e  notes.elf 0
-d117c58423ab7c564c3b1db01a3ce3594a041d143108d3c0e62932516e456456  personal-next.elf 0
+0377cd8fa2be5240d6513cd76cceaa17837e4248fc59e47474feea8aaf34d084  personal-next.elf 0
 730a8aa3cf0606b43d05659a2f0f43c63334d09982c1dbf049db8d39404dc536  poll.elf 0
 962ae74f2d5ca27c1c8d85a385ddc3728d18696565a24b226d4856a2e4deade1  reader.elf 0
 2653930ccd99933a2b0472db87276b82e39422b856d66bb7f4c9f5c2a356b9a9  reader.elf 1
@@ -83,7 +83,7 @@ b55a5166d1d6dda39463ca4a7ee691c993b15a8875d937402761c083d4cf68b8  rounds.elf 0
 4e8ecdac92b244f268d5b872ecdf47320d8eedfe2f200c0c5107518b31a2c361  shard.elf 1
 6cca1f8e991a5712fed78602195c978525040fdcb77c44bdb607acdc13211974  shop.elf 0
 33ecf2b818bd8f2e7d3f333a709f8000f1ef381ac5b9dbeb8ce1a31faa4efe24  tainted.elf refused: HostCall
-39ba7c28e4f1a472c0ef5efcfd9f034d5446e6645ed921c171ebb38d490b4631  tracker.elf linked
+a7e4710cd79094a726546dbafa9783cb87c3f446199552014a495fcfb1d7d6ff  tracker.elf linked
 84c7800745e324b92422e1abf0a3e489a7e714071d84728e88838b5b4d17ccc7  wide.elf 0
 fc62ff5d2853b148972147e46a97c42433bc8d502c418286c0bfb34789e501d4  wide.elf 1
 56ee6f896ea333aa1f43f63d8b6bde39dea9e83f1e3b2e723fcc5f8d482fc5ed  wide.elf 2

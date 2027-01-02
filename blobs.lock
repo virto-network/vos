@@ -3,10 +3,10 @@
 # check-blobs` checks it (the justfile's `_blob-hashes` says which blobs).
 307dd2d184a9b9012904dc3097c04e350ff60e4ec506c5fc11bf413e6f38c508  target/riscv64em-vos/release/model-judge.elf
 157327aea034668ff7ae7cbe5f0798a2d8112065f221a31850cc8f7ff2124a4b  target/riscv64em-vos/release/statement-service.elf
-cf343f996c349291c6c2ade9bc6ec7ba52b8dcc3ef41b35c9902d5bb89bd89fb  agent/system-chips/target/riscv64em-vos/release/vos-agent.elf
+00d07d3dee13b6b3cadfe3790a3df823b79ddddb5516a74988c2b4bd9e3c7ace  agent/system-chips/target/riscv64em-vos/release/vos-agent.elf
 55ea97d9b57896286806df0b0ff474ad62d460a3d24f04d5e04b71d4a6c6d5e4  agent/system-chips/target/riscv64em-vos/release/vos-representative.elf
 35d59d128921f6b6d5f7a28d2dc663f9a69cb8bcd679e987b0aac36a6b431f6e  agent/system-chips/target/riscv64em-vos/release/vos-credentials.elf
-afd26a4ce0981dcd959e36dc80508700955fa655b762465dfe5aeeac6781bf01  agent/system-chips/target/riscv64em-vos/release/vos-personal.elf
+6cdbc69884201922774bc0f1c258178828c3fe3af8c72299db016e923e934cde  agent/system-chips/target/riscv64em-vos/release/vos-personal.elf
 154cba82b076466c577288ea880c955ed3775fc50cf14d794d307901db56d996  agent/system-chips/target/riscv64em-vos/release/vos-payments.elf
 f0a222717bc62bbceba8d70ade9471ac715eb3831547ffbeb631fed4b0bdf841  agent/system-chips/target/riscv64em-vos/release/vos-homes.elf
 2d715645ad53d430f7fb5a71d0c6c5ace07fd11e3d3e85c1a3309c509b0b464b  agent/system-chips/target/riscv64em-vos/release/vos-credential-book.elf
@@ -36,7 +36,7 @@ c0d33c8a084e2bcf13b4a7338ea77d524d01ee190e0dcae603dca71a7dd5375d  agent/test-chi
 25d939bd68514bfd968a5912b72b9b9391b92963189bbbccc26be928e040079f  agent/test-chips/target/riscv64em-vos/release/lean.elf
 7c7c799a4237cb08d90737236f4b4ca6be404bf58b41b68e9e4506d9b09e5b4a  agent/test-chips/target/riscv64em-vos/release/ledger.elf
 1b73039e2b5749d161c9b6a3ff5fd446a89c0ecf6ef0bccff353cae0044bb826  agent/test-chips/target/riscv64em-vos/release/notes.elf
-d4a3163709230ff2fdbfb9901ed85a5d8a1f9ebaff5f86721eb7fd80a165f9e3  agent/test-chips/target/riscv64em-vos/release/personal-next.elf
+2debe439cb9cee7e352c9766992e6920e83178b8afdaf2e1249097e5d873f273  agent/test-chips/target/riscv64em-vos/release/personal-next.elf
 73457b4e56e5bc0d330da99445c37de1560c891a4470a4c6946d46b80f17363e  agent/test-chips/target/riscv64em-vos/release/poll.elf
 44378bc13b8803d4855d5f09a29d0815377e15c20b637f73986f464531974b78  agent/test-chips/target/riscv64em-vos/release/reader.elf
 62f3f0df24a91ef288ff6e3e71adb08020b5429a49ac1be8187272c7bfcdaf70  agent/test-chips/target/riscv64em-vos/release/roomy.elf
@@ -44,6 +44,6 @@ dd9e4523c1a9fec2958a7bd5013b193a3c55fa9932bf4ead8c679d4f6c6a0232  agent/test-chi
 8c48375ef84c9e5c0d538c7d9a353def63be5bce74249bf75e6ae25f95136d7e  agent/test-chips/target/riscv64em-vos/release/shard.elf
 f9cca72a6b37a31f951f21687cebccabab941c748c372128b5347187e5de3aaf  agent/test-chips/target/riscv64em-vos/release/shop.elf
 74a76b030a60d66616fd8eadcd0736e9f1c424f33275ba4e1ba4c08583e2d745  agent/test-chips/target/riscv64em-vos/release/tainted.elf
-027fb9e99ff5795fa6027467fc67461c29aa703aa75d13c23eed8b385d81ca76  agent/test-chips/target/riscv64em-vos/release/tracker.elf
+5547272baf3c3f40cdca9e1992dad862941da5a0842f0aba5e5d98fc9280fd1f  agent/test-chips/target/riscv64em-vos/release/tracker.elf
 2dffd94ef4c072bf0c132970d5a5fd08f57b29c13155b79272968fae7da35afe  agent/test-chips/target/riscv64em-vos/release/wide.elf
 76d57779b3431d49c50ed52d4bb2bd716f56ce02e89562c33c0bf7500a369f0a  agent/test-chips/target/riscv64em-vos/release/window.elf
