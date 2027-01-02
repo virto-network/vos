@@ -499,6 +499,42 @@ fn a_device_withdraws_its_own_removal() {
     assert_ne!(first.standing(id), Some(Standing::Removed));
 }
 
+/// A device's veto of its own removal that another device vetoed is refused
+/// with no prompt: nothing is signed, and the removal stays contested.
+#[test]
+fn a_device_withdraws_no_removal_another_vetoed() {
+    let world = world_of(Policy {
+        probation_ms: 1_000,
+        operation_delay_ms: 30_000,
+        ..suite()
+    });
+    let home = world.home(HOME, 2, 1);
+    let first = device(&world, 0x67);
+    first.claim(&world, home);
+    let second = device(&world, 0x68);
+    let id = first.pair(&second);
+    after(1_000);
+    let removal = first.space.remove(&first.phone, id).unwrap();
+    second.space.veto(&second.phone, removal.index).unwrap();
+    // A prompt declined would be told so instead.
+    first.phone.decline(1);
+    assert_eq!(
+        first
+            .space
+            .veto(&first.phone, removal.index)
+            .unwrap_err(),
+        Error::AgentRefused(PersonalError::Vetoed)
+    );
+    first.phone.decline(0);
+    assert!(matches!(
+        first.space.operations().unwrap()[..],
+        [vos_light::job::Notice::Operation {
+            contested: true,
+            ..
+        }]
+    ));
+}
+
 /// A veto answered as logged at another place holds its operation back no
 /// longer than the log says: nothing was dropped.
 #[test]

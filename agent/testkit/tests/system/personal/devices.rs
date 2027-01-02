@@ -293,11 +293,11 @@ fn its_signers_veto_withdraws_an_operation() {
     );
 }
 
-/// Once another device vetoed an operation its signer's veto changes
-/// nothing, the other's called before it or between its call and its
-/// evidence: the operation stays
-/// contested and holds its place, so its signer opens no other of it, until
-/// the kit decides.
+/// Once another device vetoed an operation its signer withdraws it no more:
+/// its veto is refused and logs nothing, and one called before the other's
+/// withdraws nothing at its evidence. The operation stays contested and
+/// holds its place, so its signer opens no other of it, until the kit
+/// decides.
 #[test]
 fn its_signers_veto_withdraws_nothing_another_device_vetoed() {
     for before in [true, false] {
@@ -305,12 +305,17 @@ fn its_signers_veto_withdraws_nothing_another_device_vetoed() {
         let removal = home.operate(admin(0), "remove", 2u32).unwrap();
         if before {
             home.operate(admin(2), "veto", removal).unwrap();
-        }
-        let veto = home.unevidenced(admin(0), "veto", removal).unwrap();
-        if !before {
+            let head = home.head(sync(0));
+            assert_eq!(
+                home.operate(admin(0), "veto", removal),
+                Err(PersonalError::Vetoed)
+            );
+            assert_eq!(home.head(sync(0)), head, "nothing logged");
+        } else {
+            let veto = home.unevidenced(admin(0), "veto", removal).unwrap();
             home.operate(admin(2), "veto", removal).unwrap();
+            home.evidenced(0, "veto", veto).unwrap();
         }
-        home.evidenced(0, "veto", veto).unwrap();
         assert_eq!(state(&home, sync(0), removal), OpState::Contested);
         assert_eq!(
             home.operate(admin(0), "veto", removal),
@@ -328,6 +333,33 @@ fn its_signers_veto_withdraws_nothing_another_device_vetoed() {
             cancelled(state(&home, sync(0), removal)),
             Some(Cancel::Resolved)
         );
+    }
+}
+
+/// An operation whose signer's veto was refused for another device's is
+/// pending again once that device is removed, and matures; or its signer
+/// withdraws it then.
+#[test]
+fn an_operation_outlives_the_veto_of_a_device_removed() {
+    for withdrawn in [false, true] {
+        let mut home = seasoned(3);
+        let add = home.operate(admin(0), "add", device(9)).unwrap();
+        home.operate(admin(2), "veto", add).unwrap();
+        assert_eq!(
+            home.operate(admin(0), "veto", add),
+            Err(PersonalError::Vetoed)
+        );
+        home.operate(admin(2), "remove", 2u32).unwrap();
+        home.wake(sync(0)).unwrap();
+        assert_eq!(state(&home, sync(0), add), OpState::Pending);
+        if withdrawn {
+            home.operate(admin(0), "veto", add).unwrap();
+        }
+        home.pass(3 * MINUTE);
+        home.wake(sync(0)).unwrap();
+        let state = state(&home, sync(0), add);
+        assert_eq!(matured(state), !withdrawn, "{state:?}");
+        assert_eq!(cancelled(state), withdrawn.then_some(Cancel::Veto));
     }
 }
 

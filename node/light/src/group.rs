@@ -1117,6 +1117,20 @@ impl DeviceGroup {
         })
     }
 
+    /// Whether `asked` is this device's veto of an operation of its own
+    /// that another device's veto stands against: the agent refuses it.
+    pub(crate) fn overruled(&self, asked: &Unplaced) -> bool {
+        let Some(me) = self.state.id else {
+            return false;
+        };
+        let mine = self.state.set.operations.iter().filter(|call| {
+            matches!(call.act, Act::Op { .. }) && call.by == Signer::Device(me)
+        });
+        mine.map(|call| call.index).any(|op| {
+            *asked == Unplaced::of(|place| msg::Veto { place, op }) && self.vetoed(op, Some(me))
+        })
+    }
+
     /// Whether a commit is owed that re-seals the kit under a new `R`: the
     /// agent's verdict on the epoch whose commit re-sealed it did not
     /// confirm it, so the `R` before, a removed device's, stands until one

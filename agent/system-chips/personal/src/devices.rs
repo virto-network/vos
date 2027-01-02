@@ -550,8 +550,8 @@ impl Personal {
 
     /// `device`'s veto of the operation at `index`: the kit's is cancelled,
     /// a device's contested, and its signer's own withdraws it once the
-    /// veto's evidence is posted, while no other device's stands
-    /// ([`Personal::evidenced_call`]).
+    /// veto's evidence is posted ([`Personal::evidenced_call`]). The
+    /// signer's is refused while another device's stands.
     pub(crate) fn veto_operation(
         &mut self,
         now: u64,
@@ -563,7 +563,12 @@ impl Personal {
         if leaves(operation.by, &operation.op) {
             return Err(PersonalError::Leaving);
         }
-        if self.operations.vetoes.contains(&(index, device)) {
+        // What another device contested its signer cannot withdraw, and a
+        // veto of the signer's would only keep it contested after the
+        // other's is lifted.
+        let own = operation.by == Signer::Device(device);
+        let mut vetoes = self.operations.vetoes.prefix(&index);
+        if vetoes.any(|(vetoer, ())| own || vetoer == device) {
             return Err(PersonalError::Vetoed);
         }
         let at = self.append(
@@ -670,9 +675,9 @@ impl Personal {
     /// The admin call at `index`, its evidence now posted: a leave
     /// matures, the kit's second signature matures its regroup, the kit's
     /// resolution decides its contest, and a device's veto of its own
-    /// operation withdraws it, unless another device vetoed it: what one
-    /// contested is the kit's to decide, so its signer cannot withdraw it
-    /// and open it again. A device's second signature or resolution, which
+    /// operation withdraws it, unless another device vetoed it since the
+    /// veto's call: what one contested is the kit's to decide, so its signer
+    /// cannot withdraw it and open it again. A device's second signature or resolution, which
     /// a log may hold, decides nothing.
     pub(crate) fn evidenced_call(&mut self, ctx: &mut Command<Self>, index: u64, now: u64) {
         match self.log.entries.get(&index).map(|entry| entry.body) {

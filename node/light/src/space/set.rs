@@ -352,8 +352,9 @@ impl<H: Host> Personal<H> {
     }
 
     /// An operation open vetoed, by the admin key: another device's is
-    /// contested, the kit's cancelled, and this device's own withdrawn
-    /// unless another device vetoed it.
+    /// contested, the kit's cancelled, and this device's own withdrawn.
+    /// Its own while another device's veto stands is refused `Vetoed`, with
+    /// no prompt.
     pub fn veto(&self, prompts: &dyn Prompts, index: u64) -> Result<Posted, Error> {
         let veto = Unplaced::of(|place| msg::Veto { place, op: index });
         self.operation(prompts, |held, prompts| {
@@ -653,6 +654,9 @@ impl<H: Host> Personal<H> {
                 let index = evidence.index;
                 post_held(link, evidence)?;
                 return Ok(Recorded { at, index });
+            }
+            if group.overruled(call) {
+                return Err(Error::AgentRefused(PersonalError::Vetoed));
             }
             let group = std::cell::RefCell::new(group);
             let mut read = Some(read);

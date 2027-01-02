@@ -250,6 +250,33 @@ fn carried_after_a_withdrawal(waited: u64) {
     assert!(events.contains(&Event::Removed), "{events:?}");
 }
 
+/// A removal another device vetoed, which was removed since: its signer
+/// withdraws it, and the removal it contested is pending on every device
+/// and carried, no device raising an alarm.
+#[test]
+fn a_withdrawal_after_its_vetoers_removal_frees_the_rival() {
+    let (mut home, mut phones) = seasoned(4);
+    let call = |home: &mut Home, phone: &Phone, name: &str, arguments: Vec<u8>| {
+        operate(home, &phone.admin, &phone.sync, name, arguments, None)
+    };
+    let withdrawn = call(&mut home, &phones[0], "remove", 2u32.encode());
+    let rival = call(&mut home, &phones[2], "remove", 0u32.encode());
+    call(&mut home, &phones[3], "veto", withdrawn.encode());
+    call(&mut home, &phones[3], "remove", 3u32.encode());
+    phones[0].alive(&mut home);
+    call(&mut home, &phones[0], "veto", withdrawn.encode());
+    assert_eq!(state(&home, &phones[1], rival), OpState::Pending);
+    signed(&settle(&mut home, &mut all(&mut phones[..3])));
+    home.pass(policy().operation_delay_ms);
+    phones[1].alive(&mut home);
+    signed(&settle(&mut home, &mut all(&mut phones[1..3])));
+    assert!(matches!(
+        state(&home, &phones[1], rival),
+        OpState::Matured { .. }
+    ));
+    assert!(owed(&home, &mut phones[1]).contains(&0));
+}
+
 /// The kit drops a removal, and its target's removal of its signer comes
 /// between the kit's call and its evidence, with its own evidence or
 /// without, the device that vetoed the first leaving meanwhile or not: the
@@ -361,19 +388,21 @@ fn a_maturity_inside_the_delay_of_a_withdrawal_is_unsigned() {
 }
 
 /// Operators assert that one of two removals aimed at each other was
-/// withdrawn, which its signer never vetoed, or vetoed after another
-/// device: the other stays contested, and its maturity is `Unsigned` on
-/// every device.
+/// withdrawn, which its signer never vetoed, or which another device vetoed
+/// too, its veto's evidence posted or not: the other stays contested, and
+/// its maturity is `Unsigned` on every device.
 #[test]
 fn a_withdrawal_no_signer_may_make_lifts_no_contest() {
-    for vetoes in [&[][..], &[1, 0]] {
-        unlifted_by(vetoes);
+    for vetoed in [None, Some(true), Some(false)] {
+        unlifted_by(vetoed);
     }
 }
 
-/// [`a_withdrawal_no_signer_may_make_lifts_no_contest`], with the devices
-/// of `vetoes` vetoing the removal asserted withdrawn, in turn.
-fn unlifted_by(vetoes: &[usize]) {
+/// [`a_withdrawal_no_signer_may_make_lifts_no_contest`], the removal
+/// asserted withdrawn vetoed by its signer and, between that veto and its
+/// evidence, by another device, if `vetoed`: whether the other's evidence is
+/// posted.
+fn unlifted_by(vetoed: Option<bool>) {
     let (mut home, mut phones) = seasoned(3);
     let mut rivals = [0u64; 2];
     for (signer, target) in [(0, 2u32), (2, 0)] {
@@ -381,9 +410,18 @@ fn unlifted_by(vetoes: &[usize]) {
         rivals[signer / 2] = operate(&mut home, &admin, &sync, "remove", target.encode(), None);
     }
     let [dropped, kept] = rivals;
-    for &by in vetoes {
-        let (admin, sync) = (phones[by].admin.clone(), phones[by].sync.clone());
-        operate(&mut home, &admin, &sync, "veto", dropped.encode(), None);
+    if let Some(evidenced) = vetoed {
+        let veto = |home: &mut Home, by: usize| {
+            unevidenced(home, &phones[by].admin, "veto", dropped.encode())
+        };
+        let (index, message, signature) = veto(&mut home, 0);
+        let (other, signed_by, signature_of) = veto(&mut home, 1);
+        if evidenced {
+            let poster = &phones[1].sync;
+            post(&mut home, poster, other, signed_by, signature_of, None);
+        }
+        let poster = &phones[0].sync;
+        post(&mut home, poster, index, message, signature, None);
         assert_eq!(state(&home, &phones[0], dropped), OpState::Contested);
     }
     home.pass(policy().operation_delay_ms);
@@ -391,19 +429,22 @@ fn unlifted_by(vetoes: &[usize]) {
         let (cursor, before) = phone.group().view();
         let mut entries = home.log(phone.sync_key(), cursor).unwrap();
         let now = home.now();
-        for (op, state) in [
+        // A full delay after it, as one a withdrawal freed matures.
+        let later = now + policy().operation_delay_ms;
+        for (at, op, state) in [
             (
+                now,
                 dropped,
                 OpState::Cancelled {
                     at: now,
                     why: Cancel::Veto,
                 },
             ),
-            (kept, OpState::Matured { at: now }),
+            (later, kept, OpState::Matured { at: later }),
         ] {
-            append(&mut entries, before, now, Body::Settled { op, state });
+            append(&mut entries, before, at, Body::Settled { op, state });
         }
-        let index = append(&mut entries, before, now, Body::Matured { device: 0 }) - 1;
+        let index = append(&mut entries, before, later, Body::Matured { device: 0 }) - 1;
         let events = phone.group().follow(entries).unwrap();
         assert!(
             events.contains(&Event::Alarm(Alarm::Unsigned { index })),

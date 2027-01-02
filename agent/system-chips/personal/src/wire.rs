@@ -977,7 +977,8 @@ pub enum PersonalError {
     /// No open operation at the index.
     #[codec(index = 34)]
     NoOperation,
-    /// The device vetoed the operation already.
+    /// The device vetoed the operation already, or it is the device's own
+    /// and another device vetoed it.
     #[codec(index = 35)]
     Vetoed,
     /// The kit vetoes nothing.

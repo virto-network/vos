@@ -439,8 +439,9 @@ impl Personal {
     /// Veto the operation at `op`, signed by an active device, its target
     /// included: the kit's is cancelled, another device's contested, and
     /// the signer's own withdrawn: contested until the veto's evidence is
-    /// posted, which cancels it unless another device vetoed it too. The
-    /// kit vetoes nothing.
+    /// posted, which cancels it unless another device vetoed it meanwhile.
+    /// The signer's is refused `Vetoed` once another device's stands, and
+    /// the kit vetoes nothing.
     #[msg(gas = 40_000_000)]
     pub async fn veto(
         &mut self,
