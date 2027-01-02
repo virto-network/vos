@@ -35,11 +35,11 @@ candle-core = { version = "=0.11.1", default-features = false, optional = true }
 half = { version = "2", optional = true }
 memmap2 = { version = "0.9", optional = true }
 # No `onig`, which is C, and nothing that downloads.
-tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"], optional = true }
-toktrie_hf_tokenizers = { version = "1", default-features = false, optional = true }
+tokenizers = { version = "=0.23.2", default-features = false, features = ["fancy-regex"], optional = true }
+toktrie_hf_tokenizers = { version = "=1.11.0", default-features = false, optional = true }
 # A JSON schema's answers. Without `referencing` a schema refers to itself
 # alone.
-llguidance = { version = "1", default-features = false, features = ["lark"], optional = true }
+llguidance = { version = "=1.11.0", default-features = false, features = ["lark"], optional = true }
 
 [dev-dependencies]
 # The tiny model the tests make, written as a model file.
