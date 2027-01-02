@@ -2139,6 +2139,24 @@ fn graypaper_v080_executable_opcode_coverage_is_exact() {
     );
 }
 
+/// `vector` as its file holds it: each object's keys in order, which a build
+/// with `serde_json/preserve_order` on, as another crate may turn it, leaves
+/// as they were inserted.
+fn render(vector: Value) -> String {
+    fn ordered(value: Value) -> Value {
+        match value {
+            Value::Array(values) => values.into_iter().map(ordered).collect(),
+            Value::Object(fields) => {
+                let fields = fields.into_iter().map(|(key, value)| (key, ordered(value)));
+                let fields: std::collections::BTreeMap<_, _> = fields.collect();
+                Value::Object(fields.into_iter().collect())
+            }
+            value => value,
+        }
+    }
+    serde_json::to_string_pretty(&ordered(vector)).expect("render") + "\n"
+}
+
 /// The v0.8.0 corpus is a separately checked-in, explicitly identified
 /// contract. A bless run regenerates it only from [`v080_corpus`].
 #[test]
@@ -2154,7 +2172,7 @@ fn graypaper_v080_corpus_matches_the_generator_table() {
     for case in &cases {
         let file = format!("{}.gp080.json", case.name);
         let path = dir.join(&file);
-        let rendered = serde_json::to_string_pretty(&to_json(case)).expect("render") + "\n";
+        let rendered = render(to_json(case));
         if bless {
             std::fs::write(&path, &rendered).expect("write v0.8 vector");
         } else {
@@ -2200,8 +2218,7 @@ fn graypaper_v080_block_gas_corpus_matches_the_oracle_table() {
     for case in &cases {
         let file = format!("{}.gp080.json", case.name);
         let path = dir.join(&file);
-        let rendered =
-            serde_json::to_string_pretty(&block_gas_to_json(case)).expect("render") + "\n";
+        let rendered = render(block_gas_to_json(case));
         if bless {
             std::fs::write(&path, &rendered).expect("write v0.8 gas vector");
         } else {
