@@ -263,8 +263,7 @@ impl Llama {
         self.shape.context
     }
 
-    /// Room for the keys and values of `tokens` tokens. What is not used
-    /// takes no memory.
+    /// Room for the keys and values of `tokens` tokens.
     pub fn memory(&self, tokens: usize) -> Memory {
         let Shape {
             key_heads, head, ..

@@ -178,24 +178,14 @@ fn requests_are_answered_in_turn_and_refused_past_the_queue() {
 fn a_queue_may_hold_none() {
     let (model, hand) = held();
     let model = model.waiting(0);
-    for _ in 0..3 {
+    // Asked as soon as the last is answered.
+    for _ in 0..20 {
         let one = asks(&model, "one");
         assert_eq!(hand.next(), "one");
         let other = asks(&model, "other");
         assert_eq!(other.came::<Completion>(), Ok(Err(ModelError::Busy)));
         hand.go.send(()).unwrap();
         assert_eq!(one.came(), says("one"));
-        until("the thread is free", || {
-            // It is, once a request is not refused.
-            let next = asks(&model, "next");
-            match hand.asked.recv_timeout(Duration::from_millis(10)) {
-                Ok(_) => {
-                    hand.go.send(()).unwrap();
-                    next.came() == says("next")
-                }
-                Err(_) => false,
-            }
-        });
     }
 }
 
@@ -205,8 +195,12 @@ fn a_request_has_its_time() {
     let model = model.waiting(1);
     let over = Ok(Err(ModelError::Time));
     let short = Duration::from_millis(50);
-    // One under way.
-    let forever = ask(&model, "complete", &prompt("forever", 1), short);
+    // With the model loaded, one under way.
+    hand.go.send(()).unwrap();
+    assert_eq!(asks(&model, "text").came(), says("text"));
+    assert_eq!(hand.next(), "text");
+    let second = Duration::from_secs(1);
+    let forever = ask(&model, "complete", &prompt("forever", 1), second);
     assert_eq!(forever.came::<Completion>(), over);
     assert_eq!(hand.next(), "forever");
     // One that waits: its place is another's once its time is over, and the

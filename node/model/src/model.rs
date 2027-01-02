@@ -270,10 +270,6 @@ impl Shared {
     fn answer(&self, mut backend: Box<dyn Backend>) {
         let mut loaded: Option<Box<dyn Loaded>> = None;
         while let Some(request) = self.next(&mut loaded) {
-            if request.is_over(Instant::now()) {
-                request.responder.refuse(&ModelError::Time);
-                continue;
-            }
             let Request {
                 asked,
                 until,
@@ -281,20 +277,26 @@ impl Shared {
             } = request;
             let stop = Stop::new(&self.dropped, until);
             let met = AssertUnwindSafe(|| self.meet(&mut *backend, &mut loaded, &asked, &stop));
-            // The responder is outside: dropped, it fails the request.
-            match catch_unwind(met) {
+            let met = match stop.is_due() {
+                true => Ok(Err(Unmet::Stopped)),
+                // The responder is outside: dropped, it fails the request.
+                false => catch_unwind(met),
+            };
+            if matches!(met, Ok(Err(Unmet::Broken(_))) | Err(_)) {
+                loaded = None;
+            }
+            // Before the answer: whoever gets it may ask again at once.
+            self.lock().answering = false;
+            match met {
                 Ok(Ok(Met::About(about))) => responder.reply(&about),
                 Ok(Ok(Met::Complete(completion))) => responder.reply(&completion),
                 Ok(Err(Unmet::Refused(error))) => responder.refuse(&error),
                 // Dropped, the extension answers nobody.
                 Ok(Err(Unmet::Stopped)) if self.dropped.load(Ordering::Relaxed) => {}
                 Ok(Err(Unmet::Stopped)) => responder.refuse(&ModelError::Time),
-                Ok(Err(Unmet::Broken(error))) => {
-                    tracing::warn!(%error, "the model failed");
-                    loaded = None;
-                }
+                Ok(Err(Unmet::Broken(error))) => tracing::warn!(%error, "the model failed"),
                 // The panic's own message is in the app's stderr.
-                Err(_) => loaded = None,
+                Err(_) => {}
             }
         }
     }
@@ -304,7 +306,6 @@ impl Shared {
     fn next(&self, loaded: &mut Option<Box<dyn Loaded>>) -> Option<Request> {
         let since = Instant::now();
         let mut state = self.lock();
-        state.answering = false;
         loop {
             if self.dropped.load(Ordering::Relaxed) {
                 return None;

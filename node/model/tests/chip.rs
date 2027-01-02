@@ -4,17 +4,32 @@
 #[path = "tiny/mod.rs"]
 mod tiny_model;
 
-use std::time::Duration;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::mpsc::{Sender, channel};
+use std::time::{Duration, Instant};
 
 use candle_core::quantized::GgmlDType;
 use scribe::Unwritten;
 use tiny_model::{CONTEXT, NAME, Tiny};
 use vos_embed::{Chip, Decode, Device, Encode, Extensions};
-use vos_model::Model;
+use vos_model::{About, Backend, Completion, Loaded, Model, Stop, Task, Unmet};
 use vos_testkit::programs;
 
 /// Past what any step takes.
 const LONG: Duration = Duration::from_secs(60);
+
+/// A device that has `model`, and a chip on it, not granted it.
+fn open(dir: &Path, model: Model) -> (Device, Chip) {
+    let mut extensions = Extensions::new();
+    extensions.add(scribe::NAME, model).unwrap();
+    let kernel = programs::program_package("vos-agent");
+    let device = Device::open_with(dir.join("device"), &kernel, extensions);
+    let device = device.wait().unwrap();
+    let agent = device.create().wait().unwrap();
+    let chip = agent.install(&programs::package("scribe")).wait().unwrap();
+    (device, chip)
+}
 
 fn run<T: Decode + Send + 'static>(
     chip: &Chip,
@@ -31,14 +46,7 @@ fn run<T: Decode + Send + 'static>(
 fn a_chip_has_the_model_write() {
     let dir = tempfile::tempdir().unwrap();
     let (weights, tokenizer) = Tiny::new(GgmlDType::Q4K).write(dir.path());
-    let mut extensions = Extensions::new();
-    let model = Model::new(weights, tokenizer);
-    extensions.add(scribe::NAME, model).unwrap();
-    let kernel = programs::program_package("vos-agent");
-    let device = Device::open_with(dir.path().join("device"), &kernel, extensions);
-    let device = device.wait().unwrap();
-    let agent = device.create().wait().unwrap();
-    let chip = agent.install(&programs::package("scribe")).wait().unwrap();
+    let (_device, chip) = open(dir.path(), Model::new(weights, tokenizer));
     // It may ask once the person lets it.
     assert_eq!(
         run::<scribe::About>(&chip, "who", &()),
@@ -104,5 +112,64 @@ fn a_chip_and_the_model_mean_the_same() {
         let ours = vos_model::ModelError::decode_exact(&[code]).map(|error| format!("{error:?}"));
         assert_eq!(theirs, ours);
         assert_eq!(ours.is_some(), code < 8);
+    }
+}
+
+/// A model that never ends by itself, and how many of it there are.
+struct Endless {
+    asked: Sender<()>,
+    held: Arc<()>,
+}
+
+impl Backend for Endless {
+    fn load(&mut self, _: &Stop) -> Result<Box<dyn Loaded>, String> {
+        Ok(Box::new(Endless {
+            asked: self.asked.clone(),
+            held: Arc::clone(&self.held),
+        }))
+    }
+}
+
+impl Loaded for Endless {
+    fn about(&self) -> About {
+        let name = String::new();
+        About { name, context: 1 }
+    }
+
+    fn complete(&mut self, _: &Task, stop: &Stop) -> Result<Completion, Unmet> {
+        self.asked.send(()).unwrap();
+        while !stop.is_due() {
+            std::thread::yield_now();
+        }
+        Err(Unmet::Stopped)
+    }
+}
+
+/// Closing the device ends what the model is at, and lets it go.
+#[test]
+fn a_model_ends_with_its_device() {
+    let dir = tempfile::tempdir().unwrap();
+    let ((asked, hears), held) = (channel(), Arc::new(()));
+    let model = Endless {
+        asked,
+        held: Arc::clone(&held),
+    };
+    let (device, chip) = open(dir.path(), Model::with(model));
+    chip.grant(scribe::NAME).wait().unwrap();
+    let endless = scribe::model::Complete {
+        prompt: "on and on".into(),
+        tokens: 1,
+        schema: None,
+        sampling: None,
+    };
+    chip.start("write", &endless).wait().unwrap();
+    hears.recv_timeout(LONG).expect("a request");
+    assert_eq!(Arc::strong_count(&held), 3);
+    device.close().wait().unwrap();
+    let closed = Instant::now();
+    // Its thread held the backend and the model.
+    while Arc::strong_count(&held) > 1 {
+        assert!(closed.elapsed() < LONG, "the model is still held");
+        std::thread::yield_now();
     }
 }
